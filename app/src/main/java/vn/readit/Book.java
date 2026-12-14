@@ -1,0 +1,371 @@
+package vn.readit;
+
+import android.content.Context;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.database.Cursor;
+import android.util.Xml;
+
+import org.jsoup.Jsoup;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.select.NodeTraversor;
+import org.jsoup.select.NodeVisitor;
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/** A single imported story, or one web chapter and its optional successor. */
+public final class Book {
+    public final String title;
+    public final String text;
+    public final String next;
+    final List<Integer> chapterOffsets = new ArrayList<>();
+    final List<String> chapters = new ArrayList<>();
+    private static final java.util.regex.Pattern HEADING = java.util.regex.Pattern.compile(
+            "(?im)^(?:(?:chapter|chương|part|phần)[ \\t]+(?:\\d+(?:\\.\\d+)?|[ivxlcdm]+)|prologue|epilogue|afterword|mở đầu|ngoại truyện)(?:[ \\t]*[:.–—-][^\\n]{0,96})?$");
+
+    private static final int MAX_FILE = 32 * 1024 * 1024;
+    private static final int MAX_ENTRY = 8 * 1024 * 1024;
+    private static final int MAX_ENTRIES = 2048;
+    private static final int MAX_TEXT = 8 * 1024 * 1024;
+
+    Book(String title, String text, String next) {
+        this.title = title;
+        this.text = text;
+        this.next = next;
+        java.util.regex.Matcher headings = HEADING.matcher(text);
+        while (headings.find()) {
+            chapterOffsets.add(headings.start());
+            chapters.add(headings.group());
+        }
+    }
+
+    int endOfPassage(int from) {
+        int i = java.util.Collections.binarySearch(chapterOffsets, from);
+        int following = i >= 0 ? i + 1 : -i - 1;
+        int end = Playback.end(text, from, 650);
+        return following == chapterOffsets.size() ? end : Math.min(end, chapterOffsets.get(following));
+    }
+    public static Book text(String text) {
+        if (text == null || text.trim().isEmpty()) {
+            throw new IllegalArgumentException("Paste some text to start reading.");
+        }
+        if (text.length() > MAX_TEXT) {
+            throw new IllegalArgumentException("This book is too long. Try a shorter section.");
+        }
+        return new Book("Pasted text", text.trim(), "");
+    }
+
+    /** Fetches one page only. Call again with next to load another chapter. */
+    public static Book web(String url) throws IOException {
+        if (!isWebUrl(url)) throw new IOException("Use an HTTP or HTTPS link.");
+        try {
+            URI address = URI.create(url);
+            if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
+                return slimeReader(address.getPath().split("/", 4)[2]);
+            }
+            Document doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (compatible; ReadIt/1.0)")
+                    .timeout(20000).maxBodySize(MAX_ENTRY).followRedirects(true).get();
+            String actualUrl = doc.location();
+            if (!isWebUrl(actualUrl)) throw new IOException("The website redirected to an invalid address.");
+            String next = findNext(doc, actualUrl);
+            String title = documentTitle(doc);
+            Element content = readableContent(doc);
+            String body = plainText(content);
+            if (body.isEmpty()) throw new IOException("No readable text found. Try pasting the chapter instead.");
+            return new Book(title, body, next);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Check the link and try again.", e);
+        } catch (IOException e) {
+            throw new IOException("Could not open the link: " + e.getMessage(), e);
+        }
+    }
+
+    // Slime Reader serves a 404 JavaScript shell. Its public catalog maps each route to a volume template.
+    private static Book slimeReader(String id) throws IOException {
+        String origin = "https://tensurafan.github.io";
+        try {
+            JSONArray volumes = new JSONArray(Jsoup.connect(origin + "/ln/volumes.json")
+                    .timeout(15000).ignoreContentType(true).execute().body());
+            for (int i=0; i<volumes.length(); i++) {
+                JSONObject entry = volumes.getJSONObject(i);
+                if (!id.equals(entry.optString("id"))) continue;
+                String path = entry.getString("path");
+                if (!path.startsWith("/ln/")) throw new IOException("Invalid volume link.");
+                Document doc = Jsoup.connect(origin + path).timeout(25000).maxBodySize(MAX_ENTRY).get();
+                for (Element term : doc.select("span[data-term]")) {
+                    String name = term.attr("data-term");
+                    if (term.text().contains(".toLowerCase()")) name = name.toLowerCase(Locale.ROOT);
+                    else if (term.text().contains("capitalCase") && !name.isEmpty())
+                        name = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+                    term.text(name);
+                }
+                Element start = doc.selectFirst("h1.ch-number");
+                if (start == null) throw new IOException("No chapters found in this volume.");
+                for (Element e : start.previousElementSiblings()) e.remove();
+                doc.select(".scenebreak, .pagebreak, .footnote, .ornament-hard, .ornament-soft").remove();
+                for (Element h : doc.select("h1.ch-number")) {
+                    Element name = h.nextElementSibling();
+                    if (name != null && name.hasClass("ch-name")) {
+                        h.text(h.text() + ": " + name.text());
+                        name.remove();
+                    }
+                }
+                String text = plainText(doc.body());
+                if (text.isEmpty() || text.contains("{:this.app."))
+                    throw new IOException("Could not read this Slime Reader volume.");
+                return new Book("Slime Reader · " + entry.getString("name").split(" - ")[0], text, "");
+            }
+            throw new IOException("This volume is not in Slime Reader.");
+        } catch (JSONException e) { throw new IOException("Could not load the Slime Reader catalog.", e); }
+    }
+    public static Book file(Context c, Uri uri) throws IOException {
+        if (c == null || uri == null) throw new IOException("Could not open the file.");
+        String name = fileName(c, uri);
+        String lower = name.toLowerCase(Locale.ROOT);
+        String mime = c.getContentResolver().getType(uri);
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("Could not open the file.");
+            if (lower.endsWith(".epub") || "application/epub+zip".equals(mime)) {
+                return epub(in, name);
+            }
+            if (lower.endsWith(".pdf") || "application/pdf".equals(mime)) {
+                throw new IOException("PDF is not supported. Choose a TXT, HTML or EPUB file.");
+            }
+            if (lower.endsWith(".html") || lower.endsWith(".htm")
+                    || "text/html".equals(mime) || "application/xhtml+xml".equals(mime)) {
+                byte[] data = readLimited(in, MAX_FILE);
+                Document doc = Jsoup.parse(new ByteArrayInputStream(data), null, "");
+                String value = plainText(readableContent(doc));
+                if (value.isEmpty()) throw new IOException("No readable text in this HTML file.");
+                String title = documentTitle(doc);
+                return new Book(title.equals("Untitled") ? withoutExtension(name) : title, value, "");
+            }
+            if (lower.endsWith(".txt") || (mime != null && mime.startsWith("text/plain"))) {
+                String value = decodeText(readLimited(in, MAX_FILE)).trim();
+                if (value.isEmpty()) throw new IOException("This file is empty.");
+                if (value.length() > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
+                return new Book(withoutExtension(name), value, "");
+            }
+            throw new IOException("Choose a TXT, HTML or EPUB file.");
+        } catch (SecurityException e) {
+            throw new IOException("ReadIt does not have access to this file.", e);
+        } catch (IOException e) {
+            throw new IOException("Could not read file: " + e.getMessage(), e);
+        }
+    }
+
+    private static String fileName(Context c, Uri uri) {
+        try (Cursor cursor = c.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getString(0);
+        } catch (RuntimeException ignored) {
+            // Some document providers do not expose display names.
+        }
+        String name = uri.getLastPathSegment();
+        return name == null || name.isEmpty() ? "Untitled" : name;
+    }
+
+    private static String withoutExtension(String name) {
+        int dot = name.lastIndexOf('.');
+        String title = dot > 0 ? name.substring(0, dot) : name;
+        return title.isEmpty() ? "Untitled" : title;
+    }
+
+    private static String decodeText(byte[] bytes) {
+        int offset = 0;
+        Charset charset = StandardCharsets.UTF_8;
+        if (bytes.length >= 3 && (bytes[0] & 255) == 0xef && (bytes[1] & 255) == 0xbb && (bytes[2] & 255) == 0xbf) offset = 3;
+        else if (bytes.length >= 2 && (bytes[0] & 255) == 0xff && (bytes[1] & 255) == 0xfe) { charset = StandardCharsets.UTF_16LE; offset = 2; }
+        else if (bytes.length >= 2 && (bytes[0] & 255) == 0xfe && (bytes[1] & 255) == 0xff) { charset = StandardCharsets.UTF_16BE; offset = 2; }
+        return new String(bytes, offset, bytes.length - offset, charset);
+    }
+
+    private static Book epub(InputStream source, String name) throws IOException {
+        Map<String, byte[]> files = new HashMap<>();
+        int total = 0, count = 0;
+        try (ZipInputStream zip = new ZipInputStream(source)) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                if (++count > MAX_ENTRIES) throw new IOException("Too many files in this EPUB.");
+                if (!entry.isDirectory()) {
+                    byte[] data = readLimited(zip, Math.min(MAX_ENTRY, MAX_FILE - total));
+                    total += data.length;
+                    files.put(entry.getName(), data);
+                }
+                zip.closeEntry();
+            }
+        }
+        byte[] container = files.get("META-INF/container.xml");
+        if (container == null) throw new IOException("Missing EPUB container.");
+        try {
+            XmlPullParser parser = xml(container);
+            String packagePath = null;
+            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
+                if (event == XmlPullParser.START_TAG && "rootfile".equals(parser.getName())) {
+                    packagePath = parser.getAttributeValue(null, "full-path");
+                    if (packagePath != null) break;
+                }
+            }
+            byte[] opf = files.get(packagePath);
+            if (opf == null) throw new IOException("Missing EPUB package.");
+            parser = xml(opf);
+            Map<String, String> manifest = new HashMap<>();
+            List<String> spine = new ArrayList<>();
+            String title = "";
+            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
+                if (event != XmlPullParser.START_TAG) continue;
+                String tag = parser.getName();
+                if ("title".equals(tag) && title.isEmpty()) title = parser.nextText().trim();
+                else if ("item".equals(tag)) {
+                    String id = parser.getAttributeValue(null, "id");
+                    String href = parser.getAttributeValue(null, "href");
+                    if (id != null && href != null) manifest.put(id, href);
+                } else if ("itemref".equals(tag)) {
+                    String id = parser.getAttributeValue(null, "idref");
+                    if (id != null) spine.add(id);
+                }
+            }
+            StringBuilder body = new StringBuilder();
+            for (String id : spine) {
+                String href = manifest.get(id);
+                if (href == null) throw new IOException("Invalid EPUB chapter list.");
+                String path = resolveEpubPath(packagePath, href);
+                byte[] chapter = files.get(path);
+                if (chapter == null) throw new IOException("Missing EPUB chapter: " + path);
+                Document doc = Jsoup.parse(new ByteArrayInputStream(chapter), null, "");
+                String part = plainText(readableContent(doc));
+                if (!part.isEmpty()) {
+                    if (body.length() + part.length() + 2 > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
+                    if (body.length() != 0) body.append("\n\n");
+                    body.append(part);
+                }
+            }
+            if (body.length() == 0) throw new IOException("No readable text in this EPUB.");
+            return new Book(title.isEmpty() ? withoutExtension(name) : title, body.toString(), "");
+        } catch (org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
+            throw new IOException("Invalid EPUB structure.", e);
+        }
+    }
+
+    private static XmlPullParser xml(byte[] data) throws org.xmlpull.v1.XmlPullParserException {
+        XmlPullParser parser = Xml.newPullParser();
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
+        parser.setInput(new ByteArrayInputStream(data), null);
+        return parser;
+    }
+
+    private static String resolveEpubPath(String packagePath, String href) throws IOException {
+        try {
+            URI base = new URI(null, null, "/" + packagePath, null);
+            URI resolved = base.resolve(new URI(href)).normalize();
+            if (resolved.isAbsolute() || resolved.getRawAuthority() != null || resolved.getPath() == null || !resolved.getPath().startsWith("/")) {
+                throw new IOException("Invalid EPUB chapter path.");
+            }
+            String path = resolved.getPath().substring(1);
+            if (path.equals("..") || path.startsWith("../")) throw new IOException("Invalid EPUB chapter path.");
+            return path;
+        } catch (java.net.URISyntaxException e) {
+            throw new IOException("Invalid EPUB chapter path.", e);
+        }
+    }
+
+    private static byte[] readLimited(InputStream in, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int n, total = 0;
+        while ((n = in.read(buffer)) != -1) {
+            total += n;
+            if (total > limit) throw new IOException("This file is too large.");
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private static boolean isWebUrl(String value) {
+        if (value == null) return false;
+        try {
+            URI uri = new URI(value);
+            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) && uri.getHost() != null;
+        } catch (java.net.URISyntaxException e) {
+            return false;
+        }
+    }
+
+    private static String findNext(Document doc, String current) {
+        for (Element link : doc.select("a[href], link[href]")) {
+            String rel = link.attr("rel").toLowerCase(Locale.ROOT);
+            String label = (link.text() + " " + link.attr("aria-label") + " " + link.attr("title")).trim().toLowerCase(Locale.ROOT);
+            boolean next = (" " + rel + " ").contains(" next ")
+                    || label.matches(".*\\bnext\\s+(chapter|chap|episode|part|page)\\b.*")
+                    || label.matches("^(next|next\\s*[›»→>]+|[›»→>]+\\s*next)$");
+            if (next) {
+                String target = link.absUrl("href");
+                if (isWebUrl(target) && !target.equals(current)) return target;
+            }
+        }
+        return "";
+    }
+
+    private static String documentTitle(Document doc) {
+        Element h1 = doc.selectFirst("h1");
+        if (h1 != null && !h1.text().trim().isEmpty()) return h1.text().trim();
+        String title = doc.title().trim();
+        return title.isEmpty() ? "Untitled" : title;
+    }
+
+    private static Element readableContent(Document doc) {
+        Element root = doc.selectFirst(".chapter-content, #chapter-content, #chapter-inner, .chapter-inner, [itemprop=articleBody], article, main, [role=main]");
+        if (root == null) root = doc.body();
+        if (root == null) root = doc;
+        root = root.clone();
+        root.select("script, style, noscript, nav, header, footer, aside, form, button, .advertisement, .ads, .chapter-nav, .chapter-navigation, .pagination, .comments, #comments").remove();
+        return root;
+    }
+
+    private static String plainText(Element root) throws IOException {
+        StringBuilder out = new StringBuilder();
+        NodeTraversor.traverse(new NodeVisitor() {
+            private void newline() {
+                if (out.length() > 0 && out.charAt(out.length() - 1) != '\n') out.append('\n');
+            }
+            @Override public void head(Node node, int depth) {
+                if (node instanceof Element) {
+                    Element e = (Element) node;
+                    if (e.isBlock() || e.normalName().equals("br")) newline();
+                } else if (node instanceof TextNode) {
+                    String s = ((TextNode) node).getWholeText();
+                    for (int i = 0; i < s.length(); i++) {
+                        char ch = s.charAt(i);
+                        if (Character.isWhitespace(ch) || ch == '\u00a0') {
+                            if (out.length() > 0 && out.charAt(out.length() - 1) != ' ' && out.charAt(out.length() - 1) != '\n') out.append(' ');
+                        } else out.append(ch);
+                    }
+                }
+            }
+            @Override public void tail(Node node, int depth) {
+                if (node instanceof Element && ((Element) node).isBlock()) newline();
+            }
+        }, root);
+        if (out.length() > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
+        return out.toString().trim();
+    }
+}
