@@ -373,9 +373,9 @@ final class Ui {
     }
 
     static void section(LinearLayout parent, String label) {
-        TextView header = text(parent.getContext(), label.toUpperCase(Locale.ROOT), 11, MUTED);
-        header.setLetterSpacing(0.12f);
-        add(parent, header, 18);
+        TextView header = text(parent.getContext(), label, 14, MUTED);
+        header.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        add(parent, header, 22);
     }
 
     static TextView valueRow(LinearLayout parent, String label, String value, View.OnClickListener click) {

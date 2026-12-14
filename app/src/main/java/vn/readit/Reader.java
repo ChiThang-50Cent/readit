@@ -203,7 +203,7 @@ public final class Reader extends Activity {
             for (int c = 0; c < item.getChildCount(); c++) {
                 View label = item.getChildAt(c);
                 if (label instanceof TextView) ((TextView) label).setTextColor(color);
-                if (label instanceof ImageButton) ((ImageButton) label).setColorFilter(color);
+                if (label instanceof ImageView) ((ImageView) label).setColorFilter(color);
             }
         }
     }
@@ -221,12 +221,19 @@ public final class Reader extends Activity {
     private LinearLayout navItem(String label, int icon, Runnable click) {
         LinearLayout item = Ui.column(this);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 4));
-        ImageButton image = Ui.icon(this, icon, label, Ui.MUTED, 26, v -> click.run());
-        item.addView(image, new LinearLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26)));
-        TextView text = Ui.text(this, label, 11, Ui.MUTED);
+        item.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
+        item.setMinimumHeight(Ui.dp(this, 60));
+        ImageView image = new ImageView(this);
+        image.setImageResource(icon);
+        image.setColorFilter(Ui.MUTED);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        item.addView(image, new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
+        TextView text = Ui.text(this, label, 12, Ui.MUTED);
         text.setGravity(Gravity.CENTER);
+        text.setPadding(0, Ui.dp(this, 4), 0, 0);
         item.addView(text);
+        item.setContentDescription(label);
+        item.setBackground(Ui.ripple(this, Color.TRANSPARENT, 16));
         item.setOnClickListener(v -> click.run());
         return item;
     }
@@ -325,7 +332,7 @@ public final class Reader extends Activity {
         continueCard.addView(Ui.cover(this, recent, 64, 92, 10));
         LinearLayout continueInfo = Ui.column(this);
         continueInfo.setPadding(Ui.dp(this, 14), 0, 0, 0);
-        continueInfo.addView(Ui.text(this, "CONTINUE READING", 10, Ui.GOLD));
+        continueInfo.addView(Ui.text(this, "Continue reading", 13, Ui.GOLD));
         continueInfo.addView(Ui.title(this, recent.title, 17));
         String chapterName = "Start";
         if (resume != null) for (Library.ChapterRow chapter : recentChapters)
@@ -336,10 +343,9 @@ public final class Reader extends Activity {
                 v -> read(recent.id, resume == null ? 0 : resume.chapterId)));
         Ui.add(column, continueCard, 18);
 
-        TextView section = Ui.text(this, "LIBRARY · " + books.size() + (books.size() == 1 ? " BOOK" : " BOOKS"),
-                11, Ui.MUTED);
-        section.setLetterSpacing(0.12f);
-        Ui.add(column, section, 24);
+        TextView section = Ui.title(this, "Library", 20);
+        Ui.add(column, section, 28);
+        Ui.add(column, Ui.text(this, books.size() + (books.size() == 1 ? " book" : " books"), 13, Ui.MUTED), 4);
         LinearLayout grid = Ui.column(this);
         for (int i = 0; i < books.size(); i += 2) {
             LinearLayout row = Ui.row(this);
@@ -1402,7 +1408,7 @@ public final class Reader extends Activity {
         Library.UsageRow usage = lib.usageSince(lib.monthStart(0));
         int cached = lib.cachedRequestsSince(lib.monthStart(0));
         column.addView(Ui.text(this, "Spent this month: " + Ui.money(spent) + (budget > 0 ? " of " + Ui.money(budget) : "")
-                + "\nTokens: " + usage.inputTokens + " in / " + usage.outputTokens + " out (+" + usage.thinkingTokens
+                + "\nTokens: " + usage.inputTokens + " in / " + usage.outputTokens + " out (incl. " + usage.thinkingTokens
                 + " thinking) · " + usage.cachedTokens + " cached tokens · " + cached + " cache-hit requests",
                 13, Ui.MUTED));
 
