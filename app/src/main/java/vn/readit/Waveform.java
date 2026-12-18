@@ -27,23 +27,22 @@ final class Waveform {
             CACHE.put(key, new float[0]);
             return new float[0];
         }
-        int passages = 0;
+        List<String> passages = java.util.Collections.emptyList();
         try {
-            passages = Passages.paragraphs(library.chapterText(chapter)).size();
+            passages = Passages.split(library.chapterText(chapter));
         } catch (Exception ignored) {
             // Fall back to a single timeline span.
         }
-        if (passages <= 0) passages = 1;
         float[] levels = new float[bars];
         Map<Integer, List<Library.AudioRow>> grouped = new LinkedHashMap<>();
         for (Library.AudioRow row : rows) {
             grouped.computeIfAbsent(row.passageIndex, ignored -> new ArrayList<>()).add(row);
         }
         float peak = 0f;
-        int width = Math.max(1, bars / passages);
         for (Map.Entry<Integer, List<Library.AudioRow>> entry : grouped.entrySet()) {
-            int offset = Math.min(bars - 1, Math.max(0, entry.getKey()) * bars / passages);
-            int span = Math.min(width, bars - offset);
+            int[] bounds = passageBarSpan(passages, entry.getKey(), bars);
+            int offset = bounds[0];
+            int span = bounds[1] - offset;
             if (span <= 0) continue;
             List<Short> samples = new ArrayList<>();
             for (Library.AudioRow row : entry.getValue()) {
@@ -73,5 +72,24 @@ final class Waveform {
         }
         CACHE.put(key, levels);
         return levels;
+    }
+
+    static int[] passageBarSpan(List<String> passages, int passageIndex, int bars) {
+        if (bars <= 0) return new int[]{0, 0};
+        if (passages == null || passages.isEmpty()) return new int[]{0, bars};
+        int index = Math.max(0, Math.min(passages.size() - 1, passageIndex));
+        long total = 0, start = 0, duration = 0;
+        for (int i = 0; i < passages.size(); i++) {
+            long weight = Math.max(700, passages.get(i).length() * 55L);
+            if (i < index) start += weight;
+            else if (i == index) duration = weight;
+            total += weight;
+        }
+        if (total <= 0) total = 1;
+        int offset = (int) Math.round(start * (double) bars / total);
+        int end = (int) Math.round((start + duration) * (double) bars / total);
+        offset = Math.max(0, Math.min(bars - 1, offset));
+        end = Math.max(offset + 1, Math.min(bars, end));
+        return new int[]{offset, end};
     }
 }

@@ -61,7 +61,7 @@ final class Gemini {
         next = new Failure(code, ErrorCodes.message(code), sent);
     }
 
-    void delay(CountDownLatch entered, CountDownLatch release) {
+    synchronized void delay(CountDownLatch entered, CountDownLatch release) {
         this.entered = entered;
         this.release = release;
     }

@@ -24,7 +24,7 @@ final class Music {
     private float volume = 0.25f;
     private float duckedTarget;
     private float currentGain;
-    private boolean ducked, duckingEnabled = true, loop = true, wanted, closed;
+    private boolean narrationActive, duckingEnabled = true, loop = true, wanted, closed;
     private Runnable fade;
 
     Music(Context context) {
@@ -62,9 +62,9 @@ final class Music {
         });
     }
 
-    void setDucked(boolean value) {
+    void setNarrationActive(boolean value) {
         handler.post(() -> {
-            ducked = value;
+            narrationActive = value;
             if (wanted) fadeTo(target());
         });
     }
@@ -148,7 +148,7 @@ final class Music {
     }
 
     private float target() {
-        return volume * (ducked && duckingEnabled ? DUCK : 1f);
+        return volume * (narrationActive && duckingEnabled ? DUCK : 1f);
     }
 
     private void startTrack(int position) {

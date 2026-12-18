@@ -30,6 +30,7 @@ final class ErrorCodes {
     static final String E106 = "E106"; // service unavailable
     static final String E107 = "E107"; // blocked by safety/policy
     static final String E108 = "E108"; // uncertain outcome (request may have been sent)
+    static final String E109 = "E109"; // translation model not found
     static final String E201 = "E201"; // model missing
     static final String E202 = "E202"; // init failure
     static final String E203 = "E203"; // synthesis failure
@@ -133,6 +134,7 @@ final class ErrorCodes {
             case E106: return "Tạm thời không thể dịch. Thử lại sau.";
             case E107: return "Không thể dịch đoạn này. Bạn có thể sửa thủ công.";
             case E108: return "Chưa nhận được bản dịch. Thử lại có thể tính phí.";
+            case E109: return "Không tìm thấy model dịch. Cập nhật ứng dụng rồi thử lại.";
             case E201: return "Cài đặt hoặc chọn model giọng đọc.";
             case E202: return "Không thể khởi động giọng đọc.";
             case E203: return "Không thể đọc đoạn này.";
@@ -155,7 +157,7 @@ final class ErrorCodes {
         String upper = code.trim().toUpperCase(Locale.ROOT);
         switch (upper) {
             case E101: case E102: case E103: case E104:
-            case E105: case E106: case E107: case E108:
+            case E105: case E106: case E107: case E108: case E109:
             case E201: case E202: case E203: case E204:
             case E301: case E302: case E303: case E999:
                 return upper;

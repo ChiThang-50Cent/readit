@@ -27,7 +27,7 @@ public final class GeminiFailureTest {
         checkStatus("E105", 400, "Invalid JSON payload");
         checkStatus("E103", 408, "");
         checkStatus("E103", 504, "");
-        checkStatus("E201", 404, "model not found");
+        checkStatus("E109", 404, "model not found");
         checkStatus("E106", 500, "internal");
         checkStatus("E106", 503, "overloaded");
         checkStatus("E105", 413, "too large");

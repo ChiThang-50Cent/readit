@@ -117,7 +117,7 @@ final class Reading {
         int at = Math.max(0, Math.min(length, offset));
         for (int i = 0; i < view.sentences.size(); i++) {
             Passages.Sentence sentence = view.sentences.get(i);
-            if (at >= sentence.start && at <= sentence.end) return i;
+            if (at >= sentence.start && at < sentence.end) return i;
         }
         if (view.translated && view.blocks != null) {
             int sourceParagraph = 0;

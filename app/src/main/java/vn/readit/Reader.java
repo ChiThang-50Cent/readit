@@ -1127,12 +1127,22 @@ public final class Reader extends Activity {
         title.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         info.addView(title);
 
-        String metaText = chapters.isEmpty() ? "Chưa có chương"
-                : chapters.size() + " chương · " + spanText(Durations.bookTotal(lib, book.id));
-        TextView meta = Ui.text(this, metaText, 12, Ui.MUTED);
+        final int chapterCount = chapters.size();
+        TextView meta = Ui.text(this, chapterCount == 0 ? "Chưa có chương" : chapterCount + " chương",
+                12, Ui.MUTED);
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(meta);
+        if (chapterCount > 0) {
+            final long bookId = book.id;
+            new Thread(() -> {
+                long total = Durations.bookTotal(lib, bookId);
+                handler.post(() -> {
+                    if (screen == BOOK && screenBook == bookId)
+                        meta.setText(chapterCount + " chương · " + spanText(total));
+                });
+            }, "readit-duration").start();
+        }
 
         long position = current == null ? 0 : Durations.position(lib, current, resume);
         long total = current == null ? 0 : Durations.chapter(lib, current);
@@ -1337,8 +1347,20 @@ public final class Reader extends Activity {
     }
 
     private final class ReaderAdapter extends BaseAdapter {
+        private long bookId = -1, chapterId = -1;
+        private List<String> sourceList = Collections.emptyList();
+        private List<String> passages = Collections.emptyList();
+
+        void setPassages(long bookId, long chapterId, List<String> list) {
+            this.bookId = bookId;
+            this.chapterId = chapterId;
+            sourceList = list == null ? Collections.emptyList() : list;
+            passages = list == null ? Collections.emptyList() : new ArrayList<>(list);
+            notifyDataSetChanged();
+        }
+
         @Override public int getCount() {
-            return passageCount() + 2;
+            return passages.size() + 2;
         }
 
         @Override public int getViewTypeCount() { return 3; }
@@ -1389,6 +1411,37 @@ public final class Reader extends Activity {
         if (player == null || passage < 0) return Reading.build("", null, playerMode());
         Reading.View view = player.passageView(passage);
         return view != null ? view : Reading.build("", null, playerMode());
+    }
+
+    private boolean adapterShowsCurrentChapter() {
+        return readerAdapter != null && player != null && player.book != null && player.chapter != null
+                && readerAdapter.bookId == player.book.id && readerAdapter.chapterId == player.chapter.id;
+    }
+
+    private Reading.View adapterPassageView(int passage) {
+        if (readerAdapter == null || passage < 0 || passage >= readerAdapter.passages.size())
+            return safePassageView(passage);
+        String original = readerAdapter.passages.get(passage);
+        if (original == null) original = "";
+        String mode = playerMode();
+        String translation = null;
+        if (adapterShowsCurrentChapter() && !Reading.ORIGINAL.equals(mode)) {
+            try {
+                if (!player.translator.sameLanguage(player.book, player.chapter, passage))
+                    translation = player.translator.existing(player.book, player.chapter, passage);
+            } catch (RuntimeException ignored) {
+                translation = null;
+            }
+        }
+        try {
+            return Reading.build(original, translation, mode);
+        } catch (RuntimeException e) {
+            try {
+                return Reading.build(original, null, mode);
+            } catch (RuntimeException ignored) {
+                return Reading.build("", null, mode);
+            }
+        }
     }
 
     private String safePassageError(int passage) {
@@ -1526,6 +1579,7 @@ public final class Reader extends Activity {
         readerListPadRight = 0;
         readerListClipToPadding = false;
         readerAdapter = new ReaderAdapter();
+        readerAdapter.setPassages(player.book.id, player.chapter.id, player.passages);
         list.setAdapter(readerAdapter);
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
@@ -1881,7 +1935,7 @@ public final class Reader extends Activity {
             text.setOnLongClickListener(v -> {
                 int p = holder.passage;
                 if (p >= 0 && player != null) {
-                    Reading.View view = safePassageView(p);
+                    Reading.View view = adapterPassageView(p);
                     int offset = holder.downValid ? offsetAt(holder.text, holder.downX, holder.downY) : 0;
                     int sentence = Reading.sentenceIndexAt(view, offset);
                     if (sentence >= 0) {
@@ -1909,9 +1963,10 @@ public final class Reader extends Activity {
             convertView = root;
         }
         holder.passage = passage;
-        Reading.View view = safePassageView(passage);
+        Reading.View view = adapterPassageView(passage);
         boolean fallback = Reading.originalFallback(view, readerMode, readerNeedsTranslation);
-        String error = readerNeedsTranslation ? safePassageError(passage) : null;
+        String error = readerNeedsTranslation && adapterShowsCurrentChapter()
+                ? safePassageError(passage) : null;
         holder.text.setText(styled(view, passage == readerPassageIndex ? readerSentenceIndex : -1, fallback));
         holder.text.setTextSize(readerFontSize);
         holder.text.setLineSpacing(0, readerLineSpacing);
@@ -2036,6 +2091,7 @@ public final class Reader extends Activity {
         if (readerList == null || readerAdapter == null || player == null || screen != READER) return;
         if (player.book == null || player.chapter == null) return;
         if (readerBookLabel != null) readerBookLabel.setText(shortBookTitle(player.book));
+        List<String> currentPassages = player.passages == null ? Collections.emptyList() : player.passages;
         String mode = playerMode();
         boolean needs = player.needsTranslation();
         float size = readingSize();
@@ -2043,7 +2099,8 @@ public final class Reader extends Activity {
         String status = player.status == null ? "" : player.status;
         int chapters = player.chapters == null ? 0 : player.chapters.size();
         boolean chapterChanged = readerBookId != player.book.id || readerChapterId != player.chapter.id
-                || readerPassageCount != passageCount();
+                || readerPassageCount != currentPassages.size()
+                || readerAdapter.sourceList != currentPassages;
         boolean styleChanged = !mode.equals(readerMode) || size != readerFontSize
                 || spacing != readerLineSpacing || needs != readerNeedsTranslation;
         boolean highlightChanged = readerPassageIndex != player.passageIndex
@@ -2057,14 +2114,15 @@ public final class Reader extends Activity {
         boolean retryRecent = now - readerRetryAt < READER_RETRY_REFRESH_MS;
         boolean refreshVisible = retryRecent || now - readerVisibleRefreshAt >= READER_VISIBLE_REFRESH_MS;
         boolean scrolling = readerScrollState != AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
-        if (scrolling) {
+        if (scrolling && !chapterChanged) {
             readerDeferredUpdate = true;
         } else if (chapterChanged) {
+            readerDeferredUpdate = false;
             readerStatusText = status;
             readerChapterCount = chapters;
             readerBookId = player.book.id;
             readerChapterId = player.chapter.id;
-            readerPassageCount = passageCount();
+            readerPassageCount = currentPassages.size();
             readerMode = mode;
             readerNeedsTranslation = needs;
             readerFontSize = size;
@@ -2074,7 +2132,7 @@ public final class Reader extends Activity {
             readerSentenceIndex = player.sentenceIndex;
             readerVisibleRefreshAt = now;
             readerCurrentSignature = currentPassageSignature(mode, needs);
-            readerAdapter.notifyDataSetChanged();
+            readerAdapter.setPassages(player.book.id, player.chapter.id, currentPassages);
             updateReaderReturnButton();
             if (readerFollow) requestReaderFollow(false);
             else readerList.setSelection(0);
@@ -3480,13 +3538,24 @@ public final class Reader extends Activity {
         info.addView(title);
         String byline = bookAuthorLine(book);
         List<Library.ChapterRow> chapters = lib.chapters(book.id);
-        String meta1 = (byline.isEmpty() ? "" : byline + " · ")
-                + spanText(chapters.isEmpty() ? 0 : Durations.bookTotal(lib, book.id));
-        TextView first = Ui.text(this, meta1, 12, Ui.MUTED);
+        String baseMeta = byline.isEmpty() ? "" : byline + " · ";
+        TextView first = Ui.text(this, chapters.isEmpty() ? baseMeta + spanText(0) : baseMeta,
+                12, Ui.MUTED);
         first.setSingleLine(true);
         first.setEllipsize(TextUtils.TruncateAt.END);
         first.setPadding(0, Ui.dp(this, 4), 0, 0);
         info.addView(first);
+        if (!chapters.isEmpty()) {
+            final long bookId = book.id;
+            new Thread(() -> {
+                long total = Durations.bookTotal(lib, bookId);
+                String meta = baseMeta + spanText(total);
+                handler.post(() -> {
+                    if (screen == DOWNLOADS && first.isAttachedToWindow())
+                        first.setText(meta);
+                });
+            }, "readit-duration").start();
+        }
         String level = lib.audioCount(book.id) > 0 ? "Sách nói"
                 : lib.translationCount(book.id) > 0 ? "Bản dịch" : "Bản gốc";
         String meta2 = level + " · " + Ui.size(lib.bookSize(book.id)) + " · " + chapters.size() + " chương";
@@ -3791,7 +3860,7 @@ public final class Reader extends Activity {
             sheetReturn = returnTo;
         }
         sheetId = id;
-        sheetBook = book;
+        sheetBook = resolveSheetBook(book);
         if ("newdownload".equals(id)) {
             downloadWifi = getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
             downloadCharging = getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
@@ -3809,8 +3878,17 @@ public final class Reader extends Activity {
     }
 
     private Library.BookRow sheetBook() {
-        if (sheetBook != null) return sheetBook;
-        return player == null ? null : player.book;
+        return resolveSheetBook(sheetBook != null ? sheetBook : (player == null ? null : player.book));
+    }
+
+    private Library.BookRow resolveSheetBook(Library.BookRow book) {
+        if (book == null) return player == null ? null : player.book;
+        if (player != null && player.book != null && player.book.id == book.id) return player.book;
+        if (player != null && player.library != null) {
+            Library.BookRow fresh = player.library.book(book.id);
+            if (fresh != null) return fresh;
+        }
+        return book;
     }
 
     void refreshSheet() {
@@ -4352,6 +4430,16 @@ public final class Reader extends Activity {
         }
         final JSONObject savedSettings = settings;
         final JSONObject savedStyle = style;
+        final EditText[] draft = new EditText[2];
+        final Runnable keepDraft = () -> {
+            if (draft[0] == null || draft[1] == null) return;
+            try {
+                String value = draft[0].getText().toString().trim();
+                savedStyle.put("pronouns", value.isEmpty() ? "auto" : value);
+                savedStyle.put("note", draft[1].getText().toString().trim());
+                savedSettings.put("style", savedStyle);
+            } catch (JSONException ignored) { }
+        };
         final String[] sourceLabels = {"Tự nhận diện", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn", "Tiếng Việt"};
         final String[] targetLabels = {"Tiếng Việt", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn"};
         final String[] registerLabels = {"Tự nhiên", "Trang trọng", "Đời thường", "Trữ tình"};
@@ -4377,6 +4465,7 @@ public final class Reader extends Activity {
             List<String> items = new ArrayList<>(Arrays.asList(sourceLabels));
             Ui.choose(this, "Dịch từ", items, sourceSelected, which -> {
                 try { savedSettings.put("sourceLang", Language.SOURCES[which]); } catch (JSONException ignored) { }
+                keepDraft.run();
                 saveBookSettings(book, savedSettings);
                 Ui.toast(this, "Ngôn ngữ gốc: " + sourceLabels[which] + ".");
                 refreshSheet();
@@ -4390,6 +4479,7 @@ public final class Reader extends Activity {
             List<String> items = new ArrayList<>(Arrays.asList(targetLabels));
             Ui.choose(this, "Dịch sang", items, targetSelected, which -> {
                 try { savedSettings.put("targetLang", Language.TARGETS[which]); } catch (JSONException ignored) { }
+                keepDraft.run();
                 saveBookSettings(book, savedSettings);
                 Ui.toast(this, "Dịch sang: " + targetLabels[which] + ".");
                 refreshSheet();
@@ -4412,6 +4502,7 @@ public final class Reader extends Activity {
                 savedStyle.put("register", registerKeys[index]);
                 savedSettings.put("style", savedStyle);
             } catch (JSONException ignored) { }
+            keepDraft.run();
             saveBookSettings(book, savedSettings);
             Ui.toast(this, "Văn phong: " + registerLabels[index] + ".");
             refreshSheet();
@@ -4437,6 +4528,7 @@ public final class Reader extends Activity {
                             savedStyle.put("names", which == 0 ? "keep" : "localize");
                             savedSettings.put("style", savedStyle);
                         } catch (JSONException ignored) { }
+                        keepDraft.run();
                         saveBookSettings(book, savedSettings);
                         Ui.toast(this, which == 0 ? "Giữ nguyên tên riêng." : "Sẽ Việt hóa tên riêng nhất quán.");
                         refreshSheet();
@@ -4450,11 +4542,13 @@ public final class Reader extends Activity {
         EditText pronouns = Ui.field(this, "Tự động theo ngữ cảnh (VD: em cho nữ chính, anh cho nam chính)",
                 pronounsValue);
         pronouns.setSingleLine(true);
+        draft[0] = pronouns;
         page.addView(pronouns);
         sheetLabel(page, "Ghi chú văn phong");
         EditText note = Ui.field(this, "Không bắt buộc. Ví dụ: giữ câu ngắn, tránh từ cổ.", style.optString("note", ""));
         note.setMinLines(2);
         note.setGravity(Gravity.TOP | Gravity.START);
+        draft[1] = note;
         page.addView(note);
         TextView status = Ui.text(this, "", 12.5f, Ui.RED);
         page.addView(status);
@@ -4761,7 +4855,7 @@ public final class Reader extends Activity {
                 row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 row.addView(Ui.icon(this, R.drawable.play, "Nghe thử " + voice.name, Ui.PEACH, 48, v -> {
                     Ui.toast(this, "Đang chuẩn bị nghe thử…");
-                    player.previewVoice(voice.id, message ->
+                    player.previewVoice(voice.id, language, message ->
                             Ui.toast(this, message == null ? "Đã nghe thử xong." : message));
                 }));
                 row.setBackground(Ui.ripple(this, selected ? Ui.SOFT : Color.TRANSPARENT, 12));
@@ -4802,7 +4896,7 @@ public final class Reader extends Activity {
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.addView(Ui.icon(this, R.drawable.play, "Nghe thử giọng hệ thống", Ui.PEACH, 48, v -> {
             Ui.toast(this, "Đang chuẩn bị nghe thử…");
-            player.previewVoice("", message ->
+            player.previewVoice("", language, message ->
                     Ui.toast(this, message == null ? "Đã nghe thử xong." : message));
         }));
         page.addView(row);
@@ -5227,8 +5321,8 @@ public final class Reader extends Activity {
             String level = levels[chosenLevel[0]];
             boolean sameBook = Language.same(Language.source(lib.settings(book), sampleText(book)),
                     Language.target(lib.settings(book)));
-            boolean translated = Downloads.TRANSLATED.equals(level) && !sameBook;
-            if (translated && (player.gemini == null || !player.gemini.configured())) {
+            boolean needsKey = !Downloads.ORIGINAL.equals(level) && !sameBook;
+            if (needsKey && (player.gemini == null || !player.gemini.configured())) {
                 error.setText("Hãy thêm khóa Gemini API trong Cài đặt trước khi tải bản dịch.");
                 return;
             }

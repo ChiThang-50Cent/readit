@@ -447,7 +447,7 @@ final class Gemini {
                 return ErrorCodes.E107;
             return ErrorCodes.E105;
         }
-        if (status == 404) return ErrorCodes.E201;
+        if (status == 404) return ErrorCodes.E109;
         if (status >= 500) return ErrorCodes.E106;
         if (status >= 400) return ErrorCodes.E105;
         return ErrorCodes.E999;

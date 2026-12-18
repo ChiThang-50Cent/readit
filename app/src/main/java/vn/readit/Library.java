@@ -30,7 +30,7 @@ import java.util.Set;
  * and of the chapter text files. All mutations are synchronous and safe to call from a worker.
  */
 final class Library {
-    static final int SCHEMA_VERSION = 2;
+    static final int SCHEMA_VERSION = 3;
     static final String DEFAULT_SETTINGS =
             "{\"voiceId\":\"\",\"music\":[],\"musicVolume\":0.25,\"musicLoop\":true,\"mode\":\"vietnamese\","
                     + "\"speed\":1.0,\"sourceLang\":\"auto\",\"targetLang\":\"vi\","
@@ -122,6 +122,7 @@ final class Library {
             if (cursor.moveToFirst()) version = cursor.getInt(0);
         }
         if (version >= SCHEMA_VERSION) return;
+        boolean clearLegacyAudio = version < 3;
         db.beginTransaction();
         try {
             if (version < 1) {
@@ -172,11 +173,15 @@ final class Library {
             if (version < 2) {
                 db.execSQL("ALTER TABLE translations ADD COLUMN error_code TEXT");
             }
+            if (version < 3) {
+                db.delete("audio", null, null);
+            }
             db.execSQL("PRAGMA user_version=" + SCHEMA_VERSION);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
+        if (clearLegacyAudio) deleteTree(new File(filesDir, "audio"));
     }
 
     // ------------------------------------------------------------------- metadata
@@ -322,6 +327,8 @@ final class Library {
         deleteTree(new File(new File(filesDir, "audio"), Long.toString(id)));
         File cover = new File(new File(filesDir, "covers"), id + ".img");
         if (cover.isFile() && !cover.delete()) cover.deleteOnExit();
+        File artwork = new File(new File(filesDir, "artwork"), id + ".img");
+        if (artwork.isFile() && !artwork.delete()) artwork.deleteOnExit();
         synchronized (textCache) { textCache.clear(); }
     }
 
@@ -1025,6 +1032,8 @@ final class Library {
         }
         File cover = new File(new File(filesDir, "covers"), bookId + ".img");
         if (cover.isFile()) total += cover.length();
+        File artwork = new File(new File(filesDir, "artwork"), bookId + ".img");
+        if (artwork.isFile()) total += artwork.length();
         return total;
     }
 

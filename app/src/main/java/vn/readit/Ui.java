@@ -975,6 +975,7 @@ final class Ui {
         final ScrollView scroll;
         final int extraTop;
         final int extraBottom;
+        final int[] bottomInset = {0};
         if (body instanceof ScrollView) {
             scroll = (ScrollView) body;
             extraTop = scroll.getPaddingTop();
@@ -985,8 +986,11 @@ final class Ui {
                             - dp(activity, 130));
             scroll = new ScrollView(activity) {
                 @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    int cap = maxContent + bottomInset[0];
+                    if (View.MeasureSpec.getMode(heightMeasureSpec) != View.MeasureSpec.UNSPECIFIED)
+                        cap = Math.min(cap, View.MeasureSpec.getSize(heightMeasureSpec));
                     super.onMeasure(widthMeasureSpec,
-                            View.MeasureSpec.makeMeasureSpec(maxContent, View.MeasureSpec.AT_MOST));
+                            View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
                 }
             };
             scroll.setFillViewport(false);
@@ -1007,13 +1011,17 @@ final class Ui {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int insetBottom;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
-                insetBottom = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+                insetBottom = insets.getInsets(android.view.WindowInsets.Type.ime()
+                        | android.view.WindowInsets.Type.navigationBars()).bottom;
             } else {
                 insetBottom = insets.getSystemWindowInsetBottom();
             }
-            int bottom = extraBottom + baseBottom + Math.max(0, insetBottom);
-            if (scroll.getPaddingBottom() != bottom) {
+            int safeBottom = Math.max(0, insetBottom);
+            int bottom = extraBottom + baseBottom + safeBottom;
+            if (scroll.getPaddingBottom() != bottom || bottomInset[0] != safeBottom) {
+                bottomInset[0] = safeBottom;
                 scroll.setPadding(0, extraTop + baseTop, 0, bottom);
+                scroll.requestLayout();
             }
             return insets;
         });

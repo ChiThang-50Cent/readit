@@ -7,7 +7,7 @@ import java.util.Map;
 
 /** Narration-length estimates shared by the shelf, details, reader and player. */
 final class Durations {
-    private static final Map<Long, Long> CACHE = new HashMap<>();
+    private static final Map<Long, Long> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Map<Long, Long> POSITION_CACHE = new HashMap<>();
 
     private Durations() {}
@@ -33,12 +33,34 @@ final class Durations {
 
     static long textDuration(String text) {
         long total = 0;
-        for (String paragraph : Passages.paragraphs(text)) {
-            for (Passages.Sentence sentence : Passages.sentences(List.of(paragraph))) {
+        for (String passage : Passages.split(text)) {
+            for (Passages.Sentence sentence : passagesSentences(passage)) {
                 total += estimate(sentence.text);
             }
         }
         return total;
+    }
+
+    private static List<Passages.Sentence> passagesSentences(String passage) {
+        return Passages.sentences(Passages.paragraphs(passage));
+    }
+
+    static long positionInChapter(String text, int passageIndex, int sentenceIndex, long msOffset) {
+        long position = 0;
+        List<String> passages = Passages.split(text);
+        for (int i = 0; i < passages.size(); i++) {
+            if (i < passageIndex) {
+                for (Passages.Sentence sentence : passagesSentences(passages.get(i)))
+                    position += estimate(sentence.text);
+            } else if (i == passageIndex) {
+                List<Passages.Sentence> sentences = passagesSentences(passages.get(i));
+                for (int s = 0; s < sentenceIndex && s < sentences.size(); s++)
+                    position += estimate(sentences.get(s).text);
+                position += Math.max(0, msOffset);
+                break;
+            }
+        }
+        return position;
     }
 
     static long position(Library library, Library.ChapterRow chapter, Library.ResumeRow resume) {
@@ -49,19 +71,8 @@ final class Durations {
         if (cached != null) return cached;
         long position = 0;
         try {
-            List<String> passages = Passages.paragraphs(library.chapterText(chapter));
-            for (int i = 0; i < passages.size(); i++) {
-                if (i < resume.passageIndex) {
-                    for (Passages.Sentence sentence : Passages.sentences(List.of(passages.get(i))))
-                        position += estimate(sentence.text);
-                } else if (i == resume.passageIndex) {
-                    List<Passages.Sentence> sentences = Passages.sentences(List.of(passages.get(i)));
-                    for (int s = 0; s < resume.sentenceIndex && s < sentences.size(); s++)
-                        position += estimate(sentences.get(s).text);
-                    position += Math.max(0, resume.msOffset);
-                    break;
-                }
-            }
+            position = positionInChapter(library.chapterText(chapter), resume.passageIndex,
+                    resume.sentenceIndex, resume.msOffset);
         } catch (IOException | RuntimeException ignored) {
             // Position falls back to zero.
         }

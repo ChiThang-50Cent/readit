@@ -16,6 +16,7 @@ shown in a user message. Vietnamese UI copy is intentionally short and actionabl
 | `E106` | Dịch vụ tạm thời không khả dụng |
 | `E107` | Nội dung bị chặn |
 | `E108` | Chưa xác nhận kết quả, yêu cầu có thể đã tính phí |
+| `E109` | Không tìm thấy model dịch |
 | `E201` | Thiếu model |
 | `E202` | Không thể khởi động giọng đọc |
 | `E203` | Không thể tạo âm thanh |
@@ -57,7 +58,7 @@ Trong **Hồ sơ dịch**, có thể tắt **Tự thử lại khi dịch lỗi**
 - States:
   - `pending` — one request is in flight. Preserved text/revision (if any) stays in the row.
   - `done` — complete text; `error_code` is null.
-  - `failed` — persisted safe `error_code` (E101–E108); `text` holds any earlier
+  - `failed` — persisted safe `error_code` (E101–E109); `text` holds any earlier
     manual/done translation so offline or failed explicit retranslation never destroys it.
   - `ambiguous` — legacy rows (and rows caught `pending` at startup); always report `E108`.
 - A non-retry call never starts a new paid request for a `failed`/`ambiguous` row. If the

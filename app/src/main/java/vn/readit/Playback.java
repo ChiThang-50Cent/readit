@@ -495,7 +495,7 @@ public final class Playback extends Service {
         paused = false;
         idleReleased = false;
         stopSession();
-        music.setDucked(false);
+        music.setNarrationActive(false);
         music.stop();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -810,7 +810,7 @@ public final class Playback extends Service {
             requestFocus();
             if (!wake.isHeld()) wake.acquire();
             music.play();
-            music.setDucked(musicDucking);
+            music.setNarrationActive(true);
             ensureForeground();
             schedulePrefetch(generation, passageIndex);
             publish();
@@ -837,7 +837,7 @@ public final class Playback extends Service {
         requestFocus();
         if (!wake.isHeld()) wake.acquire();
         music.play();
-        music.setDucked(musicDucking);
+        music.setNarrationActive(true);
         startForegroundService(new Intent(this, Playback.class).setAction(ACTION_TOGGLE));
         ensureForeground();
         publish();
@@ -853,7 +853,7 @@ public final class Playback extends Service {
         cancelPrefetch();
         SpeechStream current = stream;
         if (current != null) current.pause();
-        music.setDucked(false);
+        music.setNarrationActive(false);
         music.pause();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -879,6 +879,7 @@ public final class Playback extends Service {
         status = "";
         stopSession();
         releaseEngine();
+        music.setNarrationActive(false);
         music.stop();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -911,6 +912,7 @@ public final class Playback extends Service {
         status = "";
         stopSession();
         releaseEngine();
+        music.setNarrationActive(false);
         music.stop();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -998,7 +1000,7 @@ public final class Playback extends Service {
         cancelIdleRelease();
         stopSession();
         releaseEngine();
-        music.setDucked(false);
+        music.setNarrationActive(false);
         music.pause();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -1544,7 +1546,7 @@ public final class Playback extends Service {
         cancelIdleRelease();
         stopSession();
         releaseEngine();
-        music.setDucked(false);
+        music.setNarrationActive(false);
         music.pause();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -1721,9 +1723,14 @@ public final class Playback extends Service {
 
     /** Speaks a short sample with one installed VieNeu voice, or the system voice. */
     void previewVoice(String voice, Consumer<String> done) {
-        String language = narrationLanguage();
-        String sample = Language.sample(language);
-        preview(voice, language, sample, done);
+        previewVoice(voice, narrationLanguage(), done);
+    }
+
+    /** Speaks a short sample in the language shown by the narrator sheet's selected book. */
+    void previewVoice(String voice, String language, Consumer<String> done) {
+        String chosen = language == null || language.isEmpty() ? narrationLanguage() : language;
+        String sample = Language.sample(chosen);
+        preview(voice, chosen, sample, done);
     }
 
     /** Speaks the supplied text with the effective narrator, used by name previews. */
@@ -1926,18 +1933,12 @@ public final class Playback extends Service {
             if (request.epoch != seekEpoch.get() || request.serial != seekSerial.get()) return null;
             long duration = Math.max(700, request.passages.get(p).length() * 55L);
             if (target < cursor + duration || p == request.passages.size() - 1) {
-                long offset = Math.max(0, Math.min(duration, target - cursor));
+                long local = Math.max(0, Math.min(duration, target - cursor));
                 try {
                     Reading.View targetView = Reading.build(request.passages.get(p),
                             translator.existing(request.book, request.chapter, p), request.mode);
-                    long within = 0;
-                    for (int i = 0; i < targetView.sentences.size(); i++) {
-                        long sentenceDuration = estimate(targetView.sentences.get(i).text);
-                        if (offset < within + sentenceDuration || i == targetView.sentences.size() - 1) {
-                            return new int[]{p, i, (int) Math.max(0, offset - within)};
-                        }
-                        within += sentenceDuration;
-                    }
+                    int[] position = seekPositionInView(targetView, local, duration);
+                    return new int[]{p, position[0], position[1]};
                 } catch (Exception ignored) {
                     // Fall back to the start of the passage.
                 }
@@ -1946,6 +1947,29 @@ public final class Playback extends Service {
             cursor += duration;
         }
         return new int[]{0, 0, 0};
+    }
+
+    static int[] seekPositionInView(Reading.View view, long localMs, long durationMs) {
+        if (view == null || view.sentences == null || view.sentences.isEmpty())
+            return new int[]{0, 0};
+        long total = 0;
+        for (Passages.Sentence sentence : view.sentences) total += estimate(sentence.text);
+        long offset = 0;
+        if (total > 0 && durationMs > 0) {
+            double fraction = Math.max(0d, Math.min(1d, localMs / (double) durationMs));
+            offset = Math.max(0, Math.min(total, Math.round(total * fraction)));
+        }
+        long within = 0;
+        int last = view.sentences.size() - 1;
+        for (int i = 0; i <= last; i++) {
+            long sentenceDuration = estimate(view.sentences.get(i).text);
+            if (offset < within + sentenceDuration || i == last) {
+                long sentenceOffset = Math.max(0, Math.min(sentenceDuration, offset - within));
+                return new int[]{i, (int) sentenceOffset};
+            }
+            within += sentenceDuration;
+        }
+        return new int[]{0, 0};
     }
 
     void nextSentence() {
@@ -2086,7 +2110,7 @@ public final class Playback extends Service {
             library.saveSettings(book, settings);
         }
         SpeechStream current = stream;
-        if (current != null && !paused) current.setSpeed(speed);
+        if (current != null) current.setSpeed(speed);
         publish();
     }
 
@@ -2148,7 +2172,7 @@ public final class Playback extends Service {
     void playMusicTrack(int index) {
         if (stream == null && music.trackCount() == 0) return;
         music.playAt(index);
-        music.setDucked(playing && !paused && musicDucking);
+        music.setNarrationActive(playing && !paused);
     }
 
     /** Chapter timeline used by the player waveform and its time labels. */
@@ -2239,7 +2263,7 @@ public final class Playback extends Service {
         }
         if (playing) {
             music.play();
-            music.setDucked(!paused);
+            music.setNarrationActive(playing && !paused);
         }
     }
 

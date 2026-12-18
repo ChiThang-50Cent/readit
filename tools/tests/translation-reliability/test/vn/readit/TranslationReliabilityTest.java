@@ -71,7 +71,9 @@ public final class TranslationReliabilityTest {
         presendFailurePersistsAndBlocksAutoRetry();
         legacyAmbiguousBlocksWithoutRequest();
         inFlightRequestsAreDeduplicated();
+        ownerCancellationDoesNotCancelWaiter();
         budgetFailureMakesNoRequest();
+        failedReservationDoesNotConsumeAnotherReservation();
         storedE106RecoversOnlyOnExplicitRetry();
         cancelledRetryRestoresPreviousTranslation();
         System.out.println("TranslationReliabilityTest: ALL PASS");
@@ -220,6 +222,93 @@ public final class TranslationReliabilityTest {
         edit.apply();
         check("Mới.\n\nĐoạn mới.".equals(call(f, true)), "raising budget allows explicit retry");
         check(f.gemini.calls() == 1, "explicit retry after budget change sends one request");
+    }
+
+    private static void ownerCancellationDoesNotCancelWaiter() throws Exception {
+        Fixture f = new Fixture();
+        f.gemini.reply(NEW);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        f.gemini.delay(entered, release);
+        java.util.concurrent.atomic.AtomicBoolean ownerCancelled =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        AtomicReference<Throwable> ownerError = new AtomicReference<>();
+        Thread owner = new Thread(() -> {
+            try {
+                f.translator.translate(f.book, f.chapter, 0, ownerCancelled::get);
+            } catch (Throwable t) {
+                ownerError.set(t);
+            }
+        }, "translation-owner");
+        owner.start();
+        check(entered.await(5, TimeUnit.SECONDS), "owner request started");
+        AtomicReference<String> waiterResult = new AtomicReference<>();
+        AtomicReference<Throwable> waiterError = new AtomicReference<>();
+        Thread waiter = new Thread(() -> {
+            try {
+                waiterResult.set(f.translator.translate(f.book, f.chapter, 0, null));
+            } catch (Throwable t) {
+                waiterError.set(t);
+            }
+        }, "translation-waiter");
+        waiter.start();
+        Thread.sleep(150);
+        ownerCancelled.set(true);
+        release.countDown();
+        owner.join(5000);
+        waiter.join(5000);
+        check(ownerError.get() instanceof java.util.concurrent.CancellationException,
+                "cancelled owner surfaces cancellation, got " + ownerError.get());
+        check(waiterError.get() == null, "waiter must succeed, got " + waiterError.get());
+        check("Mới.\n\nĐoạn mới.".equals(waiterResult.get()),
+                "waiter retries as new owner, got " + waiterResult.get());
+        check("done".equals(f.library.stored(f.chapter.id, 0).state), "waiter persists done row");
+    }
+
+    private static void failedReservationDoesNotConsumeAnotherReservation() throws Exception {
+        Fixture f = new Fixture();
+        String source = "a".repeat(600) + "\n\n" + "b".repeat(600);
+        f.library.chapterText(f.chapter, source);
+        double firstEstimate = f.translator.estimate(f.book, f.chapter, 0);
+        double secondEstimate = f.translator.estimate(f.book, f.chapter, 1);
+        check(firstEstimate > 0 && secondEstimate > 0, "positive passage estimates");
+        SharedPreferences.Editor edit = f.context.getSharedPreferences("reader", 0).edit();
+        edit.putString("budget", Double.toString(firstEstimate + secondEstimate / 2.0));
+        edit.apply();
+        f.gemini.reply("[\"Cũ.\"]");
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        f.gemini.delay(entered, release);
+        AtomicReference<Throwable> firstError = new AtomicReference<>();
+        Thread first = new Thread(() -> {
+            try {
+                f.translator.translate(f.book, f.chapter, 0, null);
+            } catch (Throwable t) {
+                firstError.set(t);
+            }
+        }, "first-translation");
+        first.start();
+        try {
+            check(entered.await(5, TimeUnit.SECONDS), "first translation started");
+            f.gemini.delay(null, null);
+            expectPassages("E104", () -> retranslatePassage(f, 1), "second translation exceeds budget");
+            expectPassages("E104", () -> retranslatePassage(f, 1),
+                    "failed reserve must keep the first reservation");
+            check(f.gemini.calls() == 1, "budget failures must not call Gemini, got " + f.gemini.calls());
+        } finally {
+            release.countDown();
+            first.join(5000);
+        }
+        check(!first.isAlive(), "first translation finished");
+        check(firstError.get() == null, "first translation succeeded: " + firstError.get());
+    }
+
+    private static String retranslatePassage(Fixture f, int passage) {
+        try {
+            return f.translator.retranslate(f.book, f.chapter, passage, null);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static void storedE106RecoversOnlyOnExplicitRetry() {

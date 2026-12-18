@@ -85,6 +85,8 @@ public final class ErrorCodesTest {
         checkCode("E104", new IOException("wrapper", new ErrorCodes.Failure("E104", "quota")),
                 "coded cause is unwrapped");
         checkCode("E108", new Gemini.Failure("E108", "uncertain", true), "Gemini uncertain");
+        checkCode("E109", new Gemini.Failure("E109", "translation model not found", true),
+                "Gemini translation model missing");
         checkCode("E101", new Gemini.Failure("E101", "offline", false), "Gemini pre-send network");
         checkCode("E103", new Gemini.Failure("E103", "timeout", false), "Gemini pre-send timeout");
         checkCode("E105", new Translator.PassagesException("E105", "minimal"), "Translator coded exception");
@@ -93,7 +95,7 @@ public final class ErrorCodesTest {
         // Messages are short, single-line, English and never echo raw provider output.
         String[] all = {
                 ErrorCodes.E101, ErrorCodes.E102, ErrorCodes.E103, ErrorCodes.E104,
-                ErrorCodes.E105, ErrorCodes.E106, ErrorCodes.E107, ErrorCodes.E108,
+                ErrorCodes.E105, ErrorCodes.E106, ErrorCodes.E107, ErrorCodes.E108, ErrorCodes.E109,
                 ErrorCodes.E201, ErrorCodes.E202, ErrorCodes.E203, ErrorCodes.E204,
                 ErrorCodes.E301, ErrorCodes.E302, ErrorCodes.E303, ErrorCodes.E999};
         for (String code : all) {

@@ -149,11 +149,18 @@ final class Translator {
         String model = model(book);
         String key = chapter.id + ":" + chapter.sourceRevision + ":" + passageIndex + ":" + styleRevision
                 + ":" + glossaryRevision + ":" + PROMPT_VERSION + ":" + model;
-        CompletableFuture<String> future = new CompletableFuture<>();
-        CompletableFuture<String> running = inFlight.putIfAbsent(key, future);
-        if (running != null) {
+        CompletableFuture<String> future;
+        while (true) {
+            if (cancelled != null && cancelled.getAsBoolean()) throw new CancellationException();
+            future = new CompletableFuture<>();
+            CompletableFuture<String> running = inFlight.putIfAbsent(key, future);
+            if (running == null) break;
             // One identical request in flight, even across an explicit retry: never double bill.
-            return await(running, cancelled);
+            try {
+                return await(running, cancelled);
+            } catch (CancellationException e) {
+                if (cancelled != null && cancelled.getAsBoolean()) throw e;
+            }
         }
         try {
             if (cancelled != null && cancelled.getAsBoolean()) throw new CancellationException();
@@ -221,6 +228,7 @@ final class Translator {
         String targetLang = Language.target(library.settings(book));
         double estimate = estimate(book, chapter, passageIndex);
         long revision = -1;
+        boolean reserved = false;
         Library.Translation previous = library.translation(chapter.id, passageIndex, chapter.sourceRevision,
                 model, PROMPT_VERSION, styleRevision, glossaryRevision);
         try {
@@ -228,6 +236,7 @@ final class Translator {
                     model, PROMPT_VERSION, styleRevision, glossaryRevision);
             if (cancelled != null && cancelled.getAsBoolean()) throw new CancellationException();
             reserve(estimate);
+            reserved = true;
             String user = userPrompt(paragraphs, sourceLang, targetLang, style, glossary.toString(), context, "");
             Gemini.Reply reply = gemini.generate(SYSTEM, user, schema(paragraphs.size()), cancelled);
             if (reply.inputTokens > 0 || reply.outputTokens > 0)
@@ -289,7 +298,7 @@ final class Translator {
             }
             throw new PassagesException(code, ErrorCodes.message(code));
         } finally {
-            settle(estimate);
+            if (reserved) settle(estimate);
         }
     }
 

@@ -8,6 +8,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/readit-translation-reliability-XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/src" "$tmp/classes"
 cp app/src/main/java/vn/readit/Translator.java \
+   app/src/main/java/vn/readit/BudgetInput.java \
    app/src/main/java/vn/readit/ErrorCodes.java \
    app/src/main/java/vn/readit/Passages.java "$tmp/src/"
 cp -R tools/tests/translation-reliability/stubs/. "$tmp/src/"

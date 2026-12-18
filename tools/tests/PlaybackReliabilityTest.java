@@ -32,6 +32,9 @@ public final class PlaybackReliabilityTest {
         narrationErrorsKeepCodedAndE20xCodes();
         narrationErrorsUseFallbackForUnclassifiedFailures();
         engineErrorsUseE201OrE202Fallbacks();
+        durationsUseSplitPassages();
+        waveformSpansUsePassageDurations();
+        mapSeekScalesAndClampsToTargetView();
         chunkCarriesPassageStartWithoutBreakingOldSignature();
         System.out.println("PlaybackReliabilityTest: ALL PASS");
     }
@@ -171,6 +174,59 @@ public final class PlaybackReliabilityTest {
         check(ErrorCodes.E203.equals(Playback.ensureEngineFailureCode(
                 new CodedFailure(ErrorCodes.E203))),
                 "a pre-classified E20x code is preserved");
+    }
+
+    private static void durationsUseSplitPassages() {
+        String longWord = "a".repeat(655);
+        check(Durations.textDuration(longWord) == 35750 + 700,
+                "long word splits into two passages for duration, got " + Durations.textDuration(longWord));
+        String text = "a".repeat(300) + "\n\n" + "a".repeat(300) + "\n\n" + "a".repeat(300);
+        check(Passages.split(text).size() == 2, "three paragraphs group into two passages");
+        long firstPassage = Durations.textDuration(Passages.split(text).get(0));
+        check(firstPassage == 33000, "first passage groups the first two paragraphs, got " + firstPassage);
+        check(Durations.positionInChapter(text, 1, 0, 0) == firstPassage,
+                "resume passage index counts split passages");
+        check(Durations.positionInChapter(text, 1, 0, 500) == firstPassage + 500,
+                "resume offset is kept inside the indexed passage");
+        check(Durations.positionInChapter(text, 0, 1, 0) == 16500,
+                "sentence index counts sentences inside one split passage");
+    }
+
+    private static void mapSeekScalesAndClampsToTargetView() {
+        String original = "a".repeat(100);
+        Reading.View shortView = Reading.build(original, "Ngắn.", Reading.VIETNAMESE);
+        int sentenceMs = 700;
+        int[] end = Playback.seekPositionInView(shortView, 5500, 5500);
+        check(end[0] == 0 && end[1] == sentenceMs,
+                "short translated passage clamps offset to last sentence: " + end[0] + "," + end[1]);
+        int[] over = Playback.seekPositionInView(shortView, 99999, 5500);
+        check(over[0] == 0 && over[1] == sentenceMs,
+                "oversized local offset clamps to last sentence: " + over[0] + "," + over[1]);
+        int[] start = Playback.seekPositionInView(shortView, 0, 5500);
+        check(start[0] == 0 && start[1] == 0, "zero fraction maps to sentence start");
+
+        Reading.View two = Reading.build(original, "Một câu dài hơn. Hai câu dài hơn.",
+                Reading.VIETNAMESE);
+        long first = Math.max(700, "Một câu dài hơn.".length() * 55L);
+        long second = Math.max(700, "Hai câu dài hơn.".length() * 55L);
+        long scaled = Math.round((first + second) * 0.5);
+        int[] middle = Playback.seekPositionInView(two, 5500, 11000);
+        if (scaled < first) {
+            check(middle[0] == 0 && middle[1] == scaled, "half fraction stays in first sentence");
+        } else {
+            check(middle[0] == 1 && middle[1] == scaled - first,
+                    "half fraction scales to translated sentence timeline");
+        }
+    }
+
+    private static void waveformSpansUsePassageDurations() {
+        java.util.List<String> passages = java.util.List.of("a".repeat(100), "b".repeat(300));
+        int[] first = Waveform.passageBarSpan(passages, 0, 40);
+        check(first[0] == 0 && first[1] == 10,
+                "first passage covers its 25% duration span: " + first[0] + "," + first[1]);
+        int[] second = Waveform.passageBarSpan(passages, 1, 40);
+        check(second[0] == 10 && second[1] == 40,
+                "second passage starts at first span end: " + second[0] + "," + second[1]);
     }
 
     private static void chunkCarriesPassageStartWithoutBreakingOldSignature() {

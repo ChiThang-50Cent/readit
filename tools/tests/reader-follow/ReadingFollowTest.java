@@ -46,7 +46,10 @@ public final class ReadingFollowTest {
         for (int i = 0; i < view.sentences.size(); i++) {
             Passages.Sentence sentence = view.sentences.get(i);
             checkEquals(i, Reading.sentenceIndexAt(view, sentence.start), "start maps to sentence " + i);
-            checkEquals(i, Reading.sentenceIndexAt(view, sentence.end), "end maps to sentence " + i);
+            int endExpected = i + 1 < view.sentences.size()
+                    && view.sentences.get(i + 1).start == sentence.end ? i + 1 : i;
+            checkEquals(endExpected, Reading.sentenceIndexAt(view, sentence.end),
+                    "exclusive end maps to sentence " + endExpected);
             checkEquals(i, Reading.sentenceIndexAt(view, (sentence.start + sentence.end) / 2),
                     "middle maps to sentence " + i);
         }
@@ -137,6 +140,23 @@ public final class ReadingFollowTest {
         checkEquals(-1, Reading.sentenceIndexAt(null, 0), "null view has no sentence");
     }
 
+    private static void testCjkSentenceBoundary() {
+        Reading.View view = Reading.build("你好。再见。", null, Reading.ORIGINAL);
+        checkEquals(2, view.sentences.size(), "CJK sentence count");
+        checkEquals("你好。", view.sentences.get(0).text, "first CJK sentence");
+        checkEquals("再见。", view.sentences.get(1).text, "second CJK sentence");
+        checkEquals(0, Reading.sentenceIndexAt(view, 0), "first CJK sentence start");
+        checkEquals(0, Reading.sentenceIndexAt(view, 2), "first CJK terminator belongs to first");
+        checkEquals(1, Reading.sentenceIndexAt(view, 3), "offset 3 is start of second CJK sentence");
+        checkEquals(1, Reading.sentenceIndexAt(view, 5), "second CJK terminator belongs to second");
+        checkEquals(1, Reading.sentenceIndexAt(view, 6), "end offset maps to last sentence");
+        checkEquals(1, Reading.sentenceIndexAt(view, 99), "past end maps to nearest last sentence");
+
+        Reading.View spaced = Reading.build("你好。 再见。", null, Reading.ORIGINAL);
+        checkEquals(0, Reading.sentenceIndexAt(spaced, 3), "boundary in trimmed gap maps to nearest first");
+        checkEquals(1, Reading.sentenceIndexAt(spaced, 4), "second sentence start after space");
+    }
+
     private static void testFollowGeometry() {
         int top = 100, bottom = 900, lead = 200;
         // Already fully visible: must not move.
@@ -194,6 +214,7 @@ public final class ReadingFollowTest {
         testBilingualOffsets();
         testSentenceBoundaries();
         testOtherModesAndFallbacks();
+        testCjkSentenceBoundary();
         testFollowGeometry();
         System.out.println("ReadingFollowTest: ALL PASS");
     }
