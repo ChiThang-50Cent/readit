@@ -9,8 +9,9 @@ public final class PronunciationTest {
     }
 
     public static void main(String[] args) throws Exception {
-        try (var in = new FileInputStream("app/src/main/assets/g2p.tsv.gz")) {
-            Phonemes.load(in);
+        try (var in = new FileInputStream("app/src/main/assets/g2p.tsv.gz");
+             var en = new FileInputStream("app/src/main/assets/g2p-en.bin.gz")) {
+            Phonemes.load(in, en);
         }
         Pronunciation book = new Pronunciation(Map.of("Guy", "Gai", "Guy Crimson", "Gai Crim-sân",
                 "Gai", "Không", "Yūki", "Yu-ki", "O’Neil", "Ô-nin", "Guyane", "Gia-an"));

@@ -2,11 +2,19 @@ package vn.readit;
 
 import android.content.Context;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.Locale;
@@ -23,18 +31,39 @@ public final class Phonemes {
             "không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"
     };
     private static final String[] SCALES = {"", "nghìn", "triệu", "tỷ"};
+    private static final String VI_ASSET = "g2p.tsv.gz";
+    private static final String EN_ASSET = "g2p-en.bin.gz";
+    private static final String EN_CACHE_PREFIX = "g2p-en-";
+    private static final String EN_CACHE_NAME = "g2p-en-4346e690d071-v1.bin";
     private static volatile Map<String, String> dictionary;
 
     private Phonemes() {}
 
     /** Load once before conversion. The generated asset is independent of the model files. */
     public static synchronized void init(Context context) throws IOException {
-        if (dictionary != null) return;
-        load(context.getAssets().open("g2p.tsv.gz"));
+        if (dictionary != null && NameSound.hasEnglishTable()) return;
+        if (dictionary == null) {
+            try (InputStream in = context.getAssets().open(VI_ASSET)) {
+                loadDictionary(in);
+            }
+        }
+        File file = extractEnglishAsset(context);
+        try {
+            NameSound.loadEnglishFile(file);
+        } catch (IOException corrupt) {
+            if (file.isFile() && !file.delete()) throw corrupt;
+            file = extractEnglishAsset(context);
+            NameSound.loadEnglishFile(file);
+        }
     }
 
-    /** Load the gzipped TSV dictionary from any stream (asset or desktop file). */
-    public static synchronized void load(InputStream g2pGzip) throws IOException {
+    /** Load both gzipped dictionaries from streams (desktop tests). */
+    public static synchronized void load(InputStream g2pGzip, InputStream englishGzip) throws IOException {
+        loadDictionary(g2pGzip);
+        loadEnglish(englishGzip);
+    }
+
+    private static void loadDictionary(InputStream g2pGzip) throws IOException {
         Map<String, String> entries = new HashMap<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(
                 new GZIPInputStream(g2pGzip), StandardCharsets.UTF_8))) {
@@ -45,6 +74,65 @@ public final class Phonemes {
             }
         }
         dictionary = entries;
+    }
+
+    private static void loadEnglish(InputStream englishGzip) throws IOException {
+        File temp = File.createTempFile("readit-en-", ".bin");
+        temp.deleteOnExit();
+        try {
+            try (GZIPInputStream gz = new GZIPInputStream(englishGzip);
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(temp))) {
+                copy(gz, out);
+            }
+            NameSound.loadEnglishFile(temp);
+        } catch (IOException e) {
+            if (temp.isFile() && !temp.delete()) temp.deleteOnExit();
+            throw e;
+        }
+    }
+
+    private static File extractEnglishAsset(Context context) throws IOException {
+        File dir = context.getNoBackupFilesDir();
+        if (dir == null) throw new IOException("No backup directory is unavailable.");
+        if (!dir.isDirectory() && !dir.mkdirs())
+            throw new IOException("Cannot create no backup directory.");
+        File target = new File(dir, EN_CACHE_NAME);
+        if (!target.isFile() || target.length() < 16) {
+            File temp = new File(dir, EN_CACHE_NAME + ".tmp");
+            try {
+                try (InputStream raw = context.getAssets().open(EN_ASSET);
+                     GZIPInputStream gz = new GZIPInputStream(new BufferedInputStream(raw));
+                     OutputStream out = new BufferedOutputStream(new FileOutputStream(temp))) {
+                    copy(gz, out);
+                }
+                try {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                if (temp.exists() && !temp.delete()) temp.deleteOnExit();
+            }
+        }
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                String name = file.getName();
+                if (name.startsWith(EN_CACHE_PREFIX) && !name.equals(EN_CACHE_NAME) && file.isFile()) {
+                    if (!file.delete()) file.deleteOnExit();
+                }
+            }
+        }
+        return target;
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[65536];
+        int read;
+        while ((read = in.read(buffer)) >= 0) {
+            if (read > 0) out.write(buffer, 0, read);
+        }
     }
 
     public static String convert(String text) {
@@ -99,14 +187,13 @@ public final class Phonemes {
             appendPhone(output, NameSound.spellLetters(lower, entries));
             return;
         }
-        String phone = entries.get(lower);
+        String folded = NameSound.foldForeignLetters(lower);
+        String phone = entries.get(folded);
         if (phone != null) {
             appendPhone(output, phone);
             return;
         }
-        // Names and other unknown words: Japanese romaji, English G2P, or
-        // Vietnamese syllables/letter names when the token carries diacritics.
-        appendPhone(output, NameSound.pronounce(lower, entries));
+        appendPhone(output, NameSound.pronounce(folded, entries));
     }
 
     private static void appendPhone(StringBuilder output, String phone) {

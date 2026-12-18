@@ -15,7 +15,11 @@ fetch() {
 repo=https://repo.maven.apache.org/maven2
 fetch "$repo/com/microsoft/onnxruntime/onnxruntime-android/1.23.2/onnxruntime-android-1.23.2.aar" build/dep/ort.aar
 fetch "$repo/org/jsoup/jsoup/1.21.2/jsoup-1.21.2.jar" build/dep/jsoup.jar
-[[ -s $src/assets/g2p.tsv.gz && $src/assets/g2p.tsv.gz -nt tools/phonemes.py ]] || python3 tools/phonemes.py
+if [[ ! -s $src/assets/g2p.tsv.gz || ! -s $src/assets/g2p-en.bin.gz \
+        || $src/assets/g2p.tsv.gz -ot tools/phonemes.py \
+        || $src/assets/g2p-en.bin.gz -ot tools/phonemes.py ]]; then
+    python3 tools/phonemes.py
+fi
 unzip -p build/dep/ort.aar classes.jar >build/dep/ort.jar
 for abi in arm64-v8a; do
     mkdir -p "build/apk/lib/$abi"
