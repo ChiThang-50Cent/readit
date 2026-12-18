@@ -31,13 +31,10 @@ final class Durations {
         return total;
     }
 
+    /** Chapter timeline: one estimate per passage, the same clock Playback shows while playing. */
     static long textDuration(String text) {
         long total = 0;
-        for (String passage : Passages.split(text)) {
-            for (Passages.Sentence sentence : passagesSentences(passage)) {
-                total += estimate(sentence.text);
-            }
-        }
+        for (String passage : Passages.split(text)) total += estimate(passage);
         return total;
     }
 
@@ -50,8 +47,7 @@ final class Durations {
         List<String> passages = Passages.split(text);
         for (int i = 0; i < passages.size(); i++) {
             if (i < passageIndex) {
-                for (Passages.Sentence sentence : passagesSentences(passages.get(i)))
-                    position += estimate(sentence.text);
+                position += estimate(passages.get(i));
             } else if (i == passageIndex) {
                 List<Passages.Sentence> sentences = passagesSentences(passages.get(i));
                 for (int s = 0; s < sentenceIndex && s < sentences.size(); s++)
@@ -80,12 +76,6 @@ final class Durations {
         if (POSITION_CACHE.size() > 64) POSITION_CACHE.clear();
         POSITION_CACHE.put(hash, position);
         return position;
-    }
-
-    static long remaining(Library library, Library.ChapterRow chapter, Library.ResumeRow resume) {
-        long total = chapter(library, chapter);
-        if (resume == null || resume.chapterId != chapter.id) return total;
-        return Math.max(0, total - position(library, chapter, resume));
     }
 
     static long bookTotal(Library library, long bookId) {

@@ -2268,14 +2268,14 @@ public final class Playback extends Service {
     /** Chapter timeline used by the player waveform and its time labels. */
     long chapterDurationMs() {
         long total = 0;
-        for (String passage : passages) total += Math.max(700, passage.length() * 55L);
+        for (String passage : passages) total += Durations.estimate(passage);
         return total;
     }
 
     long chapterPositionMs() {
         long total = 0;
         for (int i = 0; i < passageIndex && i < passages.size(); i++)
-            total += Math.max(700, passages.get(i).length() * 55L);
+            total += Durations.estimate(passages.get(i));
         total += positionInPassageMs;
         return Math.max(0, Math.min(chapterDurationMs(), total));
     }

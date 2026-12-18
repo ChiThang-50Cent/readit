@@ -120,6 +120,9 @@ public final class Reader extends Activity {
     private int readerOrigin = BOOK, playerOrigin = READER, bookOrigin = LIBRARY;
     /** Docked bottom bar of the open page (settings actions, player dock), kept clear by snackbars. */
     private View pageDock;
+    /** Progress row of the library's "Đọc tiếp" card and the chapter it shows. */
+    private LinearLayout libraryProgress;
+    private long libraryProgressChapter = -1;
     private int readerBookmarkPassage = -1;
     private int readerTheme;
     private int readerInk;
@@ -291,6 +294,9 @@ public final class Reader extends Activity {
         else if (screen == LIBRARY && player != null && player.library != null) {
             int count = player.library.books().size();
             if (libraryCount >= 0 && count != libraryCount) show(LIBRARY);
+            // The shelf can render before the player restores its chapter; follow the player's clock then.
+            else if (libraryProgress != null && player.chapter != null && player.chapter.id == libraryProgressChapter)
+                bindReadingProgress(libraryProgress, player.chapterPositionMs(), player.chapterDurationMs());
         }
         if (pendingPlay && player != null && player.book != null && !player.loading) {
             pendingPlay = false;
@@ -569,6 +575,15 @@ public final class Reader extends Activity {
 
     // --------------------------------------------------------------------- library
 
+    /**
+     * Saved position on a chapter's timeline. The chapter loaded in the player reports the player's own
+     * clock, which counts the narrated (possibly translated) sentences, so every screen shows the same time.
+     */
+    private long chapterPosition(Library lib, Library.ChapterRow chapter, Library.ResumeRow resume) {
+        if (player.chapter != null && player.chapter.id == chapter.id) return player.chapterPositionMs();
+        return Durations.position(lib, chapter, resume);
+    }
+
     private View messagePage(String message) {
         LinearLayout column = Ui.column(this);
         column.setGravity(Gravity.CENTER);
@@ -711,9 +726,11 @@ public final class Reader extends Activity {
             info.addView(chapterView);
         }
 
-        long position = hasResume ? Durations.position(lib, savedChapter, recentResume) : 0;
+        long position = hasResume ? chapterPosition(lib, savedChapter, recentResume) : 0;
         long total = recentChapter == null ? 0 : Durations.chapter(lib, recentChapter);
-        View progress = readingProgress(position, total);
+        LinearLayout progress = readingProgress(position, total);
+        libraryProgress = progress;
+        libraryProgressChapter = hasResume ? savedChapter.id : -1;
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         progressParams.topMargin = Ui.dp(this, 8);
@@ -1021,23 +1038,30 @@ public final class Reader extends Activity {
         return rest == 0 ? hours + " giờ" : hours + " giờ " + rest + " phút";
     }
 
-    private View readingProgress(long position, long total) {
+    private LinearLayout readingProgress(long position, long total) {
         LinearLayout line = Ui.row(this);
         line.setMinimumHeight(Ui.dp(this, 22));
-        TextView left = Ui.text(this, Ui.time(position), 12, Ui.MUTED);
+        TextView left = Ui.text(this, "", 12, Ui.MUTED);
         left.setTypeface(Ui.sans(this, 550));
         line.addView(left);
         Ui.Meter track = Ui.meter(this, 4);
         track.colors(Ui.TRACK, Ui.PEACH);
-        track.setFraction(total <= 0 ? 0f : Math.max(0f, Math.min(1f, position / (float) total)));
         LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 4), 1);
         trackParams.leftMargin = Ui.dp(this, 10);
         trackParams.rightMargin = Ui.dp(this, 10);
         line.addView(track, trackParams);
-        TextView right = Ui.text(this, Ui.time(total), 12, Ui.MUTED);
+        TextView right = Ui.text(this, "", 12, Ui.MUTED);
         right.setTypeface(Ui.sans(this, 550));
         line.addView(right);
+        bindReadingProgress(line, position, total);
         return line;
+    }
+
+    private void bindReadingProgress(LinearLayout line, long position, long total) {
+        ((TextView) line.getChildAt(0)).setText(Ui.time(position));
+        ((Ui.Meter) line.getChildAt(1)).setFraction(total <= 0 ? 0f
+                : Math.max(0f, Math.min(1f, position / (float) total)));
+        ((TextView) line.getChildAt(2)).setText(Ui.time(total));
     }
 
     private void compactAction(TextView button) {
@@ -1171,7 +1195,7 @@ public final class Reader extends Activity {
             }, "readit-duration").start();
         }
 
-        long position = current == null ? 0 : Durations.position(lib, current, resume);
+        long position = current == null ? 0 : chapterPosition(lib, current, resume);
         long total = current == null ? 0 : Durations.chapter(lib, current);
         View progress = readingProgress(position, total);
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1242,7 +1266,7 @@ public final class Reader extends Activity {
             name.setLineSpacing(Ui.dp(this, 1), 1.12f);
             text.addView(name);
             long duration = Durations.chapter(lib, chapter);
-            long left = Durations.remaining(lib, chapter, resume);
+            long left = Math.max(0, duration - chapterPosition(lib, chapter, resume));
             StringBuilder smallText = new StringBuilder();
             boolean hasAudio = lib.chapterAudioCount(chapter.id) > 0;
             boolean hasTranslation = lib.chapterTranslationCount(chapter.id) > 0;
