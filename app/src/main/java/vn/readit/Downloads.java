@@ -4,6 +4,7 @@ import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -144,9 +145,17 @@ final class Downloads {
         }
     }
 
+    /** Scope prefix for a single chapter, e.g. {@code chapter:42}. */
+    static final String CHAPTER = "chapter:";
+
+    static String chapterScope(long chapterId) {
+        return CHAPTER + chapterId;
+    }
+
     static int targetCount(Library library, Library.BookRow book, String scope) {
         List<Library.ChapterRow> chapters = library.chapters(book.id);
         if (WHOLE.equals(scope)) return Math.max(1, chapters.size());
+        if (scope.startsWith(CHAPTER)) return 1;
         try {
             return Math.max(1, Integer.parseInt(scope.substring(scope.indexOf(':') + 1)));
         } catch (RuntimeException e) {
@@ -157,6 +166,11 @@ final class Downloads {
     static List<Library.ChapterRow> targetChapters(Library library, Library.BookRow book, String scope) {
         List<Library.ChapterRow> chapters = library.chapters(book.id);
         if (chapters.isEmpty()) return chapters;
+        if (scope.startsWith(CHAPTER)) {
+            for (Library.ChapterRow chapter : chapters)
+                if (scope.equals(chapterScope(chapter.id))) return Collections.singletonList(chapter);
+            return Collections.emptyList();
+        }
         int start = 0;
         Library.ResumeRow resume = library.resume(book.id);
         if (resume != null) for (int i = 0; i < chapters.size(); i++)
@@ -169,6 +183,7 @@ final class Downloads {
 
     static String scopeLabel(String scope) {
         if (WHOLE.equals(scope)) return "Cả tập";
+        if (scope.startsWith(CHAPTER)) return "1 chương";
         int count = targetCountValue(scope);
         return count == 1 ? "Chương hiện tại" : count + " chương từ đây";
     }

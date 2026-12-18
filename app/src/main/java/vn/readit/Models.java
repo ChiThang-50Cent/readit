@@ -2,7 +2,6 @@ package vn.readit;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.view.Gravity;
@@ -14,11 +13,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -51,13 +47,6 @@ final class Models {
         return view;
     }
 
-    private static TextView badge(Activity activity, String value, int color, int background) {
-        TextView pill = label(activity, value, 11, color, 650);
-        pill.setPadding(dp(activity, 9), dp(activity, 4), dp(activity, 9), dp(activity, 4));
-        pill.setBackground(Ui.background(activity, background, 12));
-        return pill;
-    }
-
     private static TextView action(Activity activity, String value, boolean primary, boolean danger,
                                    View.OnClickListener click) {
         int color = primary ? Ui.PEACH_INK : danger ? 0xffffa9ac : TEXT;
@@ -81,12 +70,6 @@ final class Models {
         return params;
     }
 
-    private static View divider(Activity activity) {
-        View view = new View(activity);
-        view.setBackgroundColor(LINE);
-        return view;
-    }
-
     private static Button button(Activity activity, String value, boolean primary) {
         Button view = new Button(activity);
         view.setText(value);
@@ -106,171 +89,7 @@ final class Models {
         return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0);
     }
 
-    private static String kindLabel(String kind) {
-        if ("engine".equals(kind)) return "Bộ máy";
-        if ("voice".equals(kind)) return "Gói giọng";
-        if ("codec".equals(kind)) return "Bộ giải mã";
-        return kind == null ? "" : kind;
-    }
-
-    static void show(Activity activity, Playback player) {
-        if (player == null || player.models == null) return;
-        ModelStore store = player.models;
-        LinearLayout list = new LinearLayout(activity);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, dp(activity, 2), 0, dp(activity, 8));
-        AlertDialog dialog = Ui.sheet(activity, "Model giọng đọc", list);
-        final Runnable[] reload = new Runnable[1];
-        reload[0] = () -> {
-            list.removeAllViews();
-            list.addView(headerActions(activity, player, dialog, () -> reload[0].run()));
-            list.addView(label(activity, "Đang tải danh mục model…", 14, MUTED, 540));
-            new Thread(() -> {
-                List<ModelStore.Pack> catalog = new ArrayList<>();
-                List<ModelStore.Pack> installed = new ArrayList<>();
-                ModelStore.Pack active = null;
-                String failure = null;
-                try {
-                    installed.addAll(store.installed());
-                } catch (RuntimeException ignored) { }
-                try {
-                    active = store.enginePack(player.voiceId);
-                } catch (Exception ignored) { }
-                try {
-                    catalog.addAll(store.catalog());
-                } catch (IOException e) {
-                    failure = e.getMessage();
-                }
-                List<ModelStore.Pack> finalCatalog = catalog, finalInstalled = installed;
-                String catalogError = failure;
-                ModelStore.Pack activePack = active;
-                activity.runOnUiThread(() -> {
-                    if (!dialog.isShowing()) return;
-                    render(activity, player, dialog, list, finalCatalog, finalInstalled, activePack,
-                            catalogError, reload[0]);
-                });
-            }, "models-catalog").start();
-        };
-        dialog.setOnDismissListener(d -> {
-            if (player.pendingModelDialog == dialog) player.pendingModelDialog = null;
-        });
-        reload[0].run();
-    }
-
-    private static View headerActions(Activity activity, Playback player, AlertDialog dialog, Runnable reload) {
-        LinearLayout wrap = new LinearLayout(activity);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(0, dp(activity, 2), 0, dp(activity, 4));
-        TextView zip = action(activity, "Nhập model từ ZIP", true, false, v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/octet-stream"});
-            player.pendingModelDialog = dialog;
-            activity.startActivityForResult(intent, Reader.REQUEST_MODEL_ZIP);
-        });
-        wrap.addView(zip, fullWidth(activity, 0));
-        TextView link = action(activity, "Nhập từ liên kết", false, false,
-                v -> addFromLink(activity, player, dialog, reload));
-        wrap.addView(link, fullWidth(activity, 8));
-        return wrap;
-    }
-
-    private static void section(Activity activity, LinearLayout parent, String value) {
-        TextView header = label(activity, value, 13.5f, SKY, 700);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(activity, 18);
-        params.bottomMargin = dp(activity, 4);
-        parent.addView(header, params);
-    }
-
-    private static void addInstalledCard(Activity activity, Playback player, ModelStore.Pack pack,
-                                         boolean active, AlertDialog dialog, Runnable reload,
-                                         LinearLayout list) {
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(0, dp(activity, 10), 0, dp(activity, 10));
-        LinearLayout title = new LinearLayout(activity);
-        title.setOrientation(LinearLayout.HORIZONTAL);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = label(activity, pack.name, 16, TEXT, 700);
-        name.setMaxLines(2);
-        title.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (active) title.addView(badge(activity, "Đang dùng", 0xffbcdfc9, 0xff233830));
-        card.addView(title);
-        card.addView(label(activity, kindLabel(pack.kind) + " · " + size(pack.sizeBytes), 12, MUTED, 520));
-        TextView remove = action(activity, "Gỡ model", false, true,
-                v -> confirmRemove(activity, player, pack, reload));
-        card.addView(remove, fullWidth(activity, 10));
-        list.addView(card);
-        list.addView(divider(activity), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-    }
-
-    private static void addCatalogCard(Activity activity, Playback player, ModelStore.Pack pack,
-                                       AlertDialog dialog, Runnable reload, LinearLayout list) {
-        LinearLayout card = new LinearLayout(activity);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(0, dp(activity, 10), 0, dp(activity, 10));
-        LinearLayout title = new LinearLayout(activity);
-        title.setOrientation(LinearLayout.HORIZONTAL);
-        title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = label(activity, pack.name, 16, TEXT, 700);
-        name.setMaxLines(2);
-        title.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (pack.updatable) title.addView(badge(activity, "Có bản cập nhật", 0xffffba88, 0xff412f29));
-        card.addView(title);
-        if (pack.description != null && !pack.description.isEmpty() && !pack.description.equals(pack.name)) {
-            TextView desc = label(activity, pack.description, 13, MUTED, 520);
-            desc.setPadding(0, dp(activity, 3), 0, 0);
-            card.addView(desc);
-        }
-        card.addView(label(activity, kindLabel(pack.kind) + " · " + size(pack.sizeBytes), 12, MUTED, 520));
-        TextView install = action(activity, pack.updatable ? "Cập nhật" : "Cài đặt", true, false,
-                v -> install(activity, player, pack, dialog, reload));
-        card.addView(install, fullWidth(activity, 10));
-        list.addView(card);
-        list.addView(divider(activity), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-    }
-
-    private static void render(Activity activity, Playback player, AlertDialog dialog, LinearLayout list,
-                               List<ModelStore.Pack> catalog, List<ModelStore.Pack> installed,
-                               ModelStore.Pack activePack, String error, Runnable reload) {
-        list.removeAllViews();
-        list.addView(headerActions(activity, player, dialog, reload));
-        if (error != null && !error.isEmpty()) {
-            TextView note = label(activity, "Không tải được danh mục: " + error, 13, 0xffff9b9b, 520);
-            note.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
-            list.addView(note);
-        }
-        if (activePack != null) {
-            TextView active = label(activity, "Đang dùng: " + activePack.name, 12.5f, MUTED, 520);
-            active.setPadding(0, dp(activity, 4), 0, dp(activity, 2));
-            list.addView(active);
-        }
-        section(activity, list, "Đã cài");
-        if (installed.isEmpty()) {
-            list.addView(label(activity, "Chưa cài model nào.", 13.5f, MUTED, 520));
-        } else {
-            for (ModelStore.Pack pack : installed) {
-                boolean active = activePack != null && activePack.id.equals(pack.id)
-                        && activePack.version.equals(pack.version);
-                addInstalledCard(activity, player, pack, active, dialog, reload, list);
-            }
-        }
-        List<ModelStore.Pack> available = new ArrayList<>();
-        for (ModelStore.Pack pack : catalog) if (!pack.installed) available.add(pack);
-        if (!available.isEmpty()) {
-            section(activity, list, "Có thể cài thêm");
-            for (ModelStore.Pack pack : available) {
-                addCatalogCard(activity, player, pack, dialog, reload, list);
-            }
-        }
-        if (catalog.isEmpty() && installed.isEmpty()) {
-            list.addView(label(activity, "Không có model nào.", 14, MUTED, 520));
-        }
-    }
-
-    private static void addFromLink(Activity activity, Playback player, AlertDialog parent, Runnable reload) {
+    static void addFromLink(Activity activity, Playback player) {
         Ui.prompt(activity, "Nhập model từ liên kết", "https://…/manifest.json hoặc tệp .zip", "",
                 false, false, raw -> raw != null && raw.trim().matches("(?i)https?://\\S+"),
                 "Hãy dán liên kết HTTP hoặc HTTPS.", value -> {
@@ -278,7 +97,7 @@ final class Models {
                     new Thread(() -> {
                         try {
                             ModelStore.Pack pack = player.models.addFromUrl(url);
-                            activity.runOnUiThread(() -> install(activity, player, pack, parent, reload));
+                            activity.runOnUiThread(() -> install(activity, player, pack));
                         } catch (IOException e) {
                             activity.runOnUiThread(() -> toast(activity, e.getMessage()));
                         }
@@ -286,7 +105,7 @@ final class Models {
                 });
     }
 
-    static void confirmRemove(Activity activity, Playback player, ModelStore.Pack pack, Runnable reload) {
+    static void confirmRemove(Activity activity, Playback player, ModelStore.Pack pack) {
         if (player == null || player.models == null || pack == null) return;
         long used = player.models.sizeOnDisk(pack.id);
         String message = "Giải phóng " + size(used) + ". Âm thanh đã tải vẫn còn; muốn đọc lại bằng giọng này "
@@ -303,7 +122,6 @@ final class Models {
                     }
                     final boolean success = removed;
                     activity.runOnUiThread(() -> {
-                        if (reload != null) reload.run();
                         if (success) {
                             player.update();
                             refreshHost(activity);
@@ -312,8 +130,7 @@ final class Models {
                 }, "models-delete").start());
     }
 
-    private static void install(Activity activity, Playback player, ModelStore.Pack pack,
-                                AlertDialog parent, Runnable reload) {
+    static void install(Activity activity, Playback player, ModelStore.Pack pack) {
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicBoolean finished = new AtomicBoolean();
         LinearLayout body = new LinearLayout(activity);
@@ -351,7 +168,6 @@ final class Models {
                 finished.set(true);
                 activity.runOnUiThread(() -> {
                     dialog.dismiss();
-                    if (reload != null) reload.run();
                     player.update();
                     refreshHost(activity);
                 });
@@ -388,8 +204,6 @@ final class Models {
     }
 
     static void installZip(Activity activity, Uri uri, Playback player) {
-        AlertDialog parent = player.pendingModelDialog;
-        player.pendingModelDialog = null;
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, dp(activity, 8), 0, dp(activity, 4));
@@ -416,10 +230,6 @@ final class Models {
                     toast(activity, "Đã cài " + pack.name + ".");
                     player.update();
                     refreshHost(activity);
-                    if (parent != null && parent.isShowing()) {
-                        parent.dismiss();
-                        show(activity, player);
-                    }
                 });
             } catch (IOException | RuntimeException e) {
                 activity.runOnUiThread(() -> {
@@ -435,6 +245,6 @@ final class Models {
     }
 
     private static void toast(Activity activity, String message) {
-        Toast.makeText(activity, message == null ? "Đã xảy ra lỗi." : message, Toast.LENGTH_LONG).show();
+        Ui.toast(activity, message == null ? "Đã xảy ra lỗi." : message);
     }
 }

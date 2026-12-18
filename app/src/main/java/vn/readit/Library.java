@@ -1089,6 +1089,34 @@ final class Library {
         if (!file.delete()) file.deleteOnExit();
     }
 
+    /** Frees a book's narration audio; text, translations and bookmarks stay. */
+    void deleteBookAudio(long bookId) {
+        for (ChapterRow chapter : chapters(bookId)) deleteChapterAudio(chapter.id, false);
+    }
+
+    /** Frees a book's translations (including edits) and the narration made from them. */
+    void deleteBookTranslations(long bookId) {
+        for (ChapterRow chapter : chapters(bookId)) {
+            deleteChapterAudio(chapter.id, true);
+            db.delete("translations", "chapter_id=?", new String[]{Long.toString(chapter.id)});
+        }
+    }
+
+    private void deleteChapterAudio(long chapterId, boolean translatedOnly) {
+        String where = translatedOnly ? "chapter_id=? AND translation_revision>0" : "chapter_id=?";
+        String[] args = {Long.toString(chapterId)};
+        try (Cursor cursor = db.rawQuery("SELECT file FROM audio WHERE " + where, args)) {
+            while (cursor.moveToNext()) {
+                File file = new File(filesDir, cursor.getString(0));
+                if (file.isFile() && !file.delete()) file.deleteOnExit();
+            }
+        }
+        db.delete("audio", where, args);
+        File directory = new File(new File(filesDir, "audio"), Long.toString(chapterId));
+        File[] remaining = directory.listFiles();
+        if (remaining != null && remaining.length == 0) directory.delete();
+    }
+
     /** Retranslation / edits invalidate cached audio for one passage. */
     void invalidateAudio(long chapterId, int passageIndex) {
         try (Cursor cursor = db.rawQuery("SELECT file FROM audio WHERE chapter_id=? AND passage_index=?",

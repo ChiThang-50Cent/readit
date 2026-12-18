@@ -12,11 +12,13 @@ final class SeekControl extends View {
     private final int seconds;
     private final boolean forward;
     private final float size;
+    private final int color;
 
-    SeekControl(Context context, int seconds, boolean forward, View.OnClickListener click) {
+    SeekControl(Context context, int seconds, boolean forward, int color, View.OnClickListener click) {
         super(context);
         this.seconds = Math.abs(seconds);
         this.forward = forward;
+        this.color = color;
         this.size = Ui.dp(context, 40);
         setOnClickListener(click);
         setClickable(true);
@@ -35,7 +37,7 @@ final class SeekControl extends View {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Ui.dp(getContext(), 1.9f));
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(Ui.TEXT);
+        paint.setColor(color);
         canvas.save();
         if (forward) canvas.scale(-1f, 1f, centerX, centerY);
         RectF oval = new RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius);

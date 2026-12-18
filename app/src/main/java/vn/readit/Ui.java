@@ -310,7 +310,7 @@ final class Ui {
     }
 
     static TextView pill(Context context, String value, int color, View.OnClickListener click) {
-        TextView view = text(context, value, 11, color);
+        TextView view = text(context, value, 12, color);
         view.setTypeface(sans(context, 650));
         view.setGravity(Gravity.CENTER);
         view.setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 5));
@@ -396,8 +396,114 @@ final class Ui {
         return space;
     }
 
+    /** Radio mark: a filled check when chosen, an empty ring otherwise. */
+    static View radio(Context context, boolean checked) {
+        ImageView mark = new ImageView(context);
+        if (checked) {
+            mark.setImageResource(R.drawable.check_circle);
+            mark.setColorFilter(PEACH);
+        } else {
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setStroke(dp(context, 2), DIM);
+            int inset = dp(context, 2);
+            mark.setImageDrawable(new android.graphics.drawable.InsetDrawable(ring, inset));
+        }
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return mark;
+    }
+
+    /** Announces a one-of choice as a radio button with its checked state for TalkBack. */
+    static void radioSemantics(View view, boolean checked) {
+        view.setSelected(checked);
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.RadioButton");
+                info.setCheckable(true);
+                info.setChecked(checked);
+            }
+        });
+    }
+
     static void toast(Context context, String message) {
-        Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+        snackbar(context, message, null, null);
+    }
+
+    private static final String SNACKBAR = "readit-snackbar";
+    private static java.lang.ref.WeakReference<AlertDialog> openSheet = new java.lang.ref.WeakReference<>(null);
+
+    /**
+     * Short message above the bottom chrome, with an optional action such as Undo. A sheet on top
+     * would cover an in-window bar, so messages raised while one is open fall back to a toast.
+     */
+    static void snackbar(Context context, String message, String action, Runnable click) {
+        AlertDialog sheet = openSheet.get();
+        if (!(context instanceof Activity) || ((Activity) context).isFinishing()
+                || (sheet != null && sheet.isShowing())) {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Activity activity = (Activity) context;
+        FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
+        View old = decor.findViewWithTag(SNACKBAR);
+        if (old != null) decor.removeView(old);
+        LinearLayout bar = row(activity);
+        bar.setTag(SNACKBAR);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setMinimumHeight(dp(activity, 52));
+        bar.setPadding(dp(activity, 16), dp(activity, 6), dp(activity, action == null ? 16 : 6), dp(activity, 6));
+        GradientDrawable background = background(activity, 0xff2c2b30, 14);
+        background.setStroke(Math.max(1, dp(activity, 1)), LINE);
+        bar.setBackground(background);
+        bar.setElevation(dp(activity, 8));
+        TextView text = text(activity, message, 14, TEXT);
+        text.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
+        flexible(bar, text);
+        Runnable remove = () -> {
+            if (bar.getParent() == decor) decor.removeView(bar);
+        };
+        if (action != null) {
+            TextView button = text(activity, action, 14, PEACH);
+            button.setTypeface(sans(activity, 750));
+            button.setGravity(Gravity.CENTER);
+            button.setMinWidth(dp(activity, 48));
+            button.setMinHeight(dp(activity, 48));
+            button.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
+            button.setBackground(ripple(activity, Color.TRANSPARENT, 12));
+            button.setOnClickListener(v -> {
+                remove.run();
+                if (click != null) click.run();
+            });
+            bar.addView(button);
+        }
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        params.leftMargin = params.rightMargin = dp(activity, 12);
+        params.bottomMargin = snackbarMargin(activity);
+        // A page rebuilt by the same action is laid out only before the next frame; place the bar then.
+        bar.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                bar.getViewTreeObserver().removeOnPreDrawListener(this);
+                int margin = snackbarMargin(activity);
+                if (margin == params.bottomMargin) return true;
+                params.bottomMargin = margin;
+                bar.setLayoutParams(params);
+                return false;
+            }
+        });
+        bar.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        bar.setAlpha(0f);
+        bar.setTranslationY(dp(activity, 12));
+        decor.addView(bar, params);
+        bar.animate().alpha(1f).translationY(0).setDuration(160).start();
+        bar.postDelayed(remove, action == null ? 3500 : 6000);
+    }
+
+    private static int snackbarMargin(Activity activity) {
+        int bottom = activity instanceof Reader ? ((Reader) activity).snackbarBottom() : 0;
+        return bottom + dp(activity, 10);
     }
 
     static String time(long millis) {
@@ -934,11 +1040,21 @@ final class Ui {
      * content-sized scroll area so long sheets remain reachable at narrow widths.
      */
     static AlertDialog sheet(Activity activity, String title, View content) {
-        return sheetInternal(activity, title, content, true, true, false);
+        return sheetInternal(activity, title, content, true, true, false, 0.62f);
+    }
+
+    /** Sheet holding text fields; resizes above the keyboard. */
+    static AlertDialog formSheet(Activity activity, String title, View content) {
+        return sheetInternal(activity, title, content, true, true, true, 0.62f);
+    }
+
+    /** Sheet with a light scrim, for controls whose effect shows live on the screen behind. */
+    static AlertDialog overlaySheet(Activity activity, String title, View content) {
+        return sheetInternal(activity, title, content, true, true, false, 0.12f);
     }
 
     private static AlertDialog sheetInternal(Activity activity, String title, View content,
-                                             boolean cancelable, boolean closeButton, boolean keyboard) {
+                                             boolean cancelable, boolean closeButton, boolean keyboard, float dim) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout root = column(activity);
         root.setBackground(sheetBackground(activity));
@@ -1039,7 +1155,7 @@ final class Ui {
             params.gravity = Gravity.BOTTOM;
             params.width = ViewGroup.LayoutParams.MATCH_PARENT;
             params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            params.dimAmount = 0.62f;
+            params.dimAmount = dim;
             params.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
             if (keyboard) {
                 window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -1050,6 +1166,7 @@ final class Ui {
             root.requestApplyInsets();
         });
         dialog.show();
+        openSheet = new java.lang.ref.WeakReference<>(dialog);
         return dialog;
     }
 
@@ -1074,41 +1191,65 @@ final class Ui {
 
     static AlertDialog choose(Activity activity, String title, List<String> items, int selected,
                               Consumer<Integer> done) {
+        return chooseSections(activity, title, null, null, List.of(items == null ? List.of() : items),
+                selected, done);
+    }
+
+    /** Menu headed by a quoted excerpt, such as the sentence a long-press landed on. */
+    static AlertDialog choose(Activity activity, String title, String quote, List<String> items,
+                              Consumer<Integer> done) {
+        return chooseSections(activity, title, quote, null, List.of(items), -1, done);
+    }
+
+    /**
+     * Menu split into labelled groups. {@code done} receives the index across all groups in order,
+     * so callers dispatch exactly as with a flat list.
+     */
+    static AlertDialog chooseSections(Activity activity, String title, String quote, List<String> headers,
+                                      List<List<String>> groups, int selected, Consumer<Integer> done) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = column(activity);
-        if (items == null || items.isEmpty()) {
-            TextView empty = text(activity, "Không có mục nào.", 14, MUTED);
-            empty.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
-            body.addView(empty);
-        } else {
+        addQuote(activity, body, quote, 4);
+        int base = 0;
+        for (int g = 0; g < groups.size(); g++) {
+            List<String> items = groups.get(g);
+            if (headers != null && g < headers.size()) {
+                TextView header = text(activity, headers.get(g).toUpperCase(Locale.ROOT), 12, MUTED);
+                header.setTypeface(sans(activity, 700));
+                header.setLetterSpacing(0.08f);
+                header.setPadding(dp(activity, 2), dp(activity, g == 0 ? 4 : 18), 0, dp(activity, 2));
+                header.setAccessibilityHeading(true);
+                body.addView(header);
+            }
+            if (items.isEmpty() && groups.size() == 1) {
+                TextView empty = text(activity, "Không có mục nào.", 14, MUTED);
+                empty.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
+                body.addView(empty);
+            }
             for (int i = 0; i < items.size(); i++) {
-                final int index = i;
-                boolean active = i == selected;
+                final int index = base + i;
+                boolean active = index == selected;
                 String label = items.get(i);
                 LinearLayout row = row(activity);
                 row.setMinimumHeight(dp(activity, 58));
                 row.setPadding(dp(activity, 2), dp(activity, 11), dp(activity, 2), dp(activity, 11));
                 row.setBackground(ripple(activity, Color.TRANSPARENT, 12));
+                boolean danger = !active && isDestructive(label);
+                TextView labelView = text(activity, label == null ? "" : label, 16,
+                        active ? PEACH : danger ? ROSE : TEXT);
+                labelView.setTypeface(sans(activity, active ? 700 : 520));
+                labelView.setLineSpacing(dp(activity, 2), 1.15f);
+                flexible(row, labelView);
                 if (active) {
                     ImageView check = new ImageView(activity);
                     check.setImageResource(R.drawable.check);
                     check.setColorFilter(PEACH);
                     LinearLayout.LayoutParams checkParams = new LinearLayout.LayoutParams(
                             dp(activity, 20), dp(activity, 20));
-                    checkParams.rightMargin = dp(activity, 11);
+                    checkParams.leftMargin = dp(activity, 8);
                     row.addView(check, checkParams);
+                    row.setSelected(true);
                 }
-                TextView labelView = text(activity, label == null ? "" : label, 16, active ? PEACH : TEXT);
-                labelView.setTypeface(sans(activity, active ? 700 : 520));
-                labelView.setLineSpacing(dp(activity, 2), 1.15f);
-                flexible(row, labelView);
-                ImageView arrow = new ImageView(activity);
-                arrow.setImageResource(R.drawable.chevron_right);
-                arrow.setColorFilter(MUTED);
-                LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(
-                        dp(activity, 16), dp(activity, 16));
-                arrowParams.leftMargin = dp(activity, 8);
-                row.addView(arrow, arrowParams);
                 row.setFocusable(true);
                 row.setClickable(true);
                 row.setOnClickListener(v -> {
@@ -1120,6 +1261,7 @@ final class Ui {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 if (i < items.size() - 1) addSheetDivider(body, activity);
             }
+            base += items.size();
         }
         ref[0] = sheet(activity, title, body);
         return ref[0];
@@ -1183,8 +1325,39 @@ final class Ui {
                 validator, invalidMessage, done);
     }
 
+    /** Wraps an excerpt in quotation marks unless it is dialogue that already opens with one. */
+    static String quoted(String text) {
+        String value = text.trim();
+        return !value.isEmpty() && "“\"‘'«「".indexOf(value.charAt(0)) >= 0 ? value : "“" + value + "”";
+    }
+
+    /** Quoted excerpt shown above a menu or field, so the user sees what the action applies to. */
+    private static void addQuote(Activity activity, LinearLayout body, String quote, int maxLines) {
+        if (quote == null || quote.trim().isEmpty()) return;
+        TextView excerpt = serif(activity, quoted(quote), 15, MUTED);
+        excerpt.setTypeface(serifTypeface(activity, 420), Typeface.ITALIC);
+        excerpt.setMaxLines(maxLines);
+        excerpt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        excerpt.setLineSpacing(dp(activity, 2), 1.15f);
+        excerpt.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10));
+        excerpt.setBackground(background(activity, 0xff2a292e, 12));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(activity, 10);
+        body.addView(excerpt, params);
+    }
+
     /** Prompt sheet with a custom action label and optional validation. */
     static AlertDialog promptAction(Activity activity, String title, String hint, String initial,
+                                    boolean multiline, boolean password, String actionLabel,
+                                    java.util.function.Predicate<String> validator,
+                                    String invalidMessage, Consumer<String> done) {
+        return promptQuoted(activity, title, null, hint, initial, multiline, password, actionLabel,
+                validator, invalidMessage, done);
+    }
+
+    /** Prompt sheet that quotes the text being edited or annotated above the field. */
+    static AlertDialog promptQuoted(Activity activity, String title, String quote, String hint, String initial,
                                     boolean multiline, boolean password, String actionLabel,
                                     java.util.function.Predicate<String> validator,
                                     String invalidMessage, Consumer<String> done) {
@@ -1207,6 +1380,7 @@ final class Ui {
         }
         if (field.getText().length() > 0) field.setSelection(field.getText().length());
         LinearLayout body = column(activity);
+        addQuote(activity, body, quote, 6);
         body.addView(field, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout actions = row(activity);
@@ -1233,7 +1407,7 @@ final class Ui {
         actions.addView(accept, acceptParams);
         body.addView(actions, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ref[0] = sheetInternal(activity, title, body, true, true, true);
+        ref[0] = sheetInternal(activity, title, body, true, true, true, 0.62f);
         field.requestFocus();
         return ref[0];
     }
@@ -1257,7 +1431,7 @@ final class Ui {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 8));
         barParams.topMargin = dp(activity, 18);
         body.addView(bar, barParams);
-        return sheetInternal(activity, title, body, false, false, false);
+        return sheetInternal(activity, title, body, false, false, false, 0.62f);
     }
 
     static LinearLayout dialogBody(Activity activity) {

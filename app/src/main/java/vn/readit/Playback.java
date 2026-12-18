@@ -1,6 +1,5 @@
 package vn.readit;
 
-import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -138,7 +137,6 @@ public final class Playback extends Service {
     volatile long sleepDeadline;
     volatile boolean sleepAtChapterEnd;
     Runnable listener;
-    AlertDialog pendingModelDialog;
 
     private Shared prefs;
     private Engine engine;
@@ -483,11 +481,17 @@ public final class Playback extends Service {
         openBook(bookId, 0);
     }
 
+    /** Opens {@code chapterId} (0 = the saved chapter); the saved position wins when it is in that chapter. */
     void openBook(long bookId, long chapterId) {
-        openBook(bookId, chapterId, 0, 0, 0);
+        openBook(bookId, chapterId, 0, 0, 0, true);
     }
 
     void openBook(long bookId, long chapterId, int openPassage, int openSentence, long openOffset) {
+        openBook(bookId, chapterId, openPassage, openSentence, openOffset, false);
+    }
+
+    private void openBook(long bookId, long chapterId, int openPassage, int openSentence, long openOffset,
+                          boolean resumeInChapter) {
         int id = ++generation;
         invalidateSeeks();
         cancelIdleRelease();
@@ -517,7 +521,9 @@ public final class Playback extends Service {
                 ResumeRow resume = library.resume(bookId);
                 int chapter = 0, passage = 0, sentence = 0;
                 long offset = 0;
-                if (chapterId != 0) {
+                boolean useResume = resume != null
+                        && (chapterId == 0 || (resumeInChapter && resume.chapterId == chapterId));
+                if (!useResume && chapterId != 0) {
                     for (int i = 0; i < list.size(); i++)
                         if (list.get(i).id == chapterId) {
                             chapter = i;
@@ -526,7 +532,7 @@ public final class Playback extends Service {
                             offset = openOffset;
                             break;
                         }
-                } else if (resume != null) {
+                } else if (useResume) {
                     for (int i = 0; i < list.size(); i++)
                         if (list.get(i).id == resume.chapterId) {
                             chapter = i;
@@ -596,12 +602,18 @@ public final class Playback extends Service {
         });
     }
 
-    private void applyBookSettings(BookRow opened) {
-        JSONObject settings = library.settings(opened);
+    /** Voice a book narrates with: its own if still installed, else the current or first installed one. */
+    String bookVoice(JSONObject settings) {
         String chosen = settings.optString("voiceId", "");
         if (!chosen.isEmpty() && !validVoice(chosen)) chosen = "";
         if (chosen.isEmpty() && !voiceId.isEmpty() && validVoice(voiceId)) chosen = voiceId;
         if (chosen.isEmpty() && !voiceList.isEmpty()) chosen = voiceList.get(0).id;
+        return chosen;
+    }
+
+    private void applyBookSettings(BookRow opened) {
+        JSONObject settings = library.settings(opened);
+        String chosen = bookVoice(settings);
         if (!chosen.isEmpty()) voiceId = chosen;
         if (settings.has("mode")) mode = Reading.mode(settings.optString("mode", mode));
         else mode = Reading.mode(mode);
@@ -706,6 +718,71 @@ public final class Playback extends Service {
         }
     }
 
+    private volatile long translatingChapterId;
+
+    /** True while {@link #translateChapter()} is working through the open chapter. */
+    boolean translatingChapter() {
+        ChapterRow current = chapter;
+        return current != null && translatingChapterId == current.id;
+    }
+
+    /** Untranslated passages of the open chapter and their estimated Gemini cost, from local data. */
+    double[] chapterTranslationGap() {
+        BookRow currentBook = book;
+        ChapterRow currentChapter = chapter;
+        List<String> list = passages;
+        int count = 0, characters = 0;
+        if (currentBook == null || currentChapter == null || list == null) return new double[]{0, 0};
+        for (int i = 0; i < list.size(); i++) {
+            try {
+                if (translator.sameLanguage(currentBook, currentChapter, i)
+                        || translator.existing(currentBook, currentChapter, i) != null) continue;
+            } catch (RuntimeException e) {
+                continue;
+            }
+            count++;
+            String text = list.get(i);
+            characters += text == null ? 0 : text.length();
+        }
+        return new double[]{count, Translator.estimateCost(characters)};
+    }
+
+    /** Translates the open chapter passage by passage without playing; stops at the first failure. */
+    void translateChapter() {
+        BookRow targetBook = book;
+        ChapterRow targetChapter = chapter;
+        List<String> list = passages;
+        if (targetBook == null || targetChapter == null || list == null || translatingChapter()) return;
+        if (!gemini.configured() || !networkAvailable()) {
+            status = ErrorCodes.message(gemini.configured() ? ErrorCodes.E101 : ErrorCodes.E102);
+            publish();
+            return;
+        }
+        BooleanSupplier cancelled = () -> book == null || chapter == null
+                || book.id != targetBook.id || chapter.id != targetChapter.id;
+        translatingChapterId = targetChapter.id;
+        publish();
+        try {
+            prefetch.execute(() -> {
+                try {
+                    for (int i = 0; i < list.size() && !cancelled.getAsBoolean(); i++) {
+                        if (translator.sameLanguage(targetBook, targetChapter, i)
+                                || translator.existing(targetBook, targetChapter, i) != null) continue;
+                        // A failure is stored on the passage, which then shows its own error and retry.
+                        translator.translate(targetBook, targetChapter, i, cancelled);
+                        publish();
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (translatingChapterId == targetChapter.id) translatingChapterId = 0;
+                    publish();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            translatingChapterId = 0;
+        }
+    }
+
     /** Cached failure code for one passage, or null; never touches the network. */
     String passageError(int passage) {
         BookRow currentBook = book;
@@ -745,9 +822,16 @@ public final class Playback extends Service {
 
     // --------------------------------------------------------------------- playback
 
+    private static final String FINISHED = "Đã đọc xong";
+
     void play() {
         if (book == null || chapter == null || loading) return;
         if (playing && !paused) return;
+        if (FINISHED.equals(status)) {
+            // Play after the last chapter ends starts that chapter again instead of doing nothing.
+            status = "";
+            seekTo(0, 0, 0);
+        }
         String language = narrationLanguage();
         if (Language.VI.equals(language) && voiceList.isEmpty()) {
             status = ErrorCodes.message(ErrorCodes.E201);
@@ -1417,7 +1501,7 @@ public final class Playback extends Service {
             publish();
             return true;
         }
-        status = "Đã đọc xong";
+        status = FINISHED;
         return false;
     }
 
@@ -1559,17 +1643,18 @@ public final class Playback extends Service {
 
     // ----------------------------------------------------------------------- moving
 
-    String currentTranslation() {
+    String translationOf(int passage) {
         if (book == null || chapter == null) return null;
-        return translator.existing(book, chapter, passageIndex);
+        return translator.existing(book, chapter, passage);
     }
 
-    String currentOriginal() {
-        return passageIndex >= 0 && passageIndex < passages.size() ? passages.get(passageIndex) : "";
+    String original(int passage) {
+        List<String> list = passages;
+        return list != null && passage >= 0 && passage < list.size() ? list.get(passage) : "";
     }
 
-    void retranslateCurrent() {
-        retryPassageInternal(passageIndex, true);
+    void retranslate(int passage) {
+        retryPassageInternal(passage, true);
     }
 
     /**
@@ -1700,9 +1785,13 @@ public final class Playback extends Service {
         play();
     }
 
-    void editCurrentTranslation(String text) {
+    void editTranslation(int passage, String text) {
         if (book == null || chapter == null) return;
-        translator.edit(book, chapter, passageIndex, text);
+        translator.edit(book, chapter, passage, text);
+        if (passage != passageIndex) {
+            publish();
+            return;
+        }
         try {
             view = buildView(passageIndex, false);
             clampPositionToView();
@@ -1712,10 +1801,11 @@ public final class Playback extends Service {
         if (playing) restart(true); else publish();
     }
 
-    void regenerateCurrentAudio() {
+    void regenerateAudio(int passage) {
         if (chapter == null) return;
-        audio.invalidate(chapter.id, passageIndex, revisionOf(passageIndex));
-        if (playing) restart(true); else {
+        audio.invalidate(chapter.id, passage, revisionOf(passage));
+        if (playing && passage == passageIndex) restart(true);
+        else if (!playing) {
             status = "Đã xóa âm thanh của đoạn này. Nhấn Phát để tạo lại.";
             publish();
         }
