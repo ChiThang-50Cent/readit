@@ -7,11 +7,8 @@ import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -20,8 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Model catalog / install / update / delete UI. */
 final class Models {
-    private static final int NIGHT = 0xff111113, PANEL = 0xff1d1c20, TEXT = 0xfffaf7f4,
-            MUTED = 0xffb6b3b4, SKY = 0xffffba88, GOLD = 0xffffba88, LINE = 0xff353438;
+    private static final int TEXT = 0xfffaf7f4, MUTED = 0xffb6b3b4, SKY = 0xffffba88, LINE = 0xff353438;
 
     private Models() {}
 
@@ -47,10 +43,9 @@ final class Models {
         return view;
     }
 
-    private static TextView action(Activity activity, String value, boolean primary, boolean danger,
-                                   View.OnClickListener click) {
-        int color = primary ? Ui.PEACH_INK : danger ? 0xffffa9ac : TEXT;
-        int background = primary ? Ui.PEACH : danger ? 0xff45272e : Ui.PANEL;
+    private static TextView action(Activity activity, String value, boolean primary, View.OnClickListener click) {
+        int color = primary ? Ui.PEACH_INK : TEXT;
+        int background = primary ? Ui.PEACH : Ui.PANEL;
         TextView button = label(activity, value, 14.5f, color, primary ? 700 : 600);
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(activity, 48));
@@ -68,19 +63,6 @@ final class Models {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         params.topMargin = dp(activity, topMarginDp);
         return params;
-    }
-
-    private static Button button(Activity activity, String value, boolean primary) {
-        Button view = new Button(activity);
-        view.setText(value);
-        view.setAllCaps(false);
-        view.setTextColor(primary ? 0xff241a15 : SKY);
-        view.setTextSize(14);
-        view.setMinHeight(0);
-        view.setMinWidth(0);
-        view.setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8));
-        if (primary) view.setBackgroundColor(GOLD);
-        return view;
     }
 
     private static String size(long bytes) {
@@ -145,7 +127,7 @@ final class Models {
         body.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         final AlertDialog[] dialogRef = new AlertDialog[1];
-        TextView cancel = action(activity, "Hủy", false, false, v -> {
+        TextView cancel = action(activity, "Hủy", false, v -> {
             cancelled.set(true);
             if (dialogRef[0] != null) dialogRef[0].dismiss();
         });
@@ -196,7 +178,7 @@ final class Models {
         note.setLineSpacing(dp(activity, 4), 1.12f);
         body.addView(note);
         final AlertDialog[] holder = new AlertDialog[1];
-        TextView close = action(activity, "Đóng", true, false, v -> {
+        TextView close = action(activity, "Đóng", true, v -> {
             if (holder[0] != null) holder[0].dismiss();
         });
         body.addView(close, fullWidth(activity, 14));

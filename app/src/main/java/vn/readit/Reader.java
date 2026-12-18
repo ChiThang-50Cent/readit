@@ -576,8 +576,8 @@ public final class Reader extends Activity {
     // --------------------------------------------------------------------- library
 
     /**
-     * Saved position on a chapter's timeline. The chapter loaded in the player reports the player's own
-     * clock, which counts the narrated (possibly translated) sentences, so every screen shows the same time.
+     * Saved position on a chapter's timeline. The chapter loaded in the player reports its live clock
+     * (it times the current passage by the narrated sentences), so every screen shows the same time.
      */
     private long chapterPosition(Library lib, Library.ChapterRow chapter, Library.ResumeRow resume) {
         if (player.chapter != null && player.chapter.id == chapter.id) return player.chapterPositionMs();
@@ -5231,29 +5231,8 @@ public final class Reader extends Activity {
         }
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.column(this);
-        final float[] font = {readingSize()};
-        TextView sizeLabel = Ui.title(this, Math.round(font[0]) + " px", 17);
-        sizeLabel.setGravity(Gravity.CENTER);
-        TextView smaller = designButton("A−", 0, 0, null);
-        TextView larger = designButton("A+", 0, 0, null);
-        smaller.setContentDescription("Chữ nhỏ hơn");
-        larger.setContentDescription("Chữ lớn hơn");
-        View.OnClickListener resize = v -> {
-            float next = Math.max(14f, Math.min(30f, Math.round(font[0]) + (v == larger ? 1f : -1f)));
-            if (next == font[0]) return;
-            font[0] = next;
-            sizeLabel.setText(Math.round(next) + " px");
-            getSharedPreferences("ui", 0).edit().putFloat("font", next).apply();
-            invalidateReaderContent();
-        };
-        smaller.setOnClickListener(resize);
-        larger.setOnClickListener(resize);
         sheetLabel(body, "Cỡ chữ");
-        LinearLayout sizeRow = Ui.row(this);
-        sizeRow.addView(smaller, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 48)));
-        sizeRow.addView(sizeLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        sizeRow.addView(larger, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 48)));
-        body.addView(sizeRow);
+        body.addView(fontSizeRow(17, null));
         float spacing = lineSpacing();
         sheetLabel(body, "Giãn dòng");
         body.addView(Ui.slider(this, 1.0f, 2.0f, spacing, new SeekBar.OnSeekBarChangeListener() {
@@ -5283,6 +5262,37 @@ public final class Reader extends Activity {
         ref[0] = Ui.overlaySheet(this, "Chữ & giao diện", body);
     }
 
+    /** A− / size / A+ row; saves the reading font and resizes {@code preview} when given. */
+    private LinearLayout fontSizeRow(int labelSize, TextView preview) {
+        final float[] font = {readingSize()};
+        TextView sizeLabel = Ui.title(this, Math.round(font[0]) + " px", labelSize);
+        sizeLabel.setGravity(Gravity.CENTER);
+        TextView smaller = designButton("A−", 0, 0, null);
+        TextView larger = designButton("A+", 0, 0, null);
+        smaller.setContentDescription("Chữ nhỏ hơn");
+        larger.setContentDescription("Chữ lớn hơn");
+        View.OnClickListener resize = v -> {
+            float next = Math.max(14f, Math.min(30f, Math.round(font[0]) + (v == larger ? 1f : -1f)));
+            if (next == font[0]) return;
+            font[0] = next;
+            sizeLabel.setText(Math.round(next) + " px");
+            if (preview != null) preview.setTextSize(next);
+            getSharedPreferences("ui", 0).edit().putFloat("font", next).apply();
+            invalidateReaderContent();
+        };
+        smaller.setOnClickListener(resize);
+        larger.setOnClickListener(resize);
+        LinearLayout row = Ui.row(this);
+        row.addView(smaller, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 48)));
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        labelParams.leftMargin = Ui.dp(this, 8);
+        labelParams.rightMargin = Ui.dp(this, 8);
+        row.addView(sizeLabel, labelParams);
+        row.addView(larger, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 48)));
+        return row;
+    }
+
     private void pageReading() {
         int theme = Ui.theme(this);
         float font = readingSize();
@@ -5300,38 +5310,7 @@ public final class Reader extends Activity {
         Ui.add(page, preview, 4);
 
         sheetLabel(page, "Cỡ chữ");
-        final float[] fontValue = {font};
-        final TextView sizeLabel = Ui.title(this, Math.round(font) + " px", 18);
-        sizeLabel.setGravity(Gravity.CENTER);
-        TextView smaller = designButton("A−", 0, 0, null);
-        TextView larger = designButton("A+", 0, 0, null);
-        smaller.setOnClickListener(v -> {
-            float next = Math.max(14f, Math.round(fontValue[0]) - 1f);
-            if (next == fontValue[0]) return;
-            fontValue[0] = next;
-            sizeLabel.setText(Math.round(next) + " px");
-            previewText.setTextSize(next);
-            getSharedPreferences("ui", 0).edit().putFloat("font", next).apply();
-            invalidateReaderContent();
-        });
-        larger.setOnClickListener(v -> {
-            float next = Math.min(30f, Math.round(fontValue[0]) + 1f);
-            if (next == fontValue[0]) return;
-            fontValue[0] = next;
-            sizeLabel.setText(Math.round(next) + " px");
-            previewText.setTextSize(next);
-            getSharedPreferences("ui", 0).edit().putFloat("font", next).apply();
-            invalidateReaderContent();
-        });
-        LinearLayout sizeRow = Ui.row(this);
-        sizeRow.addView(smaller, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 48)));
-        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        labelParams.leftMargin = Ui.dp(this, 8);
-        labelParams.rightMargin = Ui.dp(this, 8);
-        sizeRow.addView(sizeLabel, labelParams);
-        sizeRow.addView(larger, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 48)));
-        Ui.add(page, sizeRow, 4);
+        Ui.add(page, fontSizeRow(18, previewText), 4);
 
         sheetLabel(page, "Giãn dòng");
         final TextView spacingLabel = Ui.title(this,
