@@ -379,7 +379,7 @@ public final class Reader extends Activity {
 
     private void addAutoRetrySetting(LinearLayout page) {
         addSwitch(page, "Tự thử lại khi dịch lỗi", "settings", "autoRetryTranslation");
-        sheetNote(page, "Áp dụng cho mọi sách. Thử lại tối đa 2 lần khi dịch vụ tạm thời không khả dụng. Mỗi lần gửi có thể tính phí.");
+        sheetNote(page, "Mọi sách · tối đa 2 lần, mỗi lần đều tính phí.");
     }
 
     private void addAutoFollowSetting(LinearLayout page) {
@@ -3831,8 +3831,6 @@ public final class Reader extends Activity {
             }
             content.addView(row);
         }
-        TextView note = Ui.text(this, "Áp dụng ngay cho sách đang mở và được lưu làm mặc định.", 12.5f, Ui.MUTED);
-        Ui.add(content, note, 12);
         holder[0] = Ui.sheet(this, "Tốc độ đọc", content);
     }
 
@@ -3905,7 +3903,16 @@ public final class Reader extends Activity {
         addRoot(scroll);
     }
 
+    private LinearLayout sheetPage(String title, String info) {
+        return sheetPage(title, null, null, info);
+    }
+
     private LinearLayout sheetPage(String title, String action, Runnable actionClick) {
+        return sheetPage(title, action, actionClick, null);
+    }
+
+    /** {@code info} puts an ⓘ button in the header that opens the page's longer explanation. */
+    private LinearLayout sheetPage(String title, String action, Runnable actionClick, String info) {
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
         page.setPadding(insetLeft + Ui.dp(this, 20), Ui.dp(this, 4), insetRight + Ui.dp(this, 20),
@@ -3928,6 +3935,8 @@ public final class Reader extends Activity {
             button.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
             button.setOnClickListener(v -> actionClick.run());
             bar.addView(button);
+        } else if (info != null) {
+            bar.addView(Ui.icon(this, R.drawable.info, "Giải thích", Ui.MUTED, 48, v -> infoSheet(title, info)));
         } else {
             View blank = new View(this);
             bar.addView(blank, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
@@ -3935,6 +3944,34 @@ public final class Reader extends Activity {
         page.addView(bar);
         page.addView(Ui.spacer(this, 8));
         return page;
+    }
+
+    private static final String SAME_LANGUAGE_NOTE = "Trùng ngôn ngữ gốc nên không dịch.";
+
+    private static final String LANGUAGES_INFO = "Đổi ngôn ngữ dịch không xóa bản dịch và âm thanh cũ; chuyển "
+            + "về là dùng lại được. Ngôn ngữ mới chỉ được dịch khi bạn mở hoặc tải chương.\n\n"
+            + "Tự nhận diện dựa vào chữ viết của sách.\n\n"
+            + "Mặc định chỉ áp dụng cho sách nhập sau này; mỗi sách giữ ngôn ngữ riêng.";
+
+    private static final String PROFILE_INFO = "Hồ sơ chỉ áp dụng cho đoạn dịch mới. Bản dịch theo hồ sơ cũ vẫn "
+            + "được giữ và dùng lại khi bạn chuyển về, không tốn thêm phí.\n\n"
+            + "Tên riêng: mặc định giữ nguyên. Thuật ngữ luôn được ưu tiên hơn lựa chọn này.\n\n"
+            + "Xưng hô: để trống thì tự chọn theo ngữ cảnh. Ví dụ: “em” cho nữ chính, “anh” cho nam chính.";
+
+    private static final String PRONUNCIATION_INFO = "Chỉ đổi cách đọc, chữ trong sách giữ nguyên.\n\n"
+            + "Viết cách đọc bằng âm tiết tiếng Việt, ví dụ “Gai”. Tên phải khớp đúng chữ hoa/thường và trọn "
+            + "cụm. Chỉ áp dụng cho giọng tiếng Việt.\n\n"
+            + "Mục của sách được ưu tiên hơn mục dùng chung. Chỉ những câu có tên đã đổi mới cần tạo lại âm thanh.\n\n"
+            + "Tự đọc tên nước ngoài (thử nghiệm): chỉ cho sách này và giọng Trọng Hiếu, khi đoạn văn cho biết rõ "
+            + "tên đọc theo tiếng Anh hoặc Pháp. Không chắc thì giữ cách đọc cũ; mục bạn tự thêm luôn được ưu tiên.";
+
+    private void infoSheet(String title, String text) {
+        LinearLayout body = Ui.dialogBody(this);
+        TextView copy = Ui.text(this, text, 14.5f, Ui.TEXT);
+        copy.setLineSpacing(Ui.dp(this, 3), 1.15f);
+        body.addView(copy, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Ui.sheet(this, title, body);
     }
 
     private void sheetNote(LinearLayout page, String text) {
@@ -4302,8 +4339,7 @@ public final class Reader extends Activity {
         final String[] targetLabels = {"Tiếng Việt", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn"};
         Library.BookRow book = sheetBook();
         if (book == null) {
-            LinearLayout page = sheetPage("Ngôn ngữ", null, null);
-            sheetNote(page, "Chưa có sách đang mở. Các mặc định dưới đây được áp dụng cho sách nhập mới.");
+            LinearLayout page = sheetPage("Ngôn ngữ", LANGUAGES_INFO);
             sheetLabel(page, "Ngôn ngữ gốc mặc định");
             String defaultSource = getSharedPreferences("settings", 0).getString("defaultSourceLang", Language.AUTO);
             int sourceIndex = 0;
@@ -4333,7 +4369,7 @@ public final class Reader extends Activity {
         String configured = Language.configuredSource(settings);
         String target = Language.target(settings);
         String detected = Language.detect(sampleText(book));
-        LinearLayout page = sheetPage("Ngôn ngữ", null, null);
+        LinearLayout page = sheetPage("Ngôn ngữ", LANGUAGES_INFO);
         sheetNote(page, "Sách này · " + book.title);
         sheetLabel(page, "Ngôn ngữ gốc");
         int sourceIndex = 0;
@@ -4349,9 +4385,7 @@ public final class Reader extends Activity {
                     : "Ngôn ngữ gốc: " + viLanguage(Language.SOURCES[index]) + ".");
             refreshSheet();
         });
-        sheetNote(page, Language.AUTO.equals(configured)
-                ? "Tự nhận diện theo chữ viết. Hiện tại: " + viLanguage(detected) + "."
-                : "Chữ viết nhận diện được: " + viLanguage(detected) + ".");
+        if (Language.AUTO.equals(configured)) sheetNote(page, "Nhận diện được: " + viLanguage(detected) + ".");
 
         sheetLabel(page, "Dịch sang");
         int targetIndex = 0;
@@ -4363,16 +4397,11 @@ public final class Reader extends Activity {
                 settings.put("targetLang", next);
             } catch (JSONException ignored) { }
             saveBookSettings(book, settings);
-            Ui.toast(this, "Bản dịch và âm thanh được lưu riêng cho " + viLanguage(next) + ". Dữ liệu "
-                    + viLanguage(target) + " hiện có vẫn được giữ.");
+            Ui.toast(this, "Dịch sang " + viLanguage(next) + ".");
             refreshSheet();
         });
         if (Language.same(Language.source(settings, sampleText(book)), target))
-            sheetNote(page, "Ngôn ngữ gốc và ngôn ngữ dịch trùng nhau. Bản dịch sẽ được bỏ qua và văn bản gốc "
-                    + "được đọc bằng giọng tương ứng.");
-        else
-            sheetNote(page, "Đổi ngôn ngữ giữ lại bản dịch và âm thanh của mọi ngôn ngữ trước đó. Không có gì "
-                    + "được tải cho đến khi bạn mở hoặc tải ngôn ngữ mới.");
+            sheetNote(page, SAME_LANGUAGE_NOTE);
 
         sheetSection(page, "Giọng đọc cho sách này");
         String narrationLang = Language.narration(player.mode, settings, sampleText(book));
@@ -4406,7 +4435,6 @@ public final class Reader extends Activity {
             Ui.toast(this, "Sách mới sẽ dịch sang " + targetLabels[index] + ".");
             refreshSheet();
         });
-        sheetNote(page, "Mặc định chỉ áp dụng cho sách nhập từ bây giờ; sách này giữ ngôn ngữ riêng.");
         finishSheet(page);
     }
 
@@ -4448,10 +4476,8 @@ public final class Reader extends Activity {
         String register = style.optString("register", "natural");
         String configured = Language.configuredSource(savedSettings);
         String target = Language.target(savedSettings);
-        String detected = Language.detect(sampleText(book));
-        LinearLayout page = sheetPage("Hồ sơ dịch", null, null);
-        sheetNote(page, book.title + " · đoạn mới dùng hồ sơ này. Bản dịch đã lưu cho hồ sơ khác vẫn ở trên "
-                + "thiết bị và được dùng lại khi bạn chuyển về.");
+        LinearLayout page = sheetPage("Hồ sơ dịch", PROFILE_INFO);
+        sheetNote(page, "Sách này · " + book.title);
 
         sheetSection(page, "Ngôn ngữ");
         String sourceDisplay = Language.AUTO.equals(configured)
@@ -4485,11 +4511,8 @@ public final class Reader extends Activity {
                 refreshSheet();
             });
         });
-        if (Language.AUTO.equals(configured))
-            sheetNote(page, "Tự nhận diện theo chữ viết. Hiện tại: " + viLanguage(detected) + ".");
         if (Language.same(Language.source(savedSettings, sampleText(book)), target))
-            sheetNote(page, "Ngôn ngữ gốc và ngôn ngữ dịch trùng nhau. Bản dịch sẽ được bỏ qua.");
-        sheetNote(page, "Mặc định cho sách mới và ngôn ngữ chi tiết nằm trong mục Ngôn ngữ.");
+            sheetNote(page, SAME_LANGUAGE_NOTE);
         page.addView(designButton("Ngôn ngữ và mặc định", R.drawable.languages, 3,
                 v -> openBookSheet("languages", book, SETTINGS_SHEET)));
 
@@ -4530,22 +4553,20 @@ public final class Reader extends Activity {
                         } catch (JSONException ignored) { }
                         keepDraft.run();
                         saveBookSettings(book, savedSettings);
-                        Ui.toast(this, which == 0 ? "Giữ nguyên tên riêng." : "Sẽ Việt hóa tên riêng nhất quán.");
+                        Ui.toast(this, which == 0 ? "Giữ nguyên tên riêng." : "Việt hóa tên riêng.");
                         refreshSheet();
                     });
                 });
-        sheetNote(page, "Mặc định giữ nguyên. Thuật ngữ luôn ưu tiên hơn lựa chọn này.");
 
         sheetLabel(page, "Xưng hô");
         String pronounsValue = style.optString("pronouns", "auto");
         if ("auto".equalsIgnoreCase(pronounsValue)) pronounsValue = "";
-        EditText pronouns = Ui.field(this, "Tự động theo ngữ cảnh (VD: em cho nữ chính, anh cho nam chính)",
-                pronounsValue);
+        EditText pronouns = Ui.field(this, "Tự động theo ngữ cảnh", pronounsValue);
         pronouns.setSingleLine(true);
         draft[0] = pronouns;
         page.addView(pronouns);
         sheetLabel(page, "Ghi chú văn phong");
-        EditText note = Ui.field(this, "Không bắt buộc. Ví dụ: giữ câu ngắn, tránh từ cổ.", style.optString("note", ""));
+        EditText note = Ui.field(this, "VD: câu ngắn, tránh từ cổ", style.optString("note", ""));
         note.setMinLines(2);
         note.setGravity(Gravity.TOP | Gravity.START);
         draft[1] = note;
@@ -4556,8 +4577,6 @@ public final class Reader extends Activity {
         int glossaryCount = lib.glossary(book.id).size();
         settingRow(page, R.drawable.book_open, "Thuật ngữ", glossaryCount + " mục",
                 v -> openBookSheet("glossary", book, SETTINGS_SHEET));
-        sheetNote(page, "Mỗi hồ sơ có bộ nhớ đệm bản dịch riêng. Chuyển hồ sơ không gọi Gemini cho đến khi mở "
-                + "hoặc tải một đoạn chưa có bản dịch cho hồ sơ đó.");
         addAutoRetrySetting(page);
 
         TextView save = designButton("Lưu hồ sơ", R.drawable.check_circle, 1, v -> {
@@ -4568,7 +4587,7 @@ public final class Reader extends Activity {
                 savedSettings.put("style", savedStyle);
             } catch (JSONException ignored) { }
             saveBookSettings(book, savedSettings);
-            Ui.toast(this, "Đã lưu hồ sơ. Bản dịch hiện có được giữ nguyên; đoạn mới sẽ dùng hồ sơ này.");
+            Ui.toast(this, "Đã lưu hồ sơ dịch.");
             refreshSheet();
         });
         finishDocked(page, save);
@@ -4582,17 +4601,10 @@ public final class Reader extends Activity {
         if (dictionaryScope == 1 && book == null) dictionaryScope = 0;
         long scopeId = dictionaryScope == 0 ? 0 : bookId;
         Library lib = player.library;
-        LinearLayout page = sheetPage(namesOnly ? "Phát âm tên riêng" : "Từ điển phát âm", null, null);
-        if (namesOnly) {
-            sheetNote(page, "Tên riêng trong chương này. Sửa ở đây chỉ đổi cách đọc; chữ hiển thị trong sách "
-                    + "không đổi. Chỉ khớp tên hoặc cụm đầy đủ, đúng chữ hoa/thường.");
-        } else {
-            sheetNote(page, "Mục của sách ưu tiên hơn mục dùng chung. Chỉ câu đổi cách đọc mới cần tạo âm thanh lại. "
-                    + "Không áp dụng cho giọng hệ thống ở ngôn ngữ khác.");
-        }
+        LinearLayout page = sheetPage(namesOnly ? "Phát âm tên riêng" : "Từ điển phát âm", PRONUNCIATION_INFO);
         if (book != null) {
             boolean automatic = lib.settings(book).optBoolean(AutoForeignNames.SETTING, false);
-            settingRow(page, R.drawable.mic, "Tự đọc tên nước ngoài (thử nghiệm)", automatic ? "Bật" : "Tắt", v -> {
+            settingRow(page, R.drawable.mic, "Tự đọc tên nước ngoài", automatic ? "Bật" : "Tắt", v -> {
                 Ui.choose(this, "Tự đọc tên nước ngoài", Arrays.asList("Tắt", "Bật"), automatic ? 1 : 0, which -> {
                     JSONObject updated = lib.settings(book);
                     try { updated.put(AutoForeignNames.SETTING, which == 1); }
@@ -4601,8 +4613,7 @@ public final class Reader extends Activity {
                     refreshSheet();
                 });
             });
-            sheetNote(page, "Chỉ cho sách này và giọng Trọng Hiếu. Cần dấu hiệu rõ về cách đọc tên "
-                    + "theo tiếng Anh hoặc Pháp trong đoạn. Không chắc thì giữ cách đọc cũ; mục sửa tay vẫn ưu tiên.");
+            sheetNote(page, "Thử nghiệm · sách này, giọng Trọng Hiếu.");
         }
         String[] scopes = {"Mọi sách", "Sách này"};
         sheetLabel(page, "Phạm vi");
@@ -4638,7 +4649,7 @@ public final class Reader extends Activity {
                 row.addView(Ui.icon(this, R.drawable.trash, "Xóa " + entry.source, Ui.RED, 48, v -> {
                     lib.deletePronunciation(scopeId, entry.source);
                     player.onPronunciationChanged();
-                    Ui.toast(this, "Đã xóa cách đọc. Âm thanh mới dùng cách đọc mặc định.");
+                    Ui.toast(this, "Đã xóa cách đọc.");
                     refreshSheet();
                 }));
                 page.addView(row);
@@ -4660,7 +4671,7 @@ public final class Reader extends Activity {
             sheetLabel(page, "Tên trong chương này");
             List<String> names = chapterNames(book);
             if (names.isEmpty()) {
-                sheetNote(page, "Không tìm thấy tên viết hoa. Hãy thêm bên dưới.");
+                sheetNote(page, "Không tìm thấy tên nào.");
             } else {
                 for (String name : names) {
                     TextView chip = Ui.text(this, name, 13, Ui.TEXT);
@@ -4681,12 +4692,10 @@ public final class Reader extends Activity {
             }
         }
         sheetLabel(page, "Thêm hoặc sửa mục");
-        EditText source = Ui.field(this, "Tên hoặc từ như hiển thị", dictionarySource);
+        EditText source = Ui.field(this, "Tên trong sách", dictionarySource);
         page.addView(source);
-        EditText spoken = Ui.field(this, "Cách đọc mong muốn", dictionarySpoken);
+        EditText spoken = Ui.field(this, "Đọc là (VD: Ri-mu-ru)", dictionarySpoken);
         page.addView(spoken);
-        sheetNote(page, "Nhập đúng chữ hoa/thường như trong sách. Dùng âm tiết tiếng Việt, ví dụ “Gai”. "
-                + "Đây là cách đọc gần đúng và chỉ áp dụng cho giọng tiếng Việt.");
         LinearLayout actions = Ui.row(this);
         TextView preview = designButton("Nghe thử", R.drawable.play, 0, v -> {
             String value = spoken.getText().toString().trim();
@@ -4806,13 +4815,10 @@ public final class Reader extends Activity {
         String language = book == null ? Language.VI
                 : Language.narration(player.mode, player.library.settings(book), sampleText(book));
         LinearLayout page = sheetPage("Chọn giọng", null, null);
-        String purpose = Reading.ORIGINAL.equals(player.mode) ? "văn bản gốc"
-                : Reading.BILINGUAL.equals(player.mode) ? "đọc song ngữ" : "văn bản dịch";
         if (Language.VI.equals(language)) {
             if (player.voiceList.isEmpty()) {
-                sheetNote(page, "Đọc bằng Tiếng Việt cho " + purpose + ".");
                 sheetLabel(page, "Chưa cài giọng tiếng Việt");
-                sheetNote(page, "Cần gói VieNeu để nghe tiếng Việt. Cài model rồi chọn giọng.");
+                sheetNote(page, "Cài model VieNeu để nghe tiếng Việt.");
                 page.addView(designButton("Quản lý model giọng đọc", R.drawable.headphone, 1,
                         v -> openBookSheet("models", book, SETTINGS_SHEET)));
                 finishSheet(page);
@@ -4867,7 +4873,6 @@ public final class Reader extends Activity {
                 page.addView(row);
                 addDivider(page);
             }
-            sheetNote(page, "VieNeu chạy trên thiết bị. Nghe thử là đoạn ngắn và không đổi vị trí đọc.");
             settingRow(page, R.drawable.headphone, "Quản lý model", activePackName,
                     v -> openBookSheet("models", book, SETTINGS_SHEET));
             String currentName = voiceLabel(player.voiceId);
@@ -4875,8 +4880,7 @@ public final class Reader extends Activity {
             finishDocked(page, use);
             return;
         }
-        sheetNote(page, "Đọc bằng Android TTS cho " + purpose + ". Ngôn ngữ này dùng giọng ngoại tuyến cài "
-                + "trong Cài đặt Android; VieNeu chỉ dành cho tiếng Việt.");
+        sheetNote(page, "Ngôn ngữ này dùng giọng đọc của Android.");
         sheetLabel(page, "Android TTS · " + viLanguage(language));
         LinearLayout row = Ui.row(this);
         row.setMinimumHeight(Ui.dp(this, 64));
@@ -4902,13 +4906,9 @@ public final class Reader extends Activity {
         page.addView(row);
         addDivider(page);
         Ui.add(page, designButton("Mở cài đặt đọc văn bản Android", R.drawable.tune, 0, v -> openTtsSettings()), 10);
-        sheetNote(page, "Nếu nghe thử báo thiếu giọng, hãy cài giọng " + viLanguage(language)
-                + " ngoại tuyến cho ứng dụng đọc văn bản hệ thống.");
-        sheetLabel(page, "Ngôn ngữ đọc");
-        sheetNote(page, "Đổi ngôn ngữ gốc hoặc ngôn ngữ dịch trong Ngôn ngữ để chuyển giữa VieNeu và đọc văn bản "
-                + "Android.");
-        page.addView(designButton("Ngôn ngữ", R.drawable.languages, 0,
-                v -> openBookSheet("languages", book, SETTINGS_SHEET)));
+        sheetNote(page, "Thiếu giọng " + viLanguage(language) + "? Cài ở đây.");
+        Ui.add(page, designButton("Đổi ngôn ngữ đọc", R.drawable.languages, 0,
+                v -> openBookSheet("languages", book, SETTINGS_SHEET)), 10);
         finishDocked(page, designButton("Xong", 0, 1, v -> sheetBack()));
     }
 
@@ -5002,7 +5002,6 @@ public final class Reader extends Activity {
             });
         });
         addAutoFollowSetting(page);
-        sheetNote(page, "Thay đổi áp dụng ngay cho màn hình đọc; vị trí đọc được giữ nguyên.");
         String closeLabel = sheetReturn == READER ? "Xem trang đọc" : "Xong";
         finishDocked(page, designButton(closeLabel, 0, 1, v -> sheetBack()));
     }
@@ -5010,12 +5009,11 @@ public final class Reader extends Activity {
     // ---------------------------------------------------------------- api/budget
 
     private void pageApi() {
-        LinearLayout page = sheetPage("Gemini API", null, null);
+        LinearLayout page = sheetPage("Gemini API", "Khóa được mã hóa bằng Android Keystore, chỉ lưu trên máy này: "
+                + "không vào bản sao lưu, không ghi ra log, ReadIt không đọc khóa từ tệp.\n\n"
+                + "Chỉ dùng model gemini-3.5-flash-lite. Chi phí tính theo số token do Gemini trả về.");
         boolean configured = player.gemini != null && player.gemini.configured();
-        sheetNote(page, configured
-                ? "Khóa đã được lưu và mã hóa bằng Android Keystore. Dán khóa mới để thay thế."
-                : "Dịch chưa hoạt động cho đến khi bạn thêm khóa Gemini API. Khóa được mã hóa trên thiết bị này và "
-                + "không bao giờ xuất hiện trong bản sao lưu. Chỉ dùng gemini-3.5-flash-lite.");
+        sheetNote(page, configured ? "Đã lưu khóa · mã hóa trên máy." : "Cần khóa Gemini để dịch.");
         sheetLabel(page, "Khóa API");
         EditText field = Ui.field(this, "Dán khóa Gemini API", "");
         field.setSingleLine(true);
@@ -5036,7 +5034,7 @@ public final class Reader extends Activity {
             try {
                 player.gemini.save(value);
                 field.setText("");
-                Ui.toast(this, "Đã lưu khóa. Khóa được mã hóa trên thiết bị này.");
+                Ui.toast(this, "Đã lưu khóa.");
                 refreshSheet();
             } catch (Exception e) {
                 status.setText(errorText(e));
@@ -5056,8 +5054,6 @@ public final class Reader extends Activity {
                                 }
                             })), 8);
         }
-        sheetNote(page, "ReadIt không đọc khóa từ tệp và không in khóa ra log. Chi phí được tính từ metadata "
-                + "token của chính Gemini.");
         finishSheet(page);
     }
 
@@ -5067,21 +5063,23 @@ public final class Reader extends Activity {
         double spent = player.translator.spentThisMonth();
         Library.UsageRow usage = lib.usageSince(lib.monthStart(0));
         int cached = lib.cachedRequestsSince(lib.monthStart(0));
-        LinearLayout page = sheetPage("Chi phí và hạn mức", null, null);
+        LinearLayout page = sheetPage("Chi phí và hạn mức", "Giá Gemini 3.5 Flash-Lite: $0,30 mỗi triệu token "
+                + "đầu vào, $2,50 mỗi triệu token đầu ra (gồm token suy nghĩ).\n\n"
+                + "Mỗi đoạn được giữ chỗ chi phí trước khi gửi, nên ứng dụng dừng trước khi vượt hạn mức. "
+                + "Hạn mức 0 là không giới hạn.\n\n"
+                + "Tháng này: " + usage.inputTokens + " token đầu vào · " + usage.outputTokens + " token đầu ra · "
+                + usage.thinkingTokens + " token suy nghĩ · " + usage.cachedTokens + " token bộ nhớ đệm · "
+                + cached + " yêu cầu trúng bộ nhớ đệm.");
         sheetSection(page, "Lượt dịch trong tháng");
         TextView spentLabel = Ui.title(this, Ui.money(spent)
                 + (budget > 0 ? " / " + Ui.money(budget) : " đã chi"), 24);
         page.addView(spentLabel);
-        sheetNote(page, usage.inputTokens + " token đầu vào · " + usage.outputTokens + " token đầu ra\n"
-                + usage.thinkingTokens + " token suy nghĩ · " + usage.cachedTokens + " token bộ nhớ đệm · "
-                + cached + " yêu cầu trúng bộ nhớ đệm");
         sheetSection(page, "Hạn mức hằng tháng");
-        sheetNote(page, "0 nghĩa là không giới hạn. Mỗi đoạn được giữ chỗ trước khi gửi để ứng dụng dừng trước "
-                + "khi vượt hạn mức.");
         if (!Double.isFinite(budget)) {
-            sheetNote(page, "Hạn mức đã lưu không hợp lệ. Dịch sẽ tạm dừng cho đến khi bạn đặt lại.");
+            sheetNote(page, "Hạn mức đã lưu không hợp lệ. Dịch tạm dừng cho đến khi bạn đặt lại.");
+        } else {
+            sheetNote(page, "USD mỗi tháng · 0 = không giới hạn.");
         }
-        sheetNote(page, "Nhập tối đa 2 chữ số thập phân, ví dụ 1,50 hoặc 1.50. Không phân nhóm hàng nghìn.");
         EditText field = Ui.field(this, "Hạn mức USD (0 = không giới hạn)", BudgetInput.format(budget));
         field.setSingleLine(true);
         // Present a decimal keypad without letting the number key listener silently strip
@@ -5099,12 +5097,10 @@ public final class Reader extends Activity {
                         : "Đã lưu hạn mức: " + Ui.money(value) + ".");
                 refreshSheet();
             } catch (NumberFormatException e) {
-                field.setError("Nhập số từ 0 đến 1000000, tối đa 2 chữ số thập phân.");
-                error.setText("Hạn mức chưa được lưu. Ví dụ 1,50 USD; nhập 0 nếu muốn bỏ giới hạn.");
+                field.setError("Số không hợp lệ.");
+                error.setText("Nhập số từ 0 đến 1000000, tối đa 2 số lẻ, ví dụ 1,50.");
             }
         }), 10);
-        sheetNote(page, "Giá: $0,30 mỗi triệu token đầu vào và $2,50 mỗi triệu token đầu ra, bao gồm token suy "
-                + "nghĩ. Gemini 3.5 Flash-Lite là model duy nhất.");
         finishSheet(page);
     }
 
@@ -5120,9 +5116,9 @@ public final class Reader extends Activity {
             return;
         }
         Library lib = player.library;
-        LinearLayout page = sheetPage("Thuật ngữ", null, null);
-        sheetNote(page, "Thuật ngữ của " + book.title + ". Mọi thuật ngữ được gửi kèm Gemini cho từng đoạn và ưu "
-                + "tiên hơn thiết lập tên riêng. Bản dịch đã lưu được giữ nguyên.");
+        LinearLayout page = sheetPage("Thuật ngữ", "Thuật ngữ được gửi kèm Gemini mỗi lần dịch và ưu tiên hơn "
+                + "lựa chọn Tên riêng trong Hồ sơ dịch.\n\nChỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên.");
+        sheetNote(page, "Sách này · " + book.title);
         List<Library.Entry> entries = lib.glossary(book.id);
         sheetLabel(page, "Thuật ngữ của sách · " + entries.size() + " mục");
         if (entries.isEmpty()) sheetNote(page, "Chưa có thuật ngữ nào.");
@@ -5148,16 +5144,16 @@ public final class Reader extends Activity {
                 lib.deleteGlossary(book.id, entry.source);
                 glossarySource = "";
                 glossaryTarget = "";
-                Ui.toast(this, "Đã xóa thuật ngữ. Các đoạn mới dùng cập nhật mới.");
+                Ui.toast(this, "Đã xóa thuật ngữ.");
                 refreshSheet();
             }));
             page.addView(row);
             addDivider(page);
         }
         sheetLabel(page, "Thêm hoặc sửa thuật ngữ");
-        EditText source = Ui.field(this, "Tên hoặc thuật ngữ gốc", glossarySource);
+        EditText source = Ui.field(this, "Từ gốc", glossarySource);
         page.addView(source);
-        EditText target = Ui.field(this, "Cách dịch chính xác", glossaryTarget);
+        EditText target = Ui.field(this, "Dịch thành", glossaryTarget);
         page.addView(target);
         TextView error = Ui.text(this, "", 12.5f, Ui.RED);
         page.addView(error);
@@ -5165,11 +5161,11 @@ public final class Reader extends Activity {
             String key = source.getText().toString().trim();
             String value = target.getText().toString().trim();
             if (key.isEmpty()) { source.setError("Nhập thuật ngữ gốc."); return; }
-            if (value.isEmpty()) { target.setError("Nhập cách dịch chính xác."); return; }
+            if (value.isEmpty()) { target.setError("Nhập cách dịch."); return; }
             lib.setGlossary(book.id, key, value);
             glossarySource = key;
             glossaryTarget = value;
-            Ui.toast(this, "Đã lưu thuật ngữ. Các đoạn mới dùng thuật ngữ này; bản dịch đã lưu được giữ nguyên.");
+            Ui.toast(this, "Đã lưu thuật ngữ.");
             refreshSheet();
         }), 10);
         finishSheet(page);
@@ -5181,9 +5177,8 @@ public final class Reader extends Activity {
         Library lib = player.library;
         boolean wifi = getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
         boolean charging = getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
-        LinearLayout page = sheetPage("Tải ngoại tuyến", null, null);
-        sheetNote(page, "Tải chạy nền. Văn bản là mặc định; âm thanh chỉ được tạo khi bạn chọn Sách nói, nên tải "
-                + "lại không bao giờ lấy lại nội dung đã lưu.");
+        LinearLayout page = sheetPage("Tải ngoại tuyến", "Tải chạy nền. Mặc định chỉ tải văn bản; âm thanh chỉ "
+                + "được tạo khi bạn chọn Sách nói.\n\nNội dung đã có trên máy sẽ không bị tải lại.");
         sheetSection(page, "Mạng");
         page.addView(switchRow("Chỉ dùng Wi-Fi", wifi,
                 value -> getSharedPreferences("settings", 0)
@@ -5195,8 +5190,7 @@ public final class Reader extends Activity {
         long bytes = 0;
         for (Library.BookRow book : lib.books()) bytes += lib.bookSize(book.id);
         int count = lib.books().size();
-        sheetNote(page, "Đã lưu trên ứng dụng: " + Ui.size(bytes) + " · " + count + " sách.\nMặc định tải: "
-                + downloadSummary() + ".");
+        sheetNote(page, "Đã lưu " + Ui.size(bytes) + " · " + count + " sách");
         Ui.add(page, designButton("Tạo bản tải mới", R.drawable.download, 1,
                 v -> openSheet("newdownload", SETTINGS_SHEET)), 6);
         Ui.add(page, designButton("Mở hàng đợi tải xuống", R.drawable.download, 0,
@@ -5218,7 +5212,6 @@ public final class Reader extends Activity {
         for (int i = 0; i < books.size(); i++) if (books.get(i).id == downloadBook) start = i;
         final int initialStart = start;
         LinearLayout page = sheetPage("Tạo bản tải", null, null);
-        sheetNote(page, "Tải chạy nền. Chọn phạm vi và nội dung; bản gốc không dùng lượt gọi API.");
         sheetLabel(page, "Sách");
         Spinner bookSpinner = new Spinner(this);
         List<String> names = new ArrayList<>();
@@ -5261,7 +5254,7 @@ public final class Reader extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         sheetLabel(page, "Nội dung");
-        String[] levelLabels = {"Gốc (chỉ văn bản)", "Bản dịch (văn bản)", "Sách nói (văn bản + âm thanh)"};
+        String[] levelLabels = {"Gốc", "Bản dịch", "Sách nói (kèm âm thanh)"};
         String[] levels = {Downloads.ORIGINAL, Downloads.TRANSLATED, Downloads.AUDIOBOOK};
         final int[] chosenLevel = {downloadLevel};
         final int[] chosenScope = {downloadScope};
@@ -5285,8 +5278,7 @@ public final class Reader extends Activity {
         if (!same)
             sheetNote(page, "Dịch " + viLanguage(source) + " → " + viLanguage(target) + ".");
         else
-            sheetNote(page, "Sách này đã ở " + viLanguage(target) + "; bỏ qua bản dịch. Sách nói vẫn đọc văn bản "
-                    + "gốc bằng giọng tương ứng.");
+            sheetNote(page, "Sách đã ở " + viLanguage(target) + ", không cần dịch.");
 
         sheetLabel(page, "Mạng");
         final LinearLayout wifiRow = switchRow("Chỉ dùng Wi-Fi", downloadWifi,
@@ -5307,11 +5299,11 @@ public final class Reader extends Activity {
                     books.size() - 1)));
             double cost = Downloads.estimate(player.translator, lib, book, levels[chosenLevel[0]], scope);
             String level = levels[chosenLevel[0]];
-            if (Downloads.ORIGINAL.equals(level)) estimate.setText("Bản gốc không dùng lượt gọi API.");
+            if (Downloads.ORIGINAL.equals(level)) estimate.setText("Miễn phí.");
             else if (Language.same(Language.source(lib.settings(book), sampleText(book)),
                     Language.target(lib.settings(book))))
-                estimate.setText("Không gọi API dịch: sách này đã cùng ngôn ngữ đích.");
-            else estimate.setText("Chi phí Gemini ước tính: " + Ui.money(cost) + ".");
+                estimate.setText("Không cần dịch · miễn phí.");
+            else estimate.setText("Ước tính ~" + Ui.money(cost) + " phí Gemini.");
         };
         refresh.run();
         final Runnable update = refresh;
@@ -5323,7 +5315,7 @@ public final class Reader extends Activity {
                     Language.target(lib.settings(book)));
             boolean needsKey = !Downloads.ORIGINAL.equals(level) && !sameBook;
             if (needsKey && (player.gemini == null || !player.gemini.configured())) {
-                error.setText("Hãy thêm khóa Gemini API trong Cài đặt trước khi tải bản dịch.");
+                error.setText("Cần khóa Gemini: Cài đặt → Gemini API.");
                 return;
             }
             downloadLevel = chosenLevel[0];
@@ -5336,7 +5328,7 @@ public final class Reader extends Activity {
             Downloads.start(this, lib, book.id, level, scopeValue(chosenScope[0]),
                     downloadWifi, downloadCharging);
             show(DOWNLOADS);
-            Ui.toast(this, "Đã xếp hàng tải. Tải sẽ chạy khi điều kiện mạng phù hợp.");
+            Ui.toast(this, "Đã thêm vào hàng đợi tải.");
         }), 12);
         bookSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view,
@@ -5352,7 +5344,9 @@ public final class Reader extends Activity {
     // -------------------------------------------------------------------- models
 
     private void pageModels() {
-        LinearLayout page = sheetPage("Model giọng đọc", null, null);
+        LinearLayout page = sheetPage("Model giọng đọc", "Tiếng Việt đọc bằng model VieNeu chạy ngay trên máy. "
+                + "Ngôn ngữ khác dùng giọng đọc của Android.\n\nModel chỉ tải một lần; cập nhật hoặc gỡ trong "
+                + "Danh mục. Gói ZIP được kiểm tra manifest và SHA-256 trước khi cài.");
         final LinearLayout body = Ui.column(this);
         page.addView(body);
         body.addView(Ui.text(this, "Đang tải model đã cài…", 14, Ui.MUTED));
@@ -5373,8 +5367,6 @@ public final class Reader extends Activity {
             handler.post(() -> {
                 if (screen != SETTINGS_SHEET || !"models".equals(sheetId)) return;
                 body.removeAllViews();
-                sheetNote(body, "Model được lưu một lần và có thể cập nhật. Tiếng Việt dùng VieNeu; ngôn ngữ khác "
-                        + "dùng giọng hệ thống Android.");
                 if (activePack == null) {
                     sheetNote(body, "Chưa có model tiếng Việt đang dùng.");
                 } else {
@@ -5385,31 +5377,18 @@ public final class Reader extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                     heading.addView(badge("Đang dùng", 0xffbcdfc9, 0xff233830));
                     body.addView(heading);
-                    if (activePack.description != null && !activePack.description.isEmpty()) {
-                        TextView desc = Ui.text(this, activePack.description, 12.5f, Ui.MUTED);
-                        desc.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-                        body.addView(desc);
-                    }
-                    kvBlock(body, "ID", activePack.id);
-                    kvBlock(body, "Phiên bản", activePack.version);
-                    String type = viPackKind(activePack.kind) + " · " + activePack.engine + " · " + activePack.arch;
-                    kvBlock(body, "Loại", type);
                     long disk = player.models.sizeOnDisk(activePack.id);
-                    kvBlock(body, "Dung lượng trên máy", Ui.size(disk > 0 ? disk : activePack.sizeBytes));
-                    if ("engine".equals(activePack.kind)) {
-                        int rate = "nano".equals(activePack.engine) ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE;
-                        kvBlock(body, "Tần số mẫu", (rate / 1000) + " kHz");
-                    }
-                    if (activePack.license != null && !activePack.license.isEmpty())
-                        kvBlock(body, "Giấy phép", activePack.license);
-                    if (!activePack.requires.isEmpty())
-                        kvBlock(body, "Phụ thuộc", TextUtils.join("\n", activePack.requires));
+                    TextView summary = Ui.text(this, viPackKind(activePack.kind) + " · "
+                            + Ui.size(disk > 0 ? disk : activePack.sizeBytes), 12.5f, Ui.MUTED);
+                    summary.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+                    body.addView(summary);
+                    settingRow(body, R.drawable.info, "Chi tiết kỹ thuật", "", v -> modelDetails(activePack));
                     settingRow(body, R.drawable.mic, "Chọn giọng", voiceLabel(player.voiceId),
                             v -> openBookSheet("narrator", sheetBook(), SETTINGS_SHEET));
                 }
                 sheetSection(body, "Đã cài");
                 if (result.isEmpty()) {
-                    sheetNote(body, "Chưa cài model nào. Dùng danh mục hoặc nhập tệp ZIP để cài VieNeu.");
+                    sheetNote(body, "Chưa cài model nào.");
                 } else {
                     for (ModelStore.Pack pack : result) {
                         boolean isActive = activePack != null && activePack.id.equals(pack.id)
@@ -5424,24 +5403,12 @@ public final class Reader extends Activity {
                                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                         if (isActive) titleRow.addView(badge("Đang dùng", 0xffbcdfc9, 0xff233830));
                         card.addView(titleRow);
-                        if (pack.description != null && !pack.description.isEmpty()
-                                && !pack.description.equals(pack.name)) {
-                            TextView desc = Ui.text(this, pack.description, 12.5f, Ui.MUTED);
-                            desc.setPadding(0, Ui.dp(this, 3), 0, 0);
-                            card.addView(desc);
-                        }
-                        TextView version = Ui.text(this, "Phiên bản " + breakable(pack.version), 12, Ui.MUTED);
-                        version.setPadding(0, Ui.dp(this, 4), 0, 0);
-                        version.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
-                        card.addView(version);
-                        TextView id = Ui.text(this, "ID " + breakable(pack.id), 12, Ui.MUTED);
-                        id.setPadding(0, Ui.dp(this, 2), 0, 0);
-                        id.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
-                        card.addView(id);
-                        TextView meta = Ui.text(this, viPackKind(pack.kind) + " · " + pack.engine + " · "
+                        TextView meta = Ui.text(this, viPackKind(pack.kind) + " · "
                                 + Ui.size(pack.sizeBytes), 12, Ui.MUTED);
-                        meta.setPadding(0, Ui.dp(this, 2), 0, 0);
+                        meta.setPadding(0, Ui.dp(this, 3), 0, 0);
                         card.addView(meta);
+                        card.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
+                        card.setOnClickListener(v -> modelDetails(pack));
                         body.addView(card);
                         addDivider(body);
                     }
@@ -5463,6 +5430,24 @@ public final class Reader extends Activity {
                 }
             });
         }, "readit-model-detail").start();
+    }
+
+    private void modelDetails(ModelStore.Pack pack) {
+        LinearLayout body = Ui.dialogBody(this);
+        if (pack.description != null && !pack.description.isEmpty() && !pack.description.equals(pack.name))
+            kvBlock(body, "Mô tả", pack.description);
+        kvBlock(body, "ID", pack.id);
+        kvBlock(body, "Phiên bản", pack.version);
+        kvBlock(body, "Loại", viPackKind(pack.kind) + " · " + pack.engine + " · " + pack.arch);
+        long disk = player.models.sizeOnDisk(pack.id);
+        kvBlock(body, "Dung lượng trên máy", Ui.size(disk > 0 ? disk : pack.sizeBytes));
+        if ("engine".equals(pack.kind)) {
+            int rate = "nano".equals(pack.engine) ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE;
+            kvBlock(body, "Tần số mẫu", (rate / 1000) + " kHz");
+        }
+        if (pack.license != null && !pack.license.isEmpty()) kvBlock(body, "Giấy phép", pack.license);
+        if (!pack.requires.isEmpty()) kvBlock(body, "Phụ thuộc", TextUtils.join("\n", pack.requires));
+        Ui.sheet(this, pack.name, body);
     }
 
     // -------------------------------------------------------------- book settings
@@ -5510,15 +5495,10 @@ public final class Reader extends Activity {
                         openBookSheet("narrator", book, SETTINGS_SHEET);
                     else Ui.toast(this, "Mở sách này để đổi giọng đọc.");
                 });
-                sheetNote(page, "Đang đọc bằng " + voiceLabel(chosen) + " · " + player.voiceList.size()
-                        + " giọng đã cài" + (player.book != null && player.book.id == book.id ? "."
-                        : ". Mở sách này để đổi giọng đọc."));
                 settingRow(page, R.drawable.headphone, "Model giọng đọc", activeModelName(),
                         v -> openBookSheet("models", book, SETTINGS_SHEET));
             }
         } else {
-            sheetNote(page, "Android TTS · " + viLanguage(target) + ". Mở Chọn giọng để nghe thử hoặc cài giọng "
-                    + "hệ thống ngoại tuyến.");
             settingRow(page, R.drawable.mic, "Giọng đọc", "Android TTS",
                     v -> openBookSheet("narrator", book, SETTINGS_SHEET));
         }
@@ -5540,7 +5520,7 @@ public final class Reader extends Activity {
             refreshSheet();
         });
         if (same && initialMode != 0)
-            sheetNote(page, "Vì ngôn ngữ gốc và ngôn ngữ dịch trùng nhau, trình đọc hiển thị văn bản gốc.");
+            sheetNote(page, "Trùng ngôn ngữ gốc nên hiển thị bản gốc.");
 
         sheetSection(page, "Tốc độ phát");
         float speed = (float) settings.optDouble("speed", player.speed);
@@ -5568,7 +5548,7 @@ public final class Reader extends Activity {
         JSONArray music = settings.optJSONArray("music");
         int tracks = music == null ? 0 : music.length();
         sheetNote(page, tracks + " bản nhạc cho sách này.");
-        page.addView(designButton("Chọn nhạc có sẵn", R.drawable.music_note, 0, v -> {
+        page.addView(designButton("Nhạc có sẵn", R.drawable.music_note, 0, v -> {
             JSONObject current = lib.settings(book);
             List<String> values = new ArrayList<>();
             JSONArray existing = current.optJSONArray("music");
@@ -5586,7 +5566,7 @@ public final class Reader extends Activity {
                 refreshSheet();
             });
         }));
-        page.addView(designButton("Chọn nhạc nền", R.drawable.music_note, 0, v -> {
+        page.addView(designButton("Thêm nhạc từ máy", R.drawable.music_note, 0, v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("audio/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             pendingMusic = uris -> {
@@ -5639,10 +5619,8 @@ public final class Reader extends Activity {
     private void aboutDialog() {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
-        TextView copy = Ui.text(this, "ReadIt 1.0 · After Dark\nĐọc và nghe truyện bằng năm ngôn ngữ.\n\n"
-                + "Bản dịch dùng Gemini 3.5 Flash-Lite với khóa của riêng bạn. Giọng đọc chạy trên thiết bị "
-                + "với model VieNeu bạn tự cài đặt. Ảnh bìa và minh họa được lưu trong bộ nhớ riêng của ứng dụng "
-                + "từ nguồn sách; ứng dụng không đính kèm ảnh minh họa tiểu thuyết.\n\n"
+        TextView copy = Ui.text(this, "ReadIt 1.0 · After Dark\n"
+                + "Dịch bằng Gemini với khóa của bạn, đọc bằng VieNeu ngay trên máy.\n\n"
                 + "Gemini là nhãn hiệu của Google. VieNeu-TTS được cấp phép theo Apache-2.0.", 14.5f, Ui.MUTED);
         copy.setLineSpacing(Ui.dp(this, 4), 1.18f);
         body.addView(copy, new LinearLayout.LayoutParams(
@@ -5956,7 +5934,7 @@ public final class Reader extends Activity {
         List<Library.Bookmark> bookmarks = lib.bookmarks(book.id);
         if (bookmarks.isEmpty()) {
             TextView empty = Ui.text(this,
-                    "Chưa có dấu trang nào. Thêm dấu trang từ menu người đọc hoặc nút dấu trang.",
+                    "Chưa có dấu trang. Bấm biểu tượng dấu trang khi đang đọc.",
                     14, Ui.MUTED);
             empty.setLineSpacing(Ui.dp(this, 3), 1.18f);
             body.addView(empty, new LinearLayout.LayoutParams(

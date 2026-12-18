@@ -113,23 +113,6 @@ final class Models {
         return kind == null ? "" : kind;
     }
 
-    private static String breakable(String value) {
-        if (value == null) return "";
-        StringBuilder out = new StringBuilder(value.length() + 12);
-        int run = 0;
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            out.append(c);
-            if (Character.isWhitespace(c) || c == '-' || c == '_' || c == '@' || c == '.' || c == '/') {
-                run = 0;
-            } else if (++run >= 12) {
-                out.append('\u200B');
-                run = 0;
-            }
-        }
-        return out.toString();
-    }
-
     static void show(Activity activity, Playback player) {
         if (player == null || player.models == null) return;
         ModelStore store = player.models;
@@ -201,13 +184,6 @@ final class Models {
         parent.addView(header, params);
     }
 
-    private static TextView meta(Activity activity, String name, String value) {
-        TextView line = label(activity, name + ": " + breakable(value), 12, MUTED, 520);
-        line.setPadding(0, dp(activity, 2), 0, 0);
-        line.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
-        return line;
-    }
-
     private static void addInstalledCard(Activity activity, Playback player, ModelStore.Pack pack,
                                          boolean active, AlertDialog dialog, Runnable reload,
                                          LinearLayout list) {
@@ -222,17 +198,7 @@ final class Models {
         title.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (active) title.addView(badge(activity, "Đang dùng", 0xffbcdfc9, 0xff233830));
         card.addView(title);
-        if (pack.description != null && !pack.description.isEmpty() && !pack.description.equals(pack.name)) {
-            TextView desc = label(activity, pack.description, 13, MUTED, 520);
-            desc.setPadding(0, dp(activity, 3), 0, 0);
-            card.addView(desc);
-        }
-        card.addView(meta(activity, "Phiên bản", pack.version));
-        card.addView(meta(activity, "ID", pack.id));
-        card.addView(label(activity, kindLabel(pack.kind) + " · " + pack.engine + " · " + size(pack.sizeBytes),
-                12, MUTED, 520));
-        if (!pack.requires.isEmpty()) card.addView(meta(activity, "Phụ thuộc",
-                android.text.TextUtils.join("\n", pack.requires)));
+        card.addView(label(activity, kindLabel(pack.kind) + " · " + size(pack.sizeBytes), 12, MUTED, 520));
         TextView remove = action(activity, "Gỡ model", false, true,
                 v -> confirmRemove(activity, player, pack, reload));
         card.addView(remove, fullWidth(activity, 10));
@@ -258,10 +224,7 @@ final class Models {
             desc.setPadding(0, dp(activity, 3), 0, 0);
             card.addView(desc);
         }
-        card.addView(meta(activity, "Phiên bản", pack.version));
-        card.addView(meta(activity, "ID", pack.id));
-        card.addView(label(activity, kindLabel(pack.kind) + " · " + pack.engine + " · " + size(pack.sizeBytes),
-                12, MUTED, 520));
+        card.addView(label(activity, kindLabel(pack.kind) + " · " + size(pack.sizeBytes), 12, MUTED, 520));
         TextView install = action(activity, pack.updatable ? "Cập nhật" : "Cài đặt", true, false,
                 v -> install(activity, player, pack, dialog, reload));
         card.addView(install, fullWidth(activity, 10));
@@ -280,10 +243,8 @@ final class Models {
             list.addView(note);
         }
         if (activePack != null) {
-            TextView active = label(activity, "Đang dùng: " + activePack.name + " · " + breakable(activePack.version),
-                    12.5f, MUTED, 520);
+            TextView active = label(activity, "Đang dùng: " + activePack.name, 12.5f, MUTED, 520);
             active.setPadding(0, dp(activity, 4), 0, dp(activity, 2));
-            active.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
             list.addView(active);
         }
         section(activity, list, "Đã cài");
@@ -307,8 +268,6 @@ final class Models {
         if (catalog.isEmpty() && installed.isEmpty()) {
             list.addView(label(activity, "Không có model nào.", 14, MUTED, 520));
         }
-        list.addView(label(activity, "Danh mục lấy từ catalog.json; gói ZIP được kiểm tra manifest và SHA-256 "
-                + "trước khi cài.", 12, MUTED, 520), fullWidth(activity, 14));
     }
 
     private static void addFromLink(Activity activity, Playback player, AlertDialog parent, Runnable reload) {
@@ -330,8 +289,8 @@ final class Models {
     static void confirmRemove(Activity activity, Playback player, ModelStore.Pack pack, Runnable reload) {
         if (player == null || player.models == null || pack == null) return;
         long used = player.models.sizeOnDisk(pack.id);
-        String message = "Giải phóng " + size(used) + " trên thiết bị. Âm thanh đã tải vẫn được giữ. Để đọc "
-                + "trực tiếp bằng giọng này, bạn sẽ cần cài hoặc nhập lại model.";
+        String message = "Giải phóng " + size(used) + ". Âm thanh đã tải vẫn còn; muốn đọc lại bằng giọng này "
+                + "phải cài lại model.";
         Ui.confirm(activity, "Gỡ model " + pack.name + "?", message, "Gỡ model",
                 () -> new Thread(() -> {
                     boolean removed = false;
