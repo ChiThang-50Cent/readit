@@ -121,14 +121,25 @@ final class Passages {
             if (value == null) { base += 2; continue; }
             int start = 0;
             for (int i = 0; i < value.length(); i++) {
-                char ch = value.charAt(i);
-                if (ch != '.' && ch != '!' && ch != '?' && ch != '…') continue;
-                int end = i + 1;
-                while (end < value.length()) {
-                    char next = value.charAt(end);
-                    if (next == '"' || next == '\'' || next == '”' || next == '’' || next == ')' || next == ']')
-                        end++;
-                    else break;
+                if (!isTerminator(value.charAt(i))) continue;
+                // One boundary per run: "...", "?!", "!”" and "?\")" end a sentence only once.
+                int end = i;
+                boolean wide = false, dot = true;
+                while (end < value.length() && (isTerminator(value.charAt(end)) || isClosing(value.charAt(end)))) {
+                    char c = value.charAt(end);
+                    wide |= c == '。' || c == '！' || c == '？' || c == '；';
+                    if (isTerminator(c) && c != '.') dot = false;
+                    end++;
+                }
+                i = end - 1;
+                if (end < value.length() && !wide) {
+                    // "3.5", "v.v.", "Hả...thật" and "?!" glued to text are not boundaries.
+                    if (!Character.isWhitespace(value.charAt(end))) continue;
+                    int next = end;
+                    while (next < value.length() && Character.isWhitespace(value.charAt(next))) next++;
+                    // "Anh ấy... đi rồi", "“Thật sao?” cô hỏi": a lowercase word continues the sentence.
+                    if (next < value.length() && Character.isLowerCase(value.charAt(next))) continue;
+                    if (dot && end - i == 1 && abbreviation(value, i)) continue;
                 }
                 String raw = value.substring(start, end);
                 String sentence = trimSpace(raw);
@@ -138,7 +149,6 @@ final class Passages {
                             base + start + leading + sentence.length()));
                 }
                 start = end;
-                i = end - 1;
             }
             String tail = trimSpace(start < value.length() ? value.substring(start) : "");
             if (!tail.isEmpty()) {
@@ -148,6 +158,26 @@ final class Passages {
             base += value.length() + 2;
         }
         return result;
+    }
+
+    private static final java.util.Set<String> ABBREVIATIONS = java.util.Set.of(
+            "Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St", "Mt", "Lt", "Capt", "Col", "Gen", "Sgt",
+            "Rev", "vs", "TP", "Tp", "ThS", "TS", "PGS", "GS", "BS", "KS");
+
+    private static boolean isTerminator(char c) {
+        return c == '.' || c == '!' || c == '?' || c == '…' || c == '。' || c == '！' || c == '？' || c == '；';
+    }
+
+    private static boolean isClosing(char c) {
+        return c == '"' || c == '\'' || c == '”' || c == '’' || c == ')' || c == ']'
+                || c == '」' || c == '』' || c == '】' || c == '》';
+    }
+
+    /** True when the single '.' at {@code dot} ends a known title or place abbreviation ("Mr.", "TP."). */
+    private static boolean abbreviation(String value, int dot) {
+        int from = dot;
+        while (from > 0 && Character.isLetter(value.charAt(from - 1))) from--;
+        return from < dot && ABBREVIATIONS.contains(value.substring(from, dot));
     }
 
     static String sha256(String value) {

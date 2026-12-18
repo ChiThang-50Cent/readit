@@ -104,6 +104,11 @@ final class Importer {
         } catch (JSONException e) {
             throw new IOException("Could not save the book.", e);
         }
+        try {
+            Artwork.fetch(lib.context(), lib, book);
+        } catch (IOException | RuntimeException ignored) {
+            // The book still opens with the generated fallback cover.
+        }
         return new Result(book, added);
     }
 

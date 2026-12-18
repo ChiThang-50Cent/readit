@@ -4,6 +4,7 @@ import android.content.Context;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -29,9 +30,14 @@ public final class Phonemes {
     /** Load once before conversion. The generated asset is independent of the model files. */
     public static synchronized void init(Context context) throws IOException {
         if (dictionary != null) return;
+        load(context.getAssets().open("g2p.tsv.gz"));
+    }
+
+    /** Load the gzipped TSV dictionary from any stream (asset or desktop file). */
+    public static synchronized void load(InputStream g2pGzip) throws IOException {
         Map<String, String> entries = new HashMap<>();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(
-                new GZIPInputStream(context.getAssets().open("g2p.tsv.gz")), StandardCharsets.UTF_8))) {
+                new GZIPInputStream(g2pGzip), StandardCharsets.UTF_8))) {
             String line;
             while ((line = in.readLine()) != null) {
                 int tab = line.indexOf('\t');
@@ -42,10 +48,15 @@ public final class Phonemes {
     }
 
     public static String convert(String text) {
+        return convert(text, java.util.Collections.emptyMap());
+    }
+
+    static String convert(String text, Map<String, String> foreignPhones) {
         Map<String, String> entries = dictionary;
         if (entries == null) throw new IllegalStateException("Call Phonemes.init(context) first");
         if (text == null || text.isEmpty()) return "";
-        String input = Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        // Keep original case: it distinguishes initialisms (TTS) from names (Yuuki).
+        String input = Normalizer.normalize(text, Normalizer.Form.NFC);
         Matcher matcher = TOKENS.matcher(input);
         StringBuilder output = new StringBuilder();
         while (matcher.find()) {
@@ -54,7 +65,9 @@ public final class Phonemes {
             if (first >= '0' && first <= '9') {
                 appendWords(output, number(token), entries);
             } else if (Character.isLetter(first)) {
-                appendWord(output, token, entries);
+                String verified = foreignPhones.get(token);
+                if (verified == null) appendWord(output, token, entries);
+                else appendPhone(output, verified);
             } else if (first == '%' || first == '‰') {
                 appendWords(output, first == '%' ? "phần trăm" : "phần nghìn", entries);
             } else {
@@ -79,19 +92,21 @@ public final class Phonemes {
     }
 
     private static void appendWord(StringBuilder output, String word, Map<String, String> entries) {
-        String phone = entries.get(word);
-        if (phone == null) {
-            // Preserve a readable pronunciation for names absent from the source dictionary.
-            for (int i = 0; i < word.length();) {
-                int cp = word.codePointAt(i);
-                String letter = new String(Character.toChars(cp));
-                String letterPhone = entries.get(letter);
-                if (letterPhone != null) appendPhone(output, letterPhone);
-                i += Character.charCount(cp);
-            }
-        } else {
-            appendPhone(output, phone);
+        String lower = word.toLowerCase(Locale.ROOT);
+        // True initialisms keep their letter-name reading even if the concatenation
+        // happens to be a Vietnamese word ("AI", "IT").
+        if (NameSound.isInitialism(word)) {
+            appendPhone(output, NameSound.spellLetters(lower, entries));
+            return;
         }
+        String phone = entries.get(lower);
+        if (phone != null) {
+            appendPhone(output, phone);
+            return;
+        }
+        // Names and other unknown words: Japanese romaji, English G2P, or
+        // Vietnamese syllables/letter names when the token carries diacritics.
+        appendPhone(output, NameSound.pronounce(lower, entries));
     }
 
     private static void appendPhone(StringBuilder output, String phone) {

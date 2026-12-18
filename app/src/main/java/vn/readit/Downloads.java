@@ -1,11 +1,9 @@
 package vn.readit;
 
 import android.app.job.JobInfo;
-import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -16,6 +14,9 @@ final class Downloads {
     static final String AUDIOBOOK = "audiobook";
     static final String WHOLE = "whole";
     private static final int JOB_ID = 4202;
+    private static final java.util.concurrent.ExecutorService SCHEDULER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    static final String JOB_EXTRA = "downloadId";
 
     private Downloads() {}
 
@@ -26,60 +27,115 @@ final class Downloads {
         return id;
     }
 
-    static void pause(android.content.Context context, Library library, long jobId) {
+    static synchronized void pause(android.content.Context context, Library library, long jobId) {
         Library.JobRow job = library.job(jobId);
-        library.updateJob(jobId, "paused", job == null ? 0 : job.progress, job == null ? 0 : job.total, "Paused");
-        cancel(context);
+        library.updateJob(jobId, "paused", job == null ? 0 : job.progress, job == null ? 0 : job.total, "Đã tạm dừng");
+        cancel(context, jobId);
     }
 
-    static void resume(android.content.Context context, Library library, long jobId) {
+    static synchronized void resume(android.content.Context context, Library library, long jobId) {
         Library.JobRow job = library.job(jobId);
         if (job == null) return;
-        library.updateJob(jobId, "queued", job.progress, job.total, "Waiting");
+        library.updateJob(jobId, "queued", job.progress, job.total, "Đang chờ");
         schedule(context, library);
     }
 
-    static void cancel(android.content.Context context, Library library, long jobId) {
-        cancel(context);
+    static synchronized void cancel(android.content.Context context, Library library, long jobId) {
+        cancel(context, jobId);
         library.deleteJob(jobId);
         schedule(context, library);
     }
 
     static void schedule(android.content.Context context, Library library) {
-        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        Library.JobRow next = nextQueued(library);
-        if (next == null || scheduler == null) {
-            cancel(context);
-            return;
-        }
-        try {
-        JobInfo.Builder builder = new JobInfo.Builder(JOB_ID,
-                new android.content.ComponentName(context, SyncService.class))
-                .setRequiredNetworkType(next.wifiOnly ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY)
-                .setRequiresCharging(next.chargingOnly)
-                .setPersisted(true);
-        scheduler.schedule(builder.build());
-        } catch (RuntimeException e) {
-            throw e;
-        }
+        android.content.Context app = context.getApplicationContext();
+        SCHEDULER.execute(() -> {
+            JobScheduler scheduler = app.getSystemService(JobScheduler.class);
+            if (scheduler == null) return;
+            Translator translator = Core.get(app).translator;
+            for (Library.JobRow job : library.jobs()) {
+                if (!job.state.equals("queued")) continue;
+                int id = schedulerId(job.id);
+                if (scheduler.getPendingJob(id) != null) continue;
+                boolean network;
+                try {
+                    network = needsNetwork(library, translator, job);
+                } catch (IOException e) {
+                    // Let the worker report the actual error.
+                    network = false;
+                }
+                android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                extras.putLong(JOB_EXTRA, job.id);
+                JobInfo.Builder builder = new JobInfo.Builder(id,
+                        new android.content.ComponentName(app, SyncService.class))
+                        .setRequiredNetworkType(network
+                                ? (job.wifiOnly ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY)
+                                : JobInfo.NETWORK_TYPE_NONE)
+                        .setRequiresCharging(job.chargingOnly)
+                        .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                        .setExtras(extras)
+                        .setPersisted(true);
+                synchronized (Downloads.class) {
+                    Library.JobRow current = library.job(job.id);
+                    if (current != null && current.state.equals("queued")
+                            && scheduler.getPendingJob(id) == null)
+                        scheduler.schedule(builder.build());
+                }
+            }
+        });
     }
 
-    private static void cancel(android.content.Context context) {
-        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
-        if (scheduler != null) scheduler.cancel(JOB_ID);
+    private static int schedulerId(long id) {
+        return Math.toIntExact(JOB_ID + id);
     }
 
-    static Library.JobRow nextQueued(Library library) {
-        List<Library.JobRow> jobs = new ArrayList<>(library.jobs());
-        java.util.Collections.reverse(jobs);
-        for (Library.JobRow job : jobs) if (job.state.equals("queued")) return job;
-        return null;
+    private static void cancel(android.content.Context context, long id) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        if (scheduler != null) scheduler.cancel(schedulerId(id));
     }
+
+    private static boolean needsNetwork(Library library, Translator translator, Library.JobRow job)
+            throws IOException {
+        Library.BookRow book = library.book(job.bookId);
+        if (book == null) return false;
+        List<Library.ChapterRow> targets = targetChapters(library, book, job.scope);
+        org.json.JSONObject settings = library.settings(book);
+        if (!WHOLE.equals(job.scope) && targets.size() < targetCount(library, book, job.scope)
+                && !settings.optString("nextUrl", "").isEmpty()) return true;
+        if (ORIGINAL.equals(job.level) || targets.isEmpty()) return false;
+        List<String> first = translator.passages(targets.get(0));
+        if (Language.same(Language.source(settings, first.isEmpty() ? "" : first.get(0)),
+                Language.target(settings))) return false;
+        for (Library.ChapterRow chapter : targets) {
+            List<String> passages = translator.passages(chapter);
+            for (int p = 0; p < passages.size(); p++)
+                if (translator.existing(book, chapter, p) == null) return true;
+        }
+        return false;
+    }
+
+    static boolean networkAllowed(android.content.Context context, Library.JobRow job) {
+        android.net.ConnectivityManager manager = context.getSystemService(android.net.ConnectivityManager.class);
+        if (manager == null) return false;
+        android.net.Network network = manager.getActiveNetwork();
+        android.net.NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
+        return capabilities != null
+                && capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                && (!job.wifiOnly || capabilities.hasCapability(
+                        android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+    }
+
+    static final class NetworkDeferred extends Exception {}
 
     static double estimate(Translator translator, Library library, Library.BookRow book, String level, String scope) {
         if (ORIGINAL.equals(level)) return 0;
         try {
             List<Library.ChapterRow> targets = targetChapters(library, book, scope);
+            if (targets.isEmpty()) return 0;
+            org.json.JSONObject settings = library.settings(book);
+            List<String> passages = translator.passages(targets.get(0));
+            String sample = passages.isEmpty() ? "" : passages.get(0);
+            if (Language.same(Language.source(settings, sample), Language.target(settings))) return 0;
             double total = 0;
             for (Library.ChapterRow chapter : targets) total += translator.estimateChapter(chapter);
             return total;
@@ -112,9 +168,9 @@ final class Downloads {
     }
 
     static String scopeLabel(String scope) {
-        if (WHOLE.equals(scope)) return "Whole volume";
+        if (WHOLE.equals(scope)) return "Cả tập";
         int count = targetCountValue(scope);
-        return "Next " + count + (count == 1 ? " chapter" : " chapters");
+        return count == 1 ? "Chương hiện tại" : count + " chương từ đây";
     }
 
     private static int targetCountValue(String scope) {
@@ -126,20 +182,20 @@ final class Downloads {
     }
 
     static String levelLabel(String level) {
-        if (TRANSLATED.equals(level)) return "Translated";
-        if (AUDIOBOOK.equals(level)) return "Audiobook";
-        return "Original";
+        if (TRANSLATED.equals(level)) return "Bản dịch";
+        if (AUDIOBOOK.equals(level)) return "Sách nói";
+        return "Bản gốc";
     }
 
     // ---------------------------------------------------------------- job executor
 
     static void process(android.content.Context context, Library library, Translator translator, ModelStore models,
-                        AudioStore audio, Gemini gemini, Library.JobRow job, JobParameters parameters,
+                        AudioStore audio, Gemini gemini, Library.JobRow job,
                         BooleanSupplier stopped) throws Exception {
         Library.BookRow book = library.book(job.bookId);
-        if (book == null) throw new IOException("The book was deleted.");
+        if (book == null) throw new ErrorCodes.Failure(ErrorCodes.E302, ErrorCodes.message(ErrorCodes.E302));
         List<Library.ChapterRow> chapters = library.chapters(book.id);
-        if (chapters.isEmpty()) throw new IOException("This book has no chapters.");
+        if (chapters.isEmpty()) throw new ErrorCodes.Failure(ErrorCodes.E302, ErrorCodes.message(ErrorCodes.E302));
         int wanted = targetCount(library, book, job.scope);
         if (!WHOLE.equals(job.scope)) {
             for (int guard = 0; guard < 200; guard++) {
@@ -147,66 +203,112 @@ final class Downloads {
                 if (sofar.size() >= wanted) break;
                 if (library.settings(book).optString("nextUrl", "").isEmpty()) break;
                 if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+                if (!networkAllowed(context, job)) throw new NetworkDeferred();
                 if (Importer.addNextChapter(library, book) == null) break;
             }
-            chapters = library.chapters(book.id);
         }
         List<Library.ChapterRow> targets = targetChapters(library, book, job.scope);
-        if (targets.isEmpty()) throw new IOException("There is nothing to download.");
+        if (targets.isEmpty())
+            throw new ErrorCodes.Failure(ErrorCodes.E302, ErrorCodes.message(ErrorCodes.E302));
         boolean audiobook = AUDIOBOOK.equals(job.level);
-        boolean translated = TRANSLATED.equals(job.level) || audiobook;
-        if (translated && !gemini.configured())
-            throw new IOException("Add a Gemini API key in Settings before downloading translations.");
+        org.json.JSONObject settings = library.settings(book);
+        String target = Language.target(settings);
+        List<String> firstPassages = translator.passages(targets.get(0));
+        String sample = firstPassages.isEmpty() ? "" : firstPassages.get(0);
+        String source = Language.source(settings, sample);
+        boolean sameLanguage = Language.same(source, target);
         Engine engine = null;
         String voiceId = null;
+        String modelId = null;
         if (audiobook) {
-            org.json.JSONObject settings = library.settings(book);
-            voiceId = settings.optString("voiceId", "");
-            if (voiceId.isEmpty()) voiceId = context.getSharedPreferences("reader", 0).getString("voice", "");
-            List<Voice> voices = models.voices();
-            if (voiceId.isEmpty() && !voices.isEmpty()) voiceId = voices.get(0).id;
-            if (voiceId.isEmpty()) throw new IOException("Install a narration model in Settings first.");
-            engine = models.open(voiceId);
-        }
-        List<Integer> totals = new ArrayList<>();
-        int total = 0;
-        for (Library.ChapterRow chapter : targets) {
-            int count = ORIGINAL.equals(job.level) ? 1 : translator.passages(chapter).size();
-            totals.add(count);
-            total += count;
-        }
-        library.updateJob(job.id, "running", 0, total, "Starting…");
-        int done = 0;
-        for (int c = 0; c < targets.size(); c++) {
-            Library.ChapterRow chapter = targets.get(c);
-            library.updateJob(job.id, "running", done, total, chapter.title);
-            if (ORIGINAL.equals(job.level)) {
-                done++;
-                continue;
+            if (Language.VI.equals(target)) {
+                voiceId = settings.optString("voiceId", "");
+                if (voiceId.isEmpty()) voiceId = context.getSharedPreferences("reader", 0).getString("voice", "");
+                List<Voice> voices = models.voices();
+                if (voiceId.isEmpty() && !voices.isEmpty()) voiceId = voices.get(0).id;
+                if (voiceId.isEmpty())
+                    throw new ErrorCodes.Failure(ErrorCodes.E201, ErrorCodes.message(ErrorCodes.E201));
+                ModelStore.Pack pack = models.enginePack(voiceId);
+                modelId = pack.id + "@" + pack.version;
+            } else {
+                voiceId = Language.systemVoiceId(target);
+                modelId = Language.systemModelId(target);
             }
-            List<String> passages = translator.passages(chapter);
-            for (int p = 0; p < passages.size(); p++) {
-                if (stopped.getAsBoolean())
-                    throw new java.util.concurrent.CancellationException();
-                String translation = translator.existing(book, chapter, p);
-                if (translation == null)
-                    translation = translator.translate(book, chapter, p, stopped);
-                if (audiobook) {
-                    long translationRevision = revision(translator, book, chapter, p);
-                    long pronunciationRevision = library.pronunciationRevision(book.id);
-                    Reading.View view = Reading.build(passages.get(p), translation, Reading.VIETNAMESE);
-                    for (int s = 0; s < view.sentences.size(); s++) {
-                        if (stopped.getAsBoolean())
-                            throw new java.util.concurrent.CancellationException();
-                        audio.segment(book, chapter, p, s, view.sentences.get(s).text, translationRevision,
-                                pronunciationRevision, voiceId, engine, stopped);
-                    }
+        }
+        try {
+            int total = 0;
+            for (Library.ChapterRow chapter : targets) {
+                int count = ORIGINAL.equals(job.level) ? 1 : translator.passages(chapter).size();
+                total += count;
+            }
+            updateRunning(library, job.id, 0, total, "Đang bắt đầu…");
+            int done = 0;
+            for (int c = 0; c < targets.size(); c++) {
+                Library.ChapterRow chapter = targets.get(c);
+                if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();
+                updateRunning(library, job.id, done, total, chapter.title);
+                if (ORIGINAL.equals(job.level)) {
+                    done++;
+                    continue;
                 }
-                done++;
-                library.updateJob(job.id, "running", done, total, chapter.title + " · passage " + (p + 1));
+                List<String> passages = translator.passages(chapter);
+                for (int p = 0; p < passages.size(); p++) {
+                    if (stopped.getAsBoolean())
+                        throw new java.util.concurrent.CancellationException();
+                    String translation = sameLanguage ? null : translator.existing(book, chapter, p);
+                    if (translation == null && !sameLanguage) {
+                        if (!networkAllowed(context, job)) throw new NetworkDeferred();
+                        if (!gemini.configured())
+                            throw new ErrorCodes.Failure(ErrorCodes.E102, ErrorCodes.message(ErrorCodes.E102));
+                        translation = translator.translate(book, chapter, p, stopped);
+                    }
+                    if (audiobook) {
+                        long translationRevision = sameLanguage ? 0 : revision(translator, book, chapter, p);
+                        Pronunciation pronunciation = Language.VI.equals(target) ? library.pronunciation(book.id) : null;
+                        Reading.View view = Reading.build(passages.get(p), translation, Reading.VIETNAMESE);
+                        boolean autoForeign = Language.VI.equals(target) && AutoForeignNames.supported(modelId)
+                                && settings.optBoolean(AutoForeignNames.SETTING, false);
+                        List<AutoForeignNames.Spoken> speech = AutoForeignNames.prepare(view, pronunciation,
+                                autoForeign, name -> EnglishNamePhones.lookup(context, name));
+                        for (int s = 0; s < view.sentences.size(); s++) {
+                            if (stopped.getAsBoolean())
+                                throw new java.util.concurrent.CancellationException();
+                            String text = view.sentences.get(s).text;
+                            AutoForeignNames.Spoken spoken = speech.get(s);
+                            long pronunciationRevision = spoken.key(text);
+                            if (audio.existing(book, chapter, p, s, text, translationRevision,
+                                    pronunciationRevision, voiceId, modelId) != null) continue;
+                            if (engine == null) engine = Language.VI.equals(target)
+                                    ? models.openLeased(voiceId) : new SystemNarrator(context, target);
+                            audio.segment(book, chapter, p, s, text, spoken, translationRevision,
+                                    pronunciationRevision, voiceId, engine, stopped);
+                        }
+                    }
+                    done++;
+                    updateRunning(library, job.id, done, total, chapter.title + " · đoạn " + (p + 1));
+                }
+            }
+            synchronized (Downloads.class) {
+                Library.JobRow current = library.job(job.id);
+                if (stopped.getAsBoolean() || current == null || !current.state.equals("running"))
+                    throw new java.util.concurrent.CancellationException();
+                library.updateJob(job.id, "done", total, total, "Đã hoàn tất");
+            }
+        } finally {
+            if (engine instanceof SystemNarrator) {
+                engine.close();
+            } else if (engine != null) {
+                models.release(engine);
+                models.closeIfIdle(engine);
             }
         }
-        library.updateJob(job.id, "done", total, total, "Complete");
+    }
+
+    private static synchronized void updateRunning(Library library, long id, int progress, int total, String detail) {
+        Library.JobRow current = library.job(id);
+        if (current == null || !current.state.equals("running"))
+            throw new java.util.concurrent.CancellationException();
+        library.updateJob(id, "running", progress, total, detail);
     }
 
     private static long revision(Translator translator, Library.BookRow book, Library.ChapterRow chapter, int passage) {

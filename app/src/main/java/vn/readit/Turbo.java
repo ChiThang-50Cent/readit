@@ -5,6 +5,7 @@ import ai.onnxruntime.OnnxValue;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
+import ai.onnxruntime.TensorInfo;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,6 +29,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
@@ -53,11 +58,15 @@ final class Turbo implements Engine {
     private static final int LOCAL_HEAD_DIM = 96;
     private static final Pattern MARKUP = Pattern.compile("<\\|emotion_\\d+\\|>|</?en>");
     private static final String IPA_VOWELS = "aeiouyæɐɑɒɔəɘɛɜɤɯɵøœʉʊʌɪɨɚɝᵻᵿ";
-    private static final double[] GAP_SECONDS = {0.70, 0.50, 0.30}; // para, sentence, minor
+    // Clause pauses inside one over-long sentence stay shorter than the player's sentence pause.
+    private static final double[] GAP_SECONDS = {0.70, 0.50, 0.15}; // para, sentence, minor
 
     private final OrtEnvironment env;
+    private final ExecutorService codecWorker = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-codec"));
     private final String modelId;
     private OrtSession prefill, decodeStep, acoustic, codec;
+    private final Map<String, OnnxTensor> initialState = new HashMap<>();
+    private final List<String> stateNames = new ArrayList<>();
     private OnnxTensor emptyPast;
     private final TurboBpe tokenizer;
     private final List<Voice> voices = new ArrayList<>();
@@ -74,7 +83,6 @@ final class Turbo implements Engine {
     private float repetitionPenalty = 1.2f;
 
     private final float[] sampleScratch = new float[AUDIO_VOCAB];
-    private final float[] sampleSorted = new float[AUDIO_VOCAB];
     private final int[] candidate = new int[AUDIO_VOCAB];
     private final float[] probability = new float[AUDIO_VOCAB];
     private boolean closed;
@@ -125,22 +133,25 @@ final class Turbo implements Engine {
             require(modelDir, "vieneu_decode_step.onnx");
             require(modelDir, "vieneu_acoustic_cached.onnx");
             require(modelDir, "vieneu_backbone_shared.data");
-            require(codecDir, "moss_audio_tokenizer_decode_full.onnx");
+            File decoder = require(codecDir, "moss_audio_tokenizer_decode_step.onnx");
             require(codecDir, "moss_audio_tokenizer_decode_shared.data");
 
             env = OrtEnvironment.getEnvironment();
-            int threads = Math.min(2, Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
-            try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
-                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-                options.setInterOpNumThreads(1);
-                options.setIntraOpNumThreads(threads);
-                options.addConfigEntry("session.intra_op.allow_spinning", "0");
-                prefill = env.createSession(require(modelDir, "vieneu_prefill.onnx").getAbsolutePath(), options);
-                decodeStep = env.createSession(require(modelDir, "vieneu_decode_step.onnx").getAbsolutePath(), options);
-                acoustic = env.createSession(require(modelDir, "vieneu_acoustic_cached.onnx").getAbsolutePath(), options);
-                codec = env.createSession(new File(codecDir, "moss_audio_tokenizer_decode_full.onnx").getAbsolutePath(), options);
+            try {
+                int threads = Math.min(2, Runtime.getRuntime().availableProcessors());
+                CompletableFuture<Void> backbone = CompletableFuture.runAsync(() ->
+                        decodeStep = loadSession(new File(modelDir, "vieneu_decode_step.onnx"), 1));
+                CompletableFuture<Void> decoderLoad = CompletableFuture.runAsync(() ->
+                        codec = loadSession(decoder, threads), codecWorker);
+                try {
+                    prefill = loadSession(new File(modelDir, "vieneu_prefill.onnx"), threads);
+                    acoustic = loadSession(new File(modelDir, "vieneu_acoustic_cached.onnx"), 1);
+                } finally {
+                    CompletableFuture.allOf(backbone, decoderLoad).join();
+                }
+                initCodecState();
                 emptyPast = OnnxTensor.createTensor(env, directFloats(0), new long[]{1, LOCAL_HEADS, 0, LOCAL_HEAD_DIM});
-            } catch (OrtException e) {
+            } catch (OrtException | CompletionException e) {
                 close();
                 throw new IOException("Cannot create Turbo ONNX sessions", e);
             }
@@ -152,11 +163,29 @@ final class Turbo implements Engine {
         }
     }
 
+    private OrtSession loadSession(File graph, int threads) {
+        try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
+            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+            options.setInterOpNumThreads(1);
+            options.setIntraOpNumThreads(threads);
+            options.addConfigEntry("session.intra_op.allow_spinning", "0");
+            options.setCPUArenaAllocator(false);
+            return env.createSession(graph.getAbsolutePath(), options);
+        } catch (OrtException e) {
+            throw new CompletionException(e);
+        }
+    }
+
     @Override public String modelId() { return modelId; }
     @Override public int sampleRate() { return SAMPLE_RATE; }
     @Override public List<Voice> voices() { return Collections.unmodifiableList(voices); }
 
-    @Override public synchronized float[] speak(String text, String voiceId, BooleanSupplier cancelled) throws IOException {
+    @Override public float[] speak(String text, String voiceId, BooleanSupplier cancelled) throws IOException {
+        return speakWithPhones(text, Collections.emptyMap(), voiceId, cancelled);
+    }
+
+    @Override public synchronized float[] speakWithPhones(String text, Map<String, String> phones,
+                                                          String voiceId, BooleanSupplier cancelled) throws IOException {
         if (closed) throw new IllegalStateException("Turbo is closed");
         Preset preset = presets.get(voiceId);
         if (preset == null) throw new IOException("Voice not installed: " + voiceId);
@@ -167,16 +196,52 @@ final class Turbo implements Engine {
         List<String> gaps = new ArrayList<>();
         for (Chunk chunk : chunks) {
             if (cancelled.getAsBoolean()) throw new CancellationException();
-            String phonemes = Phonemes.convert(chunk.text);
+            String phonemes = Phonemes.convert(chunk.text, phones);
             if (!hasLetter(phonemes)) continue;
-            int[][] frames = generate(phonemes, preset, cancelled);
-            if (frames.length == 0) continue;
-            waves.add(decode(frames));
+            generate(phonemes, preset, cancelled, new Output() {
+                @Override public int bufferedMs() { return Integer.MAX_VALUE; }
+                @Override public void write(float[] samples, boolean last) { waves.add(samples); }
+            }, false);
             gaps.add(chunk.gap);
         }
         if (waves.isEmpty()) return new float[0];
         float[] audio = join(waves, gaps);
-        return trimAndFade(audio);
+        return trimAndFade(audio, true, true);
+    }
+
+    @Override public void stream(String text, String voiceId, BooleanSupplier cancelled, Output output)
+            throws IOException {
+        streamWithPhones(text, Collections.emptyMap(), voiceId, cancelled, output);
+    }
+
+    @Override public synchronized void streamWithPhones(String text, Map<String, String> foreignPhones,
+                                                        String voiceId, BooleanSupplier cancelled,
+                                                        Output output) throws IOException {
+        if (closed) throw new IllegalStateException("Turbo is closed");
+        Preset preset = presets.get(voiceId);
+        if (preset == null) throw new IOException("Voice not installed: " + voiceId);
+        List<Chunk> chunks = chunkText(text);
+        for (int i = 0; i < chunks.size(); i++) {
+            if (cancelled.getAsBoolean()) throw new CancellationException();
+            Chunk chunk = chunks.get(i);
+            String phones = Phonemes.convert(chunk.text, foreignPhones);
+            if (!hasLetter(phones)) continue;
+            boolean end = i == chunks.size() - 1;
+            generate(phones, preset, cancelled, new Output() {
+                boolean first = true;
+                @Override public int bufferedMs() { return output.bufferedMs(); }
+                @Override public void write(float[] wave, boolean last) {
+                    // Fade only at actual utterance boundaries, never at codec block edges.
+                    if (first || last) wave = trimAndFade(wave, first, last);
+                    first = false;
+                    if (last && !end) {
+                        int gap = (int) (GAP_SECONDS[gapIndex(chunk.gap)] * SAMPLE_RATE);
+                        wave = Arrays.copyOf(wave, wave.length + Math.max(0, gap - edges(wave)[1]));
+                    }
+                    output.write(wave, last && end);
+                }
+            }, true);
+        }
     }
 
     // ------------------------------------------------------------------ chunking
@@ -429,18 +494,14 @@ final class Turbo implements Engine {
         return row + 1;
     }
 
-    /** Builds the prompt then generates the 16-code frames for one phoneme string. */
-    private int[][] generate(String phonemes, Preset preset, BooleanSupplier cancelled) throws IOException {
-        return generate(promptEmbeds(phonemes, preset), phonemes, preset, cancelled);
-    }
-
-    /** Generates the 16-code frames from a ready-made (T, 768) prompt embedding matrix. */
-    private int[][] generate(float[] embeds, String phonemes, Preset preset, BooleanSupplier cancelled)
-            throws IOException {
+    private void generate(String phonemes, Preset preset, BooleanSupplier cancelled, Output output,
+                          boolean live) throws IOException {
+        float[] embeds = promptEmbeds(phonemes, preset);
         int rows = embeds.length / hidden;
         int cap = Math.min(MAX_NEW_FRAMES, maxExpectedFrames(phonemes));
-        int[][] frames = new int[cap][];
+        int[][] frames = new int[live ? Math.min(25, cap) : cap][];
         int made = 0;
+        int target = live ? 4 : cap;
         RepHistory history = repetitionPenalty != 1f ? new RepHistory(REP_WINDOW, nVq) : null;
         float[] h = new float[hidden];
         float[] pair = new float[2 * hidden];
@@ -448,12 +509,19 @@ final class Turbo implements Engine {
         // The ORT result owns the KV caches; keep it alive and feed its tensors straight back.
         // This avoids copying ~24 MB of caches per frame at long prompts.
         OrtSession.Result past = null;
-        try {
+        FloatBuffer tokenBuffer = directFloats(hidden);
+        LongBuffer positionBuffer = ByteBuffer.allocateDirect(Long.BYTES).order(ByteOrder.nativeOrder()).asLongBuffer();
+        try (Decoder decoder = new Decoder(output, cancelled);
+             OnnxTensor tokenStep = OnnxTensor.createTensor(env, tokenBuffer, new long[]{1, 1, hidden});
+             OnnxTensor positionStep = OnnxTensor.createTensor(env, positionBuffer, new long[]{1, 1});
+             OnnxTensor firstPositions = longs(new long[]{0, 1}, 1, 2)) {
+            Map<String, OnnxTensor> acousticFeed = feed("token_emb", tokenStep, "position_ids", positionStep);
             try (OnnxTensor input = tensor(embeds, 1, rows, hidden)) {
                 past = run(prefill, Collections.singletonMap("inputs_embeds", input));
             }
-            float[] all = floats(past.get(0));
-            System.arraycopy(all, (rows - 1) * hidden, h, 0, hidden);
+            FloatBuffer all = ((OnnxTensor) past.get(0)).getFloatBuffer();
+            all.position((rows - 1) * hidden);
+            all.get(h);
 
             for (int t = 0; t < cap; t++) {
                 if (cancelled.getAsBoolean()) throw new CancellationException();
@@ -465,9 +533,8 @@ final class Turbo implements Engine {
                 try {
                     System.arraycopy(h, 0, pair, 0, hidden);
                     System.arraycopy(textEmb, sgs * hidden, pair, hidden, hidden);
-                    try (OnnxTensor token = tensor(pair, 1, 2, hidden);
-                         OnnxTensor positions = longs(new long[]{0, 1}, 1, 2)) {
-                        acousticPast = run(acoustic, feed("token_emb", token, "position_ids", positions,
+                    try (OnnxTensor token = tensor(pair, 1, 2, hidden)) {
+                        acousticPast = run(acoustic, feed("token_emb", token, "position_ids", firstPositions,
                                 "past_k_0", emptyPast, "past_v_0", emptyPast));
                     }
                     float[] out = floats(acousticPast.get(0));
@@ -475,23 +542,31 @@ final class Turbo implements Engine {
                     codes[0] = sample(0, Arrays.copyOfRange(out, hidden, 2 * hidden), history);
                     for (int ch = 1; ch < nVq; ch++) {
                         if (cancelled.getAsBoolean()) throw new CancellationException();
-                        System.arraycopy(audioEmb, ((ch - 1) * AUDIO_VOCAB + codes[ch - 1]) * hidden,
-                                single, 0, hidden);
-                        OrtSession.Result next;
-                        try (OnnxTensor token = tensor(single, 1, 1, hidden);
-                             OnnxTensor positions = longs(new long[]{ch + 1}, 1, 1)) {
-                            next = run(acoustic, feed("token_emb", token, "position_ids", positions,
-                                    "past_k_0", acousticPast.get(1), "past_v_0", acousticPast.get(2)));
-                        }
+                        tokenBuffer.rewind();
+                        tokenBuffer.put(audioEmb, ((ch - 1) * AUDIO_VOCAB + codes[ch - 1]) * hidden, hidden);
+                        positionBuffer.put(0, ch + 1);
+                        acousticFeed.put("past_k_0", (OnnxTensor) acousticPast.get(1));
+                        acousticFeed.put("past_v_0", (OnnxTensor) acousticPast.get(2));
+                        OrtSession.Result next = run(acoustic, acousticFeed);
                         acousticPast.close();
                         acousticPast = next;
-                        codes[ch] = sample(ch, floats(acousticPast.get(0)), history);
+                        ((OnnxTensor) acousticPast.get(0)).getFloatBuffer().get(single);
+                        codes[ch] = sample(ch, single, history);
                     }
                 } finally {
                     if (acousticPast != null) acousticPast.close();
                 }
                 frames[made++] = codes;
-                if (eos(slot0)) break;
+                boolean last = t + 1 == cap || eos(slot0);
+                if (made >= target || last) {
+                    if (cancelled.getAsBoolean()) throw new CancellationException();
+                    decoder.submit(frames, made, last);
+                    if (last) break;
+                    made = 0;
+                    int lead = output.bufferedMs();
+                    target = lead < 550 ? 6 : lead < 1100 ? 9 : lead < 2500 ? 14 : 25;
+                    if (cancelled.getAsBoolean()) throw new CancellationException();
+                }
 
                 // ---- backbone step: embed [sgs, code_0..code_15] at absolute position rows+t
                 System.arraycopy(textEmb, sgs * hidden, single, 0, hidden);
@@ -500,30 +575,24 @@ final class Turbo implements Engine {
                     for (int i = 0; i < hidden; i++) single[i] += audioEmb[offset + i];
                 }
                 for (int i = 0; i < hidden; i++) single[i] += preset.anchor[i];
-                Map<String, OnnxTensor> feed = new HashMap<>();
-                OrtSession.Result next;
-                try (OnnxTensor token = tensor(single, 1, 1, hidden);
-                     OnnxTensor positions = longs(new long[]{rows + t}, 1, 1)) {
-                    feed.put("inputs_embeds", token);
-                    feed.put("position_ids", positions);
-                    for (int i = 0; i < layers; i++) {
-                        feed.put("past_k_" + i, (OnnxTensor) past.get(1 + i));
-                        feed.put("past_v_" + i, (OnnxTensor) past.get(1 + layers + i));
-                    }
-                    next = run(decodeStep, feed);
+                tokenBuffer.rewind();
+                tokenBuffer.put(single);
+                positionBuffer.put(0, rows + t);
+                Map<String, OnnxTensor> feed = feed("inputs_embeds", tokenStep, "position_ids", positionStep);
+                for (int i = 0; i < layers; i++) {
+                    feed.put("past_k_" + i, (OnnxTensor) past.get(1 + i));
+                    feed.put("past_v_" + i, (OnnxTensor) past.get(1 + layers + i));
                 }
-                float[] out = floats(next.get(0));
-                System.arraycopy(out, 0, h, 0, hidden);
                 OrtSession.Result previous = past;
-                past = next;
+                past = run(decodeStep, feed);
                 previous.close();
+                ((OnnxTensor) past.get(0)).getFloatBuffer().get(h);
             }
         } catch (OrtException e) {
             throw new IOException("Turbo generation failed", e);
         } finally {
             if (past != null) past.close();
         }
-        return Arrays.copyOf(frames, made);
     }
 
     /** text head: argmax(slot0 · text_embᵀ) == speech_generation_end? */
@@ -544,15 +613,13 @@ final class Turbo implements Engine {
 
     // ------------------------------------------------------------------ sampling
 
+    static { System.loadLibrary("projection"); }
+
+    private static native void project(float[] weights, int channel, float[] input, float[] output);
+
     private int sample(int channel, float[] vector, RepHistory history) {
-        int base = channel * AUDIO_VOCAB * hidden;
         float[] logits = sampleScratch;
-        for (int v = 0; v < AUDIO_VOCAB; v++) {
-            int offset = base + v * hidden;
-            float sum = 0f;
-            for (int i = 0; i < hidden; i++) sum += vector[i] * audioEmb[offset + i];
-            logits[v] = sum;
-        }
+        project(audioEmb, channel, vector, logits);
         if (history != null) history.penalize(channel, logits, repetitionPenalty);
         if (!(temperature > 0f)) {
             int code = argmax(logits, AUDIO_VOCAB);
@@ -563,20 +630,18 @@ final class Turbo implements Engine {
         float scale = 1f / temperature;
         for (int v = 0; v < AUDIO_VOCAB; v++) logits[v] *= scale;
         int k = topK > 0 && topK < AUDIO_VOCAB ? topK : AUDIO_VOCAB;
-        float[] scratch = sampleSorted;
-        System.arraycopy(logits, 0, scratch, 0, AUDIO_VOCAB);
-        for (int i = 0; i < k; i++) {
-            int best = 0;
-            float value = scratch[0];
-            for (int v = 1; v < AUDIO_VOCAB; v++) {
-                if (scratch[v] > value) {
-                    value = scratch[v];
-                    best = v;
-                }
+        // Keep the top k in descending order, retaining the original index order on ties.
+        for (int v = 0; v < AUDIO_VOCAB; v++) {
+            float value = logits[v];
+            if (v >= k && value <= probability[k - 1]) continue;
+            int at = Math.min(v, k - 1);
+            while (at > 0 && value > probability[at - 1]) {
+                probability[at] = probability[at - 1];
+                candidate[at] = candidate[at - 1];
+                at--;
             }
-            candidate[i] = best;
-            probability[i] = value;
-            scratch[best] = Float.NEGATIVE_INFINITY;
+            candidate[at] = v;
+            probability[at] = value;
         }
         float max = probability[0], sum = 0f;
         for (int i = 0; i < k; i++) {
@@ -715,23 +780,104 @@ final class Turbo implements Engine {
 
     // ------------------------------------------------------------------ codec
 
-    /** Decodes frames (T×16 codes) to mono float PCM at 48 kHz (2-channel codec output averaged). */
-    private float[] decode(int[][] frames) throws IOException {
-        int count = frames.length;
-        int[] codes = new int[count * nVq];
-        for (int t = 0; t < count; t++) System.arraycopy(frames[t], 0, codes, t * nVq, nVq);
-        try (OnnxTensor input = ints(codes, 1, count, nVq);
-             OnnxTensor lengths = ints(new int[]{count}, 1);
-             OrtSession.Result result = run(codec, feed("audio_codes", input, "audio_code_lengths", lengths))) {
-            FloatBuffer audio = ((OnnxTensor) result.get(0)).getFloatBuffer();
-            int stride = CODEC_SAMPLES_PER_FRAME * count;
-            int samples = Math.min(ints(result.get(1))[0], stride);
-            float[] mono = new float[samples];
-            for (int i = 0; i < samples; i++) mono[i] = 0.5f * (audio.get(i) + audio.get(stride + i));
-            return mono;
-        } catch (OrtException e) {
-            throw new IOException("Turbo codec decode failed", e);
+    // MOSS decode_step returns the next state in the same order as its inputs after codes/length.
+    private void initCodecState() throws OrtException {
+        List<String> outputs = new ArrayList<>(codec.getOutputNames());
+        Map<String, OnnxTensor> zeros = new HashMap<>();
+        for (var entry : codec.getInputInfo().entrySet()) {
+            String name = entry.getKey();
+            if (name.equals("audio_codes") || name.equals("audio_code_lengths")) continue;
+            if (!outputs.get(2 + stateNames.size()).replace("_out_", "_").equals(name))
+                throw new IllegalArgumentException("Unexpected codec output for " + name);
+            stateNames.add(name);
+            TensorInfo info = (TensorInfo) entry.getValue().getInfo();
+            long[] shape = info.getShape();
+            int size = Math.toIntExact(info.getNumElements());
+            boolean positions = name.startsWith("attn_cached_positions_");
+            String key = info.type + Arrays.toString(shape) + positions;
+            OnnxTensor zero = zeros.get(key);
+            if (zero == null) {
+                if (info.type == ai.onnxruntime.OnnxJavaType.FLOAT) {
+                    zero = OnnxTensor.createTensor(env, directFloats(size), shape);
+                } else {
+                    int[] values = new int[size];
+                    if (positions) Arrays.fill(values, -1);
+                    zero = ints(values, shape);
+                }
+                zeros.put(key, zero);
+            }
+            initialState.put(name, zero);
         }
+    }
+
+    // At most one decode in flight. Its KV output remains native until the next block consumes it.
+    private final class Decoder implements AutoCloseable {
+        final Output output;
+        final BooleanSupplier cancelled;
+        CompletableFuture<Void> pending;
+        OrtSession.Result state;
+
+        Decoder(Output output, BooleanSupplier cancelled) {
+            this.output = output;
+            this.cancelled = cancelled;
+        }
+
+        void submit(int[][] frames, int count, boolean last) throws IOException {
+            await();
+            int[] codes = new int[count * nVq];
+            for (int t = 0; t < count; t++) System.arraycopy(frames[t], 0, codes, t * nVq, nVq);
+            pending = CompletableFuture.runAsync(() -> {
+                if (cancelled.getAsBoolean()) throw new CancellationException();
+                try {
+                    OrtSession.Result previous = state;
+                    state = decode(codes, count, previous);
+                    if (previous != null) previous.close();
+                    output.write(mono(state, count), last);
+                } catch (OrtException e) {
+                    throw new CompletionException(e);
+                }
+            }, codecWorker);
+        }
+
+        void await() throws IOException {
+            if (pending == null) return;
+            try {
+                pending.join();
+            } catch (CompletionException e) {
+                if (e.getCause() instanceof CancellationException) throw new CancellationException();
+                throw new IOException("Turbo codec decode failed", e.getCause());
+            } finally {
+                pending = null;
+            }
+        }
+
+        @Override public void close() throws IOException {
+            try {
+                await();
+            } finally {
+                if (state != null) state.close();
+            }
+        }
+    }
+
+    private OrtSession.Result decode(int[] codes, int count, OrtSession.Result state) throws OrtException {
+        try (OnnxTensor input = ints(codes, 1, count, nVq);
+             OnnxTensor lengths = ints(new int[]{count}, 1)) {
+            Map<String, OnnxTensor> inputs = feed("audio_codes", input, "audio_code_lengths", lengths);
+            if (state == null) inputs.putAll(initialState);
+            else for (int i = 0; i < stateNames.size(); i++)
+                inputs.put(stateNames.get(i), (OnnxTensor) state.get(i + 2));
+            return run(codec, inputs);
+        }
+    }
+
+    private static float[] mono(OrtSession.Result result, int count) throws OrtException {
+        FloatBuffer audio = ((OnnxTensor) result.get(0)).getFloatBuffer();
+        int stride = CODEC_SAMPLES_PER_FRAME * count;
+        int samples = Math.min(ints(result.get(1))[0], stride);
+        float[] mono = new float[samples];
+        for (int i = 0; i < samples; i++) mono[i] = 0.5f * (audio.get(i) + audio.get(stride + i));
+        return mono;
     }
 
     // ------------------------------------------------------------------ joining + edges
@@ -787,19 +933,19 @@ final class Turbo implements Engine {
     }
 
     /** Keeps ~80 ms of edge silence, cuts the rest, applies a 15 ms cosine fade, clamps. */
-    private static float[] trimAndFade(float[] wave) {
+    private static float[] trimAndFade(float[] wave, boolean first, boolean last) {
         if (wave.length == 0) return wave;
         int[] edge = edges(wave);
         int keep = SAMPLE_RATE * 80 / 1000;
-        int start = Math.max(0, edge[0] - keep);
-        int end = wave.length - Math.max(0, edge[1] - keep);
+        int start = first ? Math.max(0, edge[0] - keep) : 0;
+        int end = wave.length - (last ? Math.max(0, edge[1] - keep) : 0);
         if (end <= start) return new float[0];
-        float[] out = Arrays.copyOfRange(wave, start, end);
+        float[] out = start == 0 && end == wave.length ? wave : Arrays.copyOfRange(wave, start, end);
         int fade = Math.min(SAMPLE_RATE * 15 / 1000, out.length / 2);
         for (int i = 0; i < fade; i++) {
             float gain = fade == 1 ? 0f : (float) (0.5 - 0.5 * Math.cos(Math.PI * i / (fade - 1)));
-            out[i] *= gain;
-            out[out.length - 1 - i] *= gain;
+            if (first) out[i] *= gain;
+            if (last) out[out.length - 1 - i] *= gain;
         }
         return out;
     }
@@ -985,7 +1131,10 @@ final class Turbo implements Engine {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        codecWorker.shutdown();
         try {
+            for (OnnxTensor zero : new java.util.HashSet<>(initialState.values())) zero.close();
+            initialState.clear();
             if (emptyPast != null) emptyPast.close();
             if (codec != null) codec.close();
             if (acoustic != null) acoustic.close();

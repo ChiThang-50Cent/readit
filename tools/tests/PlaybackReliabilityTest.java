@@ -1,0 +1,189 @@
+package vn.readit;
+
+import java.io.IOException;
+
+/**
+ * Desktop regression tests for Playback/SpeechStream pure helpers: bounded prefetch window,
+ * error-code fallbacks and chunk position metadata. No Android service or AudioTrack is created.
+ */
+public final class PlaybackReliabilityTest {
+    private static final int RATE = 24000;
+
+    private static final class CodedFailure extends IOException implements ErrorCodes.Coded {
+        final String code;
+
+        CodedFailure(String code) {
+            super(code);
+            this.code = code;
+        }
+
+        @Override public String errorCode() {
+            return code;
+        }
+    }
+
+    public static void main(String[] args) {
+        prefetchWindowIsBoundedToThreeAhead();
+        prefetchWindowHandlesEdges();
+        prefetchStopsOnErrorsAndUsesCachedTextOffline();
+        explicitRetrySkipsCompletedAndPendingPassages();
+        storedE106RecoversOnPlayOnly();
+        resumeAfterRetryOnlyMatchesCurrentUnpausedBlockingPassage();
+        narrationErrorsKeepCodedAndE20xCodes();
+        narrationErrorsUseFallbackForUnclassifiedFailures();
+        engineErrorsUseE201OrE202Fallbacks();
+        chunkCarriesPassageStartWithoutBreakingOldSignature();
+        System.out.println("PlaybackReliabilityTest: ALL PASS");
+    }
+
+    private static void prefetchWindowIsBoundedToThreeAhead() {
+        check(Playback.prefetchEnd(0, 10, 3) == 3, "anchor 0 must prefetch passages 1..3");
+        check(Playback.prefetchEnd(2, 10, 3) == 5, "anchor 2 must prefetch passages 3..5");
+        check(Playback.prefetchEnd(8, 10, 3) == 9, "tail window must clamp at last passage");
+        check(Playback.prefetchEnd(9, 10, 3) == 9, "last passage has no passage ahead");
+    }
+
+    private static void prefetchWindowHandlesEdges() {
+        check(Playback.prefetchEnd(-1, 10, 3) == -1, "negative anchor is ignored");
+        check(Playback.prefetchEnd(0, 0, 3) == -1, "empty chapter has no window");
+        check(Playback.prefetchEnd(10, 10, 3) == -1, "out-of-range anchor is ignored");
+        check(Playback.prefetchEnd(0, 10, 0) == 0, "zero ahead keeps the anchor as end");
+        check(Playback.prefetchEnd(0, 10, -5) == 0, "negative ahead is clamped to the anchor");
+    }
+
+    private static void prefetchStopsOnErrorsAndUsesCachedTextOffline() {
+        check(Playback.prefetchAction("failed", null, ErrorCodes.E108, true)
+                == Playback.PREFETCH_STOP, "failed translation must stop prefetch");
+        check(Playback.prefetchAction("ambiguous", null, ErrorCodes.E108, true)
+                == Playback.PREFETCH_STOP, "legacy ambiguous must stop prefetch");
+        check(Playback.prefetchAction("failed", "old text", ErrorCodes.E101, true)
+                == Playback.PREFETCH_STOP, "a failed row stops even with preserved text");
+        check(Playback.prefetchAction("done", "cached", null, false)
+                == Playback.PREFETCH_SKIP, "cached text must be used without network");
+        check(Playback.prefetchAction("failed", "cached", null, false)
+                == Playback.PREFETCH_SKIP, "cached text is skipped without network");
+        check(Playback.prefetchAction("", null, null, false)
+                == Playback.PREFETCH_STOP, "offline missing translation must not request");
+        check(Playback.prefetchAction("", null, null, true)
+                == Playback.PREFETCH_TRANSLATE, "online missing translation is prefetched");
+        check(Playback.prefetchAction("pending", null, null, true)
+                == Playback.PREFETCH_STOP, "in-flight pending request is not duplicated");
+        check(Playback.prefetchAction("failed", null, ErrorCodes.E106, true)
+                == Playback.PREFETCH_STOP, "exhausted E106 must stop prefetch reattempts");
+    }
+
+    private static void storedE106RecoversOnPlayOnly() {
+        check(Playback.recoverableOnPlay(ErrorCodes.E106),
+                "stored E106 recovers on explicit user Play");
+        check(Playback.recoverableOnPlay("e106"), "stored code is normalized");
+        for (String code : new String[]{ErrorCodes.E101, ErrorCodes.E102, ErrorCodes.E103,
+                ErrorCodes.E104, ErrorCodes.E105, ErrorCodes.E107, ErrorCodes.E108, ErrorCodes.E999,
+                null, "", "unknown"}) {
+            check(!Playback.recoverableOnPlay(code),
+                    "only E106 may recover on Play, not " + code);
+        }
+    }
+
+    private static void resumeAfterRetryOnlyMatchesCurrentUnpausedBlockingPassage() {
+        check(Playback.resumeAfterRetry(4, 7, 4, 7, 4, 7, false),
+                "matching current blocking passage resumes");
+        check(!Playback.resumeAfterRetry(4, 7, 4, 7, 4, 7, true),
+                "paused playback must not resume");
+        check(!Playback.resumeAfterRetry(4, 7, 4, 8, 4, 8, false),
+                "retry of another passage must not resume");
+        check(!Playback.resumeAfterRetry(4, 7, 4, 7, 4, 8, false),
+                "user moved to another passage must cancel resume");
+        check(!Playback.resumeAfterRetry(4, 7, 5, 7, 5, 7, false),
+                "retry from a newer session must not resume the old one");
+        check(!Playback.resumeAfterRetry(4, 7, 4, 7, 5, 7, false),
+                "stop/seek generation change cancels resume");
+        check(!Playback.resumeAfterRetry(-1, -1, 4, 7, 4, 7, false),
+                "no blocked passage marker means no resume");
+        check(!Playback.resumeAfterRetry(4, -1, 4, 7, 4, 7, false),
+                "missing blocked passage index means no resume");
+    }
+
+    private static void explicitRetrySkipsCompletedAndPendingPassages() {
+        check(Playback.skipExplicitRetry(translation("done", "finished"), false),
+                "Retry must not re-request a completed passage");
+        check(!Playback.skipExplicitRetry(translation("done", "finished"), true),
+                "manual Retranslate action still allows a fresh request");
+        check(!Playback.skipExplicitRetry(translation("done", null), false),
+                "a broken done row without text may be retried");
+        check(!Playback.skipExplicitRetry(translation("failed", "old text"), false),
+                "a failed row with preserved text can be explicitly retried");
+        check(!Playback.skipExplicitRetry(translation("failed", null), false),
+                "a failed row without text can be explicitly retried");
+        check(!Playback.skipExplicitRetry(translation("ambiguous", null), false),
+                "legacy ambiguous can be explicitly retried");
+        check(Playback.skipExplicitRetry(translation("pending", "old text"), false),
+                "Retry must not duplicate an in-flight request");
+        check(Playback.skipExplicitRetry(translation("pending", null), true),
+                "manual retranslate must not duplicate an in-flight request");
+        check(!Playback.skipExplicitRetry(null, false),
+                "missing row has nothing completed to skip");
+    }
+
+    private static Library.Translation translation(String state, String text) {
+        Library.Translation row = new Library.Translation();
+        row.state = state;
+        row.text = text;
+        return row;
+    }
+
+    private static void narrationErrorsKeepCodedAndE20xCodes() {
+        check(ErrorCodes.E203.equals(Playback.narrationFailureCode(
+                new CodedFailure(ErrorCodes.E203), ErrorCodes.E204)),
+                "an exception that already carries E203 must keep it");
+        check(ErrorCodes.E204.equals(Playback.narrationFailureCode(
+                new IOException("AudioTrack write failed: -6"), ErrorCodes.E203)),
+                "audio failures must map to E204");
+        check(ErrorCodes.E303.equals(Playback.narrationFailureCode(
+                new IOException("sqlite storage failure"), ErrorCodes.E203)),
+                "storage failures keep E303 instead of being masked as synthesis");
+    }
+
+    private static void narrationErrorsUseFallbackForUnclassifiedFailures() {
+        check(ErrorCodes.E203.equals(Playback.narrationFailureCode(
+                new IOException("opaque synthesis failure"), ErrorCodes.E203)),
+                "unclassified stream failures fall back to E203");
+        check(ErrorCodes.E204.equals(Playback.narrationFailureCode(
+                new RuntimeException("opaque"), ErrorCodes.E204)),
+                "unclassified track failures fall back to E204");
+        check(ErrorCodes.E999.equals(Playback.narrationFailureCode(
+                new RuntimeException("opaque"), "not-a-code")),
+                "an invalid fallback normalizes to E999 rather than raw text");
+    }
+
+    private static void engineErrorsUseE201OrE202Fallbacks() {
+        check(ErrorCodes.E201.equals(Playback.ensureEngineFailureCode(
+                new IOException("Voice not installed: turbo/voice"))),
+                "missing voice/install must map to E201");
+        check(ErrorCodes.E202.equals(Playback.ensureEngineFailureCode(
+                new IOException("Could not start narration."))),
+                "engine initialization failures must map to E202");
+        check(ErrorCodes.E202.equals(Playback.ensureEngineFailureCode(
+                new IOException("opaque init failure"))),
+                "unclassified engine failures fall back to E202");
+        check(ErrorCodes.E303.equals(Playback.ensureEngineFailureCode(
+                new IOException("sqlite disk failure"))),
+                "storage failures keep E303");
+        check(ErrorCodes.E203.equals(Playback.ensureEngineFailureCode(
+                new CodedFailure(ErrorCodes.E203))),
+                "a pre-classified E20x code is preserved");
+    }
+
+    private static void chunkCarriesPassageStartWithoutBreakingOldSignature() {
+        short[] pcm = new short[RATE / 10];
+        SpeechStream.Chunk old = new SpeechStream.Chunk(pcm, RATE, 2, 1, 350, null);
+        check(old.passageStartMs == 350, "old constructor defaults passage start to sentence offset");
+        check(old.bytes() == pcm.length * 2, "chunk byte count");
+        check(old.durationMs() == 100, "chunk duration");
+        SpeechStream.Chunk explicit = new SpeechStream.Chunk(pcm, RATE, 2, 1, 350, null, 1200);
+        check(explicit.passageStartMs == 1200, "new constructor carries the passage start offset");
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

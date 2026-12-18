@@ -58,6 +58,37 @@ final class Wav {
         }
     }
 
+    /** Reads only the header, used to decide whether cached audio matches the live engine. */
+    static int sampleRate(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] head = new byte[4096];
+            int length = 0;
+            for (int n; length < head.length && (n = in.read(head, length, head.length - length)) > 0; )
+                length += n;
+            if (length < 44 || !new String(head, 0, 4, StandardCharsets.US_ASCII).equals("RIFF")
+                    || !new String(head, 8, 4, StandardCharsets.US_ASCII).equals("WAVE"))
+                throw new IOException("Not a WAV file.");
+            ByteBuffer buffer = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+            int position = 12;
+            while (position + 8 <= length) {
+                String id = new String(head, position, 4, StandardCharsets.US_ASCII);
+                int size = buffer.getInt(position + 4);
+                int data = position + 8;
+                if (id.equals("fmt ")) {
+                    if (size < 16 || data + 16 > length) throw new IOException("Corrupt WAV format.");
+                    if ((buffer.getShort(data + 2) & 0xffff) != 1 || (buffer.getShort(data + 14) & 0xffff) != 16)
+                        throw new IOException("Unsupported WAV format.");
+                    int rate = buffer.getInt(data + 4);
+                    if (rate <= 0) throw new IOException("Corrupt WAV format.");
+                    return rate;
+                }
+                if (size < 0) throw new IOException("Corrupt WAV file.");
+                position = data + size + (size & 1);
+            }
+            throw new IOException("WAV file has no format header.");
+        }
+    }
+
     private static Info parse(byte[] all) throws IOException {
         if (all.length < 44 || !new String(all, 0, 4, StandardCharsets.US_ASCII).equals("RIFF")
                 || !new String(all, 8, 4, StandardCharsets.US_ASCII).equals("WAVE"))

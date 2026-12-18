@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="ReadItTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#121215</item>
+        <item name="android:colorBackground">#121215</item>
+        <item name="android:colorAccent">#FFB886</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:alertDialogTheme">@style/ReadItDialog</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="ReadItDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">#242428</item>
+        <item name="android:colorBackground">#242428</item>
+        <item name="android:colorAccent">#FFB886</item>
+        <item name="android:textColorPrimary">#F5F0EA</item>
+        <item name="android:textColorSecondary">#B4AFB1</item>
+        <item name="android:windowMinWidthMajor">92%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+</resources>

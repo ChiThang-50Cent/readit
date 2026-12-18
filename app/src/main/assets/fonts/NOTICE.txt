@@ -1,0 +1,23 @@
+ReadIt fonts and icons — third-party notices
+
+Be Vietnam Pro
+  Files: BeVietnamPro-{Regular,Medium,SemiBold,Bold}.ttf, OFL-bevietnampro.txt
+  Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro).
+  Licensed under the SIL Open Font License, Version 1.1 (see OFL-bevietnampro.txt).
+
+Lora
+  Files: lora.ttf, OFL-lora.txt
+  Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora".
+  Licensed under the SIL Open Font License, Version 1.1 (see OFL-lora.txt).
+
+Icons
+  The line icons used in the ReadIt interface follow the Lucide icon set
+  (https://lucide.dev), Copyright (c) Lucide Contributors, licensed under the
+  ISC License. The vector drawables in app/src/main/res/drawable are adapted
+  from those paths for Android.
+
+Artwork
+  Book covers and chapter artwork are not bundled. They are fetched from the
+  source of an imported book (for example the public Slime Reader pages) or
+  extracted from an imported EPUB, then cached only in the app's private
+  storage. All rights remain with the respective copyright holders.

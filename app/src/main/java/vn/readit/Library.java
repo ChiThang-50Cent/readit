@@ -30,10 +30,11 @@ import java.util.Set;
  * and of the chapter text files. All mutations are synchronous and safe to call from a worker.
  */
 final class Library {
-    static final int SCHEMA_VERSION = 1;
+    static final int SCHEMA_VERSION = 2;
     static final String DEFAULT_SETTINGS =
             "{\"voiceId\":\"\",\"music\":[],\"musicVolume\":0.25,\"musicLoop\":true,\"mode\":\"vietnamese\","
-                    + "\"speed\":1.0,\"style\":{\"register\":\"natural\",\"pronouns\":\"auto\",\"note\":\"\"},"
+                    + "\"speed\":1.0,\"sourceLang\":\"auto\",\"targetLang\":\"vi\","
+                    + "\"style\":{\"register\":\"natural\",\"pronouns\":\"auto\",\"note\":\"\",\"names\":\"keep\"},"
                     + "\"nextUrl\":\"\"}";
 
     static final class BookRow {
@@ -51,6 +52,8 @@ final class Library {
     static final class Translation {
         long revision;
         String state, text;
+        /** Safe error code for failed attempts; null for done/pending/legacy ambiguous. */
+        String errorCode;
         long updated;
     }
 
@@ -166,6 +169,9 @@ final class Library {
                 db.execSQL("CREATE INDEX usage_at ON usage_log(at)");
                 db.execSQL("CREATE INDEX bookmarks_book ON bookmarks(book_id)");
             }
+            if (version < 2) {
+                db.execSQL("ALTER TABLE translations ADD COLUMN error_code TEXT");
+            }
             db.execSQL("PRAGMA user_version=" + SCHEMA_VERSION);
             db.setTransactionSuccessful();
         } finally {
@@ -174,6 +180,8 @@ final class Library {
     }
 
     // ------------------------------------------------------------------- metadata
+
+    Context context() { return context; }
 
     String meta(String key) {
         try (Cursor cursor = db.rawQuery("SELECT value FROM meta WHERE key=?", new String[]{key})) {
@@ -200,9 +208,32 @@ final class Library {
         values.put("kind", kind);
         values.put("created", now);
         values.put("last_opened", now);
-        values.put("settings", DEFAULT_SETTINGS);
+        values.put("settings", defaultSettings());
         long id = db.insertOrThrow("books", null, values);
         return book(id);
+    }
+
+    /** Settings for a new book, seeded from the language defaults in Settings. */
+    String defaultSettings() {
+        try {
+            JSONObject settings = new JSONObject(DEFAULT_SETTINGS);
+            android.content.SharedPreferences prefs = context.getSharedPreferences("settings", 0);
+            settings.put("sourceLang", validSource(prefs.getString("defaultSourceLang", Language.AUTO)));
+            settings.put("targetLang", validTarget(prefs.getString("defaultTargetLang", Language.VI)));
+            return settings.toString();
+        } catch (JSONException e) {
+            return DEFAULT_SETTINGS;
+        }
+    }
+
+    private static String validSource(String value) {
+        for (String source : Language.SOURCES) if (source.equals(value)) return value;
+        return Language.AUTO;
+    }
+
+    private static String validTarget(String value) {
+        for (String target : Language.TARGETS) if (target.equals(value)) return value;
+        return Language.VI;
     }
 
     BookRow book(long id) {
@@ -411,7 +442,7 @@ final class Library {
 
     Translation translation(long chapterId, int passageIndex, String sourceRevision, String model,
                             int promptVersion, long styleRevision, long glossaryRevision) {
-        try (Cursor cursor = db.rawQuery("SELECT revision,state,text,updated FROM translations"
+        try (Cursor cursor = db.rawQuery("SELECT revision,state,text,updated,error_code FROM translations"
                         + " WHERE chapter_id=? AND passage_index=? AND source_revision=? AND model=?"
                         + " AND prompt_version=? AND style_revision=? AND glossary_revision=?",
                 new String[]{Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
@@ -422,14 +453,36 @@ final class Library {
             translation.state = cursor.getString(1);
             translation.text = cursor.isNull(2) ? null : cursor.getString(2);
             translation.updated = cursor.getLong(3);
+            translation.errorCode = cursor.isNull(4) ? null : cursor.getString(4);
             return translation;
         }
     }
 
-    long beginTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
-                          int promptVersion, long styleRevision, long glossaryRevision) {
-        long revision = nextRevision();
+    /**
+     * Marks one identity pending for a single attempt. An existing row keeps its revision and
+     * any previous text (manual/done fallback) until the attempt either succeeds (new
+     * revision) or fails (error code + fallback text), so offline/cancelled attempts never
+     * destroy text the user already has.
+     */
+    synchronized long beginTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                                       int promptVersion, long styleRevision, long glossaryRevision) {
+        Translation existing = translation(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                styleRevision, glossaryRevision);
         ContentValues values = new ContentValues();
+        values.put("state", "pending");
+        values.putNull("error_code");
+        values.put("updated", System.currentTimeMillis());
+        String where = "chapter_id=? AND passage_index=? AND source_revision=? AND model=? AND prompt_version=?"
+                + " AND style_revision=? AND glossary_revision=?";
+        String[] args = {Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
+                Integer.toString(promptVersion), Long.toString(styleRevision), Long.toString(glossaryRevision)};
+        if (existing != null) {
+            values.put("revision", existing.revision);
+            if (existing.text == null) values.putNull("text"); else values.put("text", existing.text);
+            db.update("translations", values, where, args);
+            return existing.revision;
+        }
+        long revision = nextRevision();
         values.put("chapter_id", chapterId);
         values.put("passage_index", passageIndex);
         values.put("source_revision", sourceRevision);
@@ -438,25 +491,99 @@ final class Library {
         values.put("style_revision", styleRevision);
         values.put("glossary_revision", glossaryRevision);
         values.put("revision", revision);
-        values.put("state", "pending");
         values.putNull("text");
-        values.put("updated", System.currentTimeMillis());
         db.insertWithOnConflict("translations", null, values, SQLiteDatabase.CONFLICT_REPLACE);
         return revision;
     }
 
+    /** Kept for compatibility; does not change revision. New code uses complete/failTranslation. */
     void finishTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
                            int promptVersion, long styleRevision, long glossaryRevision,
                            String state, String text) {
+        finishTranslation(chapterId, passageIndex, sourceRevision, model, promptVersion, styleRevision,
+                glossaryRevision, state, text, "failed".equals(state) ? ErrorCodes.E999 : null);
+    }
+
+    void finishTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                           int promptVersion, long styleRevision, long glossaryRevision,
+                           String state, String text, String errorCode) {
         ContentValues values = new ContentValues();
         values.put("state", state);
         if (text == null) values.putNull("text"); else values.put("text", text);
+        if (errorCode == null) values.putNull("error_code"); else values.put("error_code", errorCode);
         values.put("updated", System.currentTimeMillis());
         db.update("translations", values,
                 "chapter_id=? AND passage_index=? AND source_revision=? AND model=? AND prompt_version=?"
                         + " AND style_revision=? AND glossary_revision=?",
                 new String[]{Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
                         Integer.toString(promptVersion), Long.toString(styleRevision), Long.toString(glossaryRevision)});
+    }
+
+    /**
+     * Completes a pending attempt with a new revision. Text/revision are only installed if the
+     * row is still the pending attempt this request started; a race with a manual edit keeps
+     * the newer edit and returns -1.
+     */
+    synchronized long completeTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                                          int promptVersion, long styleRevision, long glossaryRevision,
+                                          long expectedRevision, String text) {
+        long revision = nextRevision();
+        ContentValues values = new ContentValues();
+        values.put("revision", revision);
+        values.put("state", "done");
+        values.put("text", text);
+        values.putNull("error_code");
+        values.put("updated", System.currentTimeMillis());
+        int updated = db.update("translations", values, translationWherePending(expectedRevision),
+                translationArgs(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                        styleRevision, glossaryRevision, expectedRevision));
+        return updated == 1 ? revision : -1;
+    }
+
+    /** Persists a safe error while keeping any earlier text, revision and failure fallback. */
+    synchronized boolean failTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                                         int promptVersion, long styleRevision, long glossaryRevision,
+                                         long expectedRevision, String errorCode) {
+        ContentValues values = new ContentValues();
+        values.put("state", "failed");
+        values.put("error_code", ErrorCodes.normalize(errorCode));
+        values.put("updated", System.currentTimeMillis());
+        int updated = db.update("translations", values, translationWherePending(expectedRevision),
+                translationArgs(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                        styleRevision, glossaryRevision, expectedRevision));
+        return updated == 1;
+    }
+
+    /** Restores the row after a cancelled attempt (delete a new pending row, restore a retry). */
+    synchronized void restoreTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                                         int promptVersion, long styleRevision, long glossaryRevision,
+                                         long expectedRevision, Translation previous) {
+        String where = translationWherePending(expectedRevision);
+        String[] args = translationArgs(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                styleRevision, glossaryRevision, expectedRevision);
+        if (previous == null) {
+            db.delete("translations", where, args);
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("state", previous.state);
+        if (previous.errorCode == null) values.putNull("error_code");
+        else values.put("error_code", previous.errorCode);
+        values.put("updated", previous.updated);
+        db.update("translations", values, where, args);
+    }
+
+    private static String translationWherePending(long expectedRevision) {
+        return "chapter_id=? AND passage_index=? AND source_revision=? AND model=? AND prompt_version=?"
+                + " AND style_revision=? AND glossary_revision=? AND revision=? AND state='pending'";
+    }
+
+    private static String[] translationArgs(long chapterId, int passageIndex, String sourceRevision, String model,
+                                            int promptVersion, long styleRevision, long glossaryRevision,
+                                            long expectedRevision) {
+        return new String[]{Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
+                Integer.toString(promptVersion), Long.toString(styleRevision), Long.toString(glossaryRevision),
+                Long.toString(expectedRevision)};
     }
 
     Translation manualEdit(long chapterId, int passageIndex, String sourceRevision, String model,
@@ -466,6 +593,7 @@ final class Library {
         values.put("revision", revision);
         values.put("state", "done");
         values.put("text", text);
+        values.putNull("error_code");
         values.put("updated", System.currentTimeMillis());
         int updated = db.update("translations", values,
                 "chapter_id=? AND passage_index=? AND source_revision=? AND model=? AND prompt_version=?"
@@ -486,6 +614,7 @@ final class Library {
         translation.revision = revision;
         translation.state = "done";
         translation.text = text;
+        translation.errorCode = null;
         translation.updated = System.currentTimeMillis();
         return translation;
     }
@@ -493,6 +622,16 @@ final class Library {
     void deleteTranslation(long chapterId, int passageIndex) {
         db.delete("translations", "chapter_id=? AND passage_index=?",
                 new String[]{Long.toString(chapterId), Integer.toString(passageIndex)});
+    }
+
+    /** Deletes only one language/profile identity; other languages keep their rows. */
+    void deleteTranslation(long chapterId, int passageIndex, String model, int promptVersion,
+                           long styleRevision, long glossaryRevision) {
+        db.delete("translations",
+                "chapter_id=? AND passage_index=? AND model=? AND prompt_version=?"
+                        + " AND style_revision=? AND glossary_revision=?",
+                new String[]{Long.toString(chapterId), Integer.toString(passageIndex), model,
+                        Integer.toString(promptVersion), Long.toString(styleRevision), Long.toString(glossaryRevision)});
     }
 
     // ------------------------------------------------------------------------ audio
@@ -525,6 +664,24 @@ final class Library {
         row.file = cursor.getString(7);
         row.durationMs = cursor.getInt(8);
         return row;
+    }
+
+    /** Cached audio rows for a chapter in narration order (used to draw real waveforms). */
+    List<AudioRow> chapterAudio(long chapterId) {
+        List<AudioRow> rows = new ArrayList<>();
+        try (Cursor cursor = db.rawQuery("SELECT chapter_id,passage_index,sentence_index,translation_revision,"
+                + "pronunciation_revision,model_id,voice_id,file,duration_ms FROM audio WHERE chapter_id=?"
+                + " ORDER BY passage_index,sentence_index", new String[]{Long.toString(chapterId)})) {
+            while (cursor.moveToNext()) rows.add(readAudio(cursor));
+        }
+        return rows;
+    }
+
+    int chapterAudioCount(long chapterId) {
+        try (Cursor cursor = db.rawQuery("SELECT COUNT(*) FROM audio WHERE chapter_id=?",
+                new String[]{Long.toString(chapterId)})) {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        }
     }
 
     List<AudioRow> passageAudio(long chapterId, int passageIndex, long translationRevision,
@@ -603,37 +760,55 @@ final class Library {
         return result;
     }
 
-    /** Global entries plus this book's overrides. */
+    /** Global entries plus this book's case-sensitive, canonically equivalent overrides. */
     List<Entry> pronunciations(long bookId) {
-        LinkedHashMap<String, String> merged = new LinkedHashMap<>();
-        for (long id : new long[]{0, bookId}) {
-            try (Cursor cursor = db.rawQuery("SELECT source,target FROM pronunciation WHERE book_id=? ORDER BY source",
-                    new String[]{Long.toString(id)})) {
-                while (cursor.moveToNext()) merged.put(cursor.getString(0), cursor.getString(1));
-            }
-        }
         List<Entry> result = new ArrayList<>();
-        for (Map.Entry<String, String> entry : merged.entrySet()) result.add(new Entry(entry.getKey(), entry.getValue()));
+        for (Map.Entry<String, String> entry : pronunciationEntries(bookId).entrySet())
+            result.add(new Entry(entry.getKey(), entry.getValue()));
         return result;
     }
 
-    void setPronunciation(long bookId, String source, String target) {
-        if (source == null || source.trim().isEmpty()) return;
-        ContentValues values = new ContentValues();
-        values.put("book_id", bookId);
-        values.put("source", source.trim());
-        values.put("target", target == null ? "" : target.trim());
-        db.insertWithOnConflict("pronunciation", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+    Pronunciation pronunciation(long bookId) {
+        return new Pronunciation(pronunciationEntries(bookId));
+    }
+
+    private Map<String, String> pronunciationEntries(long bookId) {
+        Map<String, String> merged = new LinkedHashMap<>();
+        for (long id : bookId == 0 ? new long[]{0} : new long[]{0, bookId}) {
+            for (Entry entry : ownPronunciations(id)) {
+                String key = Pronunciation.canonicalSource(entry.source);
+                String value = Pronunciation.canonicalTarget(entry.target);
+                if (key != null && value != null) merged.put(key, value);
+            }
+        }
+        return merged;
+    }
+
+    boolean setPronunciation(long bookId, String source, String target) {
+        String key = Pronunciation.canonicalSource(source);
+        String value = Pronunciation.canonicalTarget(target);
+        if (key == null || value == null) return false;
+        db.beginTransaction();
+        try {
+            // Collapse legacy NFC/NFD or apostrophe-equivalent rows only in this scope.
+            for (Entry entry : ownPronunciations(bookId)) {
+                if (!entry.source.equals(key) && key.equals(Pronunciation.canonicalSource(entry.source)))
+                    deletePronunciation(bookId, entry.source);
+            }
+            ContentValues values = new ContentValues();
+            values.put("book_id", bookId);
+            values.put("source", key);
+            values.put("target", value);
+            db.insertWithOnConflict("pronunciation", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     void deletePronunciation(long bookId, String source) {
         db.delete("pronunciation", "book_id=? AND source=?", new String[]{Long.toString(bookId), source});
-    }
-
-    long pronunciationRevision(long bookId) {
-        StringBuilder canonical = new StringBuilder();
-        for (Entry entry : pronunciations(bookId)) canonical.append(entry.source).append('=').append(entry.target).append('\n');
-        return Passages.revision(canonical.toString());
     }
 
     // -------------------------------------------------------------------- bookmarks
@@ -865,6 +1040,13 @@ final class Library {
         return total;
     }
 
+    long chapterTranslationCount(long chapterId) {
+        try (Cursor cursor = db.rawQuery("SELECT COUNT(*) FROM translations WHERE chapter_id=? AND state='done'",
+                new String[]{Long.toString(chapterId)})) {
+            return cursor.moveToFirst() ? cursor.getLong(0) : 0;
+        }
+    }
+
     long translationCount(long bookId) {
         try (Cursor cursor = db.rawQuery("SELECT COUNT(*) FROM translations t JOIN chapters c ON c.id=t.chapter_id"
                 + " WHERE c.book_id=? AND t.state='done'", new String[]{Long.toString(bookId)})) {
@@ -908,6 +1090,25 @@ final class Library {
             }
         }
         deleteAudio(chapterId, passageIndex);
+        File directory = new File(new File(filesDir, "audio"), Long.toString(chapterId));
+        File[] remaining = directory.listFiles();
+        if (remaining != null && remaining.length == 0) directory.delete();
+    }
+
+    /** Removes cached audio for one translation revision, keeping every other language. */
+    void invalidateAudio(long chapterId, int passageIndex, long translationRevision) {
+        try (Cursor cursor = db.rawQuery("SELECT file FROM audio WHERE chapter_id=? AND passage_index=?"
+                        + " AND translation_revision=?",
+                new String[]{Long.toString(chapterId), Integer.toString(passageIndex),
+                        Long.toString(translationRevision)})) {
+            while (cursor.moveToNext()) {
+                File file = new File(filesDir, cursor.getString(0));
+                if (file.isFile() && !file.delete()) file.deleteOnExit();
+            }
+        }
+        db.delete("audio", "chapter_id=? AND passage_index=? AND translation_revision=?",
+                new String[]{Long.toString(chapterId), Integer.toString(passageIndex),
+                        Long.toString(translationRevision)});
         File directory = new File(new File(filesDir, "audio"), Long.toString(chapterId));
         File[] remaining = directory.listFiles();
         if (remaining != null && remaining.length == 0) directory.delete();

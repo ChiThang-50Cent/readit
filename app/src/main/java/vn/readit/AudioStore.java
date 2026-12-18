@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,36 +49,51 @@ final class AudioStore {
         this.root = new File(context.getFilesDir(), "audio");
     }
 
-    /** Existing segments for a passage if every sentence is already cached, else empty. */
-    List<Segment> cachedSegments(BookRow book, ChapterRow chapter, int passageIndex, List<String> sentences,
-                                 long translationRevision, long pronunciationRevision, String voiceId, String modelId) {
-        List<String> texts = sentences == null ? Collections.emptyList() : sentences;
-        List<Library.AudioRow> rows = library.passageAudio(chapter.id, passageIndex, translationRevision,
-                pronunciationRevision, modelId, voiceId);
-        if (rows.size() != texts.size()) return Collections.emptyList();
-        List<Segment> result = new ArrayList<>();
-        for (int i = 0; i < rows.size(); i++) {
-            Library.AudioRow row = rows.get(i);
-            if (row.sentenceIndex != i) return Collections.emptyList();
-            File file = library.audioFile(row.file);
-            if (!file.isFile() || file.length() == 0) return Collections.emptyList();
-            result.add(new Segment(i, texts.get(i), file, row.durationMs, sampleRateOf(file)));
-        }
-        return result;
+    private static final long UNCHANGED_PRONUNCIATION = Passages.revision("");
+
+    /** Hash the actual pronunciation spelling for only the affected sentence. No files are purged. */
+    static long pronunciationKey(String original, String spoken) {
+        return original.equals(spoken) ? UNCHANGED_PRONUNCIATION
+                : Passages.revision("sentence-pronunciation-v2:" + spoken);
     }
 
     int sampleRateOf(File file) {
         try {
-            Wav.Info info = Wav.read(file);
-            return info.sampleRate;
+            return Wav.sampleRate(file);
         } catch (IOException e) {
             return Nano.SAMPLE_RATE;
         }
     }
 
-    Segment segment(BookRow book, ChapterRow chapter, int passageIndex, int sentenceIndex, String sentence,
+    /**
+     * Existing finalized sentence audio, if any. Live narration uses this to reuse downloaded
+     * audiobook segments without ever generating a WAV itself.
+     */
+    Segment existing(BookRow book, ChapterRow chapter, int passageIndex, int sentenceIndex, String sentence,
+                     long translationRevision, long pronunciationRevision, String voiceId, String modelId) {
+        Library.AudioRow row = library.audio(chapter.id, passageIndex, sentenceIndex, translationRevision,
+                pronunciationRevision, modelId, voiceId);
+        if (row == null) return null;
+        File file = library.audioFile(row.file);
+        if (!file.isFile() || file.length() <= 44) return null;
+        try {
+            return new Segment(sentenceIndex, sentence, file, row.durationMs, Wav.sampleRate(file));
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    Segment segment(BookRow book, ChapterRow chapter, int passageIndex, int sentenceIndex, String sentence, String spoken,
                     long translationRevision, long pronunciationRevision, String voiceId, Engine engine,
                     BooleanSupplier cancelled) throws IOException {
+        return segment(book, chapter, passageIndex, sentenceIndex, sentence,
+                new AutoForeignNames.Spoken(spoken, java.util.Collections.emptyMap()), translationRevision,
+                pronunciationRevision, voiceId, engine, cancelled);
+    }
+
+    Segment segment(BookRow book, ChapterRow chapter, int passageIndex, int sentenceIndex, String sentence,
+                    AutoForeignNames.Spoken spoken, long translationRevision, long pronunciationRevision,
+                    String voiceId, Engine engine, BooleanSupplier cancelled) throws IOException {
         String key = chapter.id + ":" + passageIndex + ":" + sentenceIndex + ":" + translationRevision + ":"
                 + pronunciationRevision + ":" + engine.modelId() + ":" + voiceId;
         Library.AudioRow row = library.audio(chapter.id, passageIndex, sentenceIndex, translationRevision,
@@ -104,7 +118,7 @@ final class AudioStore {
             }
         }
         try {
-            Segment segment = generate(book, chapter, passageIndex, sentenceIndex, sentence, translationRevision,
+            Segment segment = generate(book, chapter, passageIndex, sentenceIndex, sentence, spoken, translationRevision,
                     pronunciationRevision, voiceId, engine, cancelled);
             future.complete(segment);
             return segment;
@@ -118,13 +132,13 @@ final class AudioStore {
         }
     }
 
-    private Segment generate(BookRow book, ChapterRow chapter, int passageIndex, int sentenceIndex, String sentence,
+    private Segment generate(BookRow book, ChapterRow chapter, int passageIndex, int sentenceIndex, String sentence, AutoForeignNames.Spoken spoken,
                              long translationRevision, long pronunciationRevision, String voiceId, Engine engine,
                              BooleanSupplier cancelled) throws IOException {
         if (cancelled != null && cancelled.getAsBoolean())
             throw new java.util.concurrent.CancellationException();
-        String spoken = applyPronunciation(sentence, library.pronunciations(book.id));
-        float[] samples = engine.speak(spoken, voiceId, cancelled);
+        float[] samples = spoken.phones().isEmpty() ? engine.speak(spoken.text(), voiceId, cancelled)
+                : engine.speakWithPhones(spoken.text(), spoken.phones(), voiceId, cancelled);
         if (samples == null || samples.length == 0)
             throw new IOException("The narrator produced no audio for this sentence.");
         String hash = Passages.sha256(engine.modelId() + "|" + voiceId + "|" + translationRevision + "|"
@@ -161,21 +175,14 @@ final class AudioStore {
         return new Segment(sentenceIndex, sentence, target, duration, engine.sampleRate());
     }
 
-    static String applyPronunciation(String text, List<Library.Entry> entries) {
-        if (entries.isEmpty()) return text;
-        List<Library.Entry> sorted = new ArrayList<>(entries);
-        sorted.sort(Comparator.comparingInt((Library.Entry entry) -> entry.source.length()).reversed());
-        String result = text;
-        for (Library.Entry entry : sorted) {
-            if (entry.source.isEmpty() || entry.target.isEmpty()) continue;
-            result = result.replace(entry.source, entry.target);
-        }
-        return result;
-    }
-
     /** Removes every cached sentence file for a passage. */
     void invalidate(long chapterId, int passageIndex) {
         library.invalidateAudio(chapterId, passageIndex);
+    }
+
+    /** Removes only the rows for one translation language/profile revision. */
+    void invalidate(long chapterId, int passageIndex, long translationRevision) {
+        library.invalidateAudio(chapterId, passageIndex, translationRevision);
     }
 
     long sizeOfChapter(long chapterId) {

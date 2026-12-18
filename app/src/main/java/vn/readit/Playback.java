@@ -7,24 +7,28 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
-import android.media.PlaybackParams;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Binder;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.util.Log;
 
 import vn.readit.Library.BookRow;
 import vn.readit.Library.ChapterRow;
@@ -40,11 +44,18 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * Narration player and foreground service. Sentence-level audio is synthesized on demand,
@@ -68,7 +79,33 @@ public final class Playback extends Service {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-play"));
-    private final ExecutorService synth = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-voice"));
+    private final ExecutorService prefetch = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-prefetch"));
+    private final ExecutorService translateRetry = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-retry"));
+    private final ExecutorService sourceExec = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "readit-source");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService cleanup = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "readit-release");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService seekExec = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-seek"));
+    private final AtomicReference<SeekRequest> pendingSeek = new AtomicReference<>();
+    private final AtomicBoolean seekPumpRunning = new AtomicBoolean();
+    private final AtomicLong seekEpoch = new AtomicLong();
+    private final AtomicLong seekSerial = new AtomicLong();
+    private final AtomicLong prefetchToken = new AtomicLong();
+    private final AtomicBoolean publishPending = new AtomicBoolean();
+    private final Object prefetchLock = new Object();
+    private int prefetchLastGen = -1;
+    private int prefetchLastAnchor = -1;
+    private long prefetchLastToken = -1;
+    // The passage that stopped narration for a missing translation. A successful manual retry
+    // resumes playback only while this exact session/passage is still current and not paused.
+    private int blockedGen = -1;
+    private int blockedPassage = -1;
     private final Object pauseLock = new Object();
     private final AudioAttributes audioAttributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
@@ -94,6 +131,8 @@ public final class Playback extends Service {
     volatile String voiceId = "";
     volatile boolean playing, paused, loading;
     volatile float speed = 1f;
+    volatile float narrationVolume = 1f;
+    volatile boolean musicDucking = true;
     volatile List<Voice> voiceList = Collections.emptyList();
     volatile int generation;
     volatile long sleepDeadline;
@@ -104,13 +143,153 @@ public final class Playback extends Service {
     private Shared prefs;
     private Engine engine;
     private String engineVoice;
-    private AudioTrack track;
+    private SystemNarrator systemNarrator;
+    private String systemLanguage;
+    private volatile SpeechStream stream;
+    private final List<SpeechStream> liveStreams = new CopyOnWriteArrayList<>();
     private AudioFocusRequest focus;
     private PowerManager.WakeLock wake;
     private MediaSession session;
     private boolean resumeOnFocusGain, focusPaused;
     private long pausedAt;
     private int sleepMinutes;
+    private volatile boolean idleReleased;
+    private static final int PREFETCH_AHEAD = 3;
+    private long playRequestedAt;
+    private boolean firstAudioReported;
+    private long lastPublishAt;
+    private long lastResumeAt;
+    private static final long IDLE_RELEASE_MS = 60_000;
+
+    private record Narration(String language, String voiceId, String modelId, int sampleRate) {}
+
+    /** A playback/session failure that already carries a safe user-facing error code. */
+    private static final class CodedFailure extends IOException implements ErrorCodes.Coded {
+        final String code;
+
+        CodedFailure(String code) {
+            this(code, null);
+        }
+
+        CodedFailure(String code, Throwable cause) {
+            super(ErrorCodes.message(code), cause);
+            this.code = ErrorCodes.normalize(code);
+        }
+
+        @Override public String errorCode() {
+            return code;
+        }
+    }
+
+    static String narrationFailureCode(Throwable e, String fallbackCode) {
+        String code = ErrorCodes.code(e);
+        boolean keep = code != null && (code.startsWith("E20") || ErrorCodes.E303.equals(code));
+        return keep ? code : ErrorCodes.normalize(fallbackCode);
+    }
+
+    private static CodedFailure narrationFailure(Throwable e, String fallbackCode) {
+        return new CodedFailure(narrationFailureCode(e, fallbackCode), e);
+    }
+
+    static String ensureEngineFailureCode(Throwable e) {
+        String code = ErrorCodes.code(e);
+        if (code != null && (code.startsWith("E20") || ErrorCodes.E303.equals(code))) return code;
+        String text = e.getMessage() == null ? "" : e.getMessage().toLowerCase(Locale.ROOT);
+        boolean missing = text.contains("voice") || text.contains("model") || text.contains("install")
+                || text.contains("not found") || text.contains("missing") || text.contains("unavailable");
+        return missing ? ErrorCodes.E201 : ErrorCodes.E202;
+    }
+
+    private static CodedFailure ensureEngineFailure(Throwable e) {
+        return new CodedFailure(ensureEngineFailureCode(e), e);
+    }
+
+    /** Last passage index of the bounded sequential prefetch window, or -1 when empty. */
+    static int prefetchEnd(int anchor, int passageCount, int ahead) {
+        if (anchor < 0 || passageCount <= 0 || anchor >= passageCount) return -1;
+        return Math.min(passageCount - 1, anchor + Math.max(0, ahead));
+    }
+
+    static final int PREFETCH_SKIP = 0;
+    static final int PREFETCH_TRANSLATE = 1;
+    static final int PREFETCH_STOP = 2;
+
+    /**
+     * Decision for one prefetch candidate. An error state (failed/ambiguous) always stops the
+     * chain even when an earlier text is still cached; cached text is reused without network.
+     */
+    static int prefetchAction(String state, String cachedText, String errorCode, boolean network) {
+        if (errorCode != null) return PREFETCH_STOP;
+        if (cachedText != null) return PREFETCH_SKIP;
+        if ("pending".equals(state)) return PREFETCH_STOP;
+        if (!network) return PREFETCH_STOP;
+        return PREFETCH_TRANSLATE;
+    }
+
+    /**
+     * True when an explicit Retry must not send another request: a completed row (unless the
+     * caller is the manual Retranslate action) or a request already pending for that passage.
+     */
+    static boolean skipExplicitRetry(Library.Translation row, boolean forceRetranslate) {
+        if (row == null) return false;
+        if ("pending".equals(row.state)) return true;
+        if (forceRetranslate) return false;
+        return "done".equals(row.state) && row.text != null;
+    }
+
+    /**
+     * Only a stored E106 (confirmed transient 5xx exhausted its bounded retries) is retried
+     * automatically by an explicit user Play. All other stored failures still require Retry.
+     */
+    static boolean recoverableOnPlay(String storedCode) {
+        return ErrorCodes.E106.equals(ErrorCodes.normalizeOrNull(storedCode));
+    }
+
+    /**
+     * True when a successful retry for the blocking passage may resume narration: the
+     * interrupted and retried sessions are the same, the target is still the current blocking
+     * passage and playback is not paused. Stop/seek/chapter changes increment generation and
+     * therefore cancel this.
+     */
+    static boolean resumeAfterRetry(int blockedGen, int blockedPassage, int targetGen,
+                                    int targetPassage, int currentGen, int currentPassage,
+                                    boolean paused) {
+        if (paused || blockedGen < 0 || blockedPassage < 0) return false;
+        return blockedGen == targetGen && targetGen == currentGen
+                && blockedPassage == targetPassage && targetPassage == currentPassage;
+    }
+
+    private void clearBlockedResume() {
+        blockedGen = -1;
+        blockedPassage = -1;
+    }
+
+    private static final class SeekRequest {
+        final long epoch, serial;
+        final float fraction;
+        final BookRow book;
+        final ChapterRow chapter;
+        final String mode;
+        final List<String> passages;
+
+        SeekRequest(long epoch, long serial, float fraction, BookRow book, ChapterRow chapter,
+                    String mode, List<String> passages) {
+            this.epoch = epoch;
+            this.serial = serial;
+            this.fraction = fraction;
+            this.book = book;
+            this.chapter = chapter;
+            this.mode = mode;
+            this.passages = passages;
+        }
+    }
+
+    /** Cancels waveform seeks: navigation, stopping, mode changes and direct seeks. */
+    void invalidateSeeks() {
+        seekEpoch.incrementAndGet();
+        seekSerial.incrementAndGet();
+        pendingSeek.set(null);
+    }
 
     /** Small wrapper so settings read/write stays in one place. */
     private static final class Shared {
@@ -137,6 +316,8 @@ public final class Playback extends Service {
         voiceId = prefs.string("voice", "");
         mode = Reading.mode(prefs.string("mode", Reading.VIETNAMESE));
         speed = prefs.number("speed", 1f);
+        narrationVolume = prefs.number("narrationVolume", 1f);
+        musicDucking = prefs.number("musicDucking", 1f) > 0.5f;
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ReadIt:Narration");
         wake.setReferenceCounted(false);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(audioAttributes)
@@ -145,7 +326,7 @@ public final class Playback extends Service {
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(unplugged, noisy, RECEIVER_NOT_EXPORTED);
         else registerReceiver(unplugged, noisy);
         NotificationManager notifications = getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "Narration",
+        notifications.createNotificationChannel(new NotificationChannel(CHANNEL, "Đọc sách",
                 NotificationManager.IMPORTANCE_LOW));
         session = new MediaSession(this, "ReadIt");
         session.setCallback(new MediaSession.Callback() {
@@ -161,12 +342,11 @@ public final class Playback extends Service {
         worker.execute(() -> {
             try {
                 models.importLegacyNano();
-                Phonemes.init(this);
                 refreshVoiceList();
                 Importer.migrateLegacy(library, this);
                 Downloads.schedule(this, library);
                 publish();
-            } catch (IOException | RuntimeException ignored) {
+            } catch (RuntimeException ignored) {
                 // Playback reports missing voices when the user presses play.
             }
         });
@@ -179,6 +359,7 @@ public final class Playback extends Service {
                 // A malformed bookmark is ignored.
             }
         }
+        getApplicationContext().registerComponentCallbacks(memoryWatcher);
     }
 
     /** Word-boundary passage limit used by the prototype importer. */
@@ -221,8 +402,79 @@ public final class Playback extends Service {
         updateSession();
     }
 
+    private final Runnable idleRelease = new Runnable() {
+        @Override public void run() {
+            if (playing && paused) releaseIdle();
+        }
+    };
+
+    private final ComponentCallbacks2 memoryWatcher = new ComponentCallbacks2() {
+        @Override public void onTrimMemory(int level) {
+            if (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+                    && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) trimMemory();
+        }
+        @Override public void onLowMemory() { trimMemory(); }
+        @Override public void onConfigurationChanged(Configuration newConfig) { }
+    };
+
+    private void trimMemory() {
+        if (!playing) return;
+        if (paused) {
+            releaseIdle();
+            return;
+        }
+        SpeechStream current = stream;
+        if (current != null) current.setLookaheadMs(SpeechStream.MIN_LOOKAHEAD_MS);
+    }
+
+    private void scheduleIdleRelease() {
+        ui.removeCallbacks(idleRelease);
+        ui.postDelayed(idleRelease, IDLE_RELEASE_MS);
+    }
+
+    private void cancelIdleRelease() {
+        ui.removeCallbacks(idleRelease);
+    }
+
+    /** Drops the native narrator and every buffered sample, keeping only the reading position. */
+    private void releaseIdle() {
+        if (!playing || !paused || idleReleased) return;
+        idleReleased = true;
+        generation++;
+        stopSession();
+        releaseEngine();
+        Log.i("ReadItLive", "released narrator and pending audio after idle");
+        publish();
+    }
+
+    private void stopSession() {
+        cancelPrefetch();
+        stream = null;
+        for (SpeechStream current : liveStreams) {
+            liveStreams.remove(current);
+            current.close();
+        }
+        synchronized (pauseLock) { pauseLock.notifyAll(); }
+    }
+
+    private void releaseEngine() {
+        releaseSystemNarrator();
+        Engine current = engine;
+        engine = null;
+        engineVoice = null;
+        if (current == null) return;
+        models.release(current);
+        cleanup.execute(() -> models.closeIfIdle(current));
+    }
+
+    /** Coalesces bursts from audio position, prefetch and retry into one UI refresh. */
     private void publish() {
-        ui.post(this::update);
+        if (!publishPending.compareAndSet(false, true)) return;
+        boolean posted = ui.post(() -> {
+            publishPending.set(false);
+            update();
+        });
+        if (!posted) publishPending.set(false);
     }
 
     // ------------------------------------------------------------------- book state
@@ -237,11 +489,24 @@ public final class Playback extends Service {
 
     void openBook(long bookId, long chapterId, int openPassage, int openSentence, long openOffset) {
         int id = ++generation;
+        invalidateSeeks();
+        cancelIdleRelease();
+        playing = false;
+        paused = false;
+        idleReleased = false;
+        stopSession();
+        music.setDucked(false);
+        music.stop();
+        abandonFocus();
+        if (wake.isHeld()) wake.release();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        if (session != null) session.setActive(false);
         worker.execute(() -> {
+            releaseEngine();
             loading = true;
             paused = false;
             playing = false;
-            status = "Opening book…";
+            status = "Đang mở sách…";
             publish();
             try {
                 BookRow opened = library.book(bookId);
@@ -294,14 +559,17 @@ public final class Playback extends Service {
 
     void openChapter(long chapterId, int passage, int sentence, long offset) {
         int id = ++generation;
+        invalidateSeeks();
         boolean wasPlaying = playing;
+        boolean wasPaused = paused;
         playing = false;
         paused = false;
-        releaseTrack();
+        cancelIdleRelease();
+        stopSession();
         worker.execute(() -> {
             try {
                 loading = true;
-                status = "Opening chapter…";
+                status = "Đang mở chương…";
                 publish();
                 if (book == null) throw new IOException("Open a book first.");
                 List<ChapterRow> list = library.chapters(book.id);
@@ -313,8 +581,15 @@ public final class Playback extends Service {
                 loadChapter(list.get(index), passage, sentence, offset);
                 loading = false;
                 status = "";
-                if (id == generation && wasPlaying) startPlayback();
-                else if (id == generation) publish();
+                if (id == generation && wasPlaying && !wasPaused) startPlayback();
+                else if (id == generation && wasPlaying) {
+                    playing = true;
+                    paused = true;
+                    pausedAt = System.currentTimeMillis();
+                    idleReleased = false;
+                    scheduleIdleRelease();
+                    publish();
+                } else if (id == generation) publish();
             } catch (Exception e) {
                 if (id == generation) error(e);
             }
@@ -324,15 +599,37 @@ public final class Playback extends Service {
     private void applyBookSettings(BookRow opened) {
         JSONObject settings = library.settings(opened);
         String chosen = settings.optString("voiceId", "");
-        if (chosen.isEmpty() && !voiceId.isEmpty()) chosen = voiceId;
+        if (!chosen.isEmpty() && !validVoice(chosen)) chosen = "";
+        if (chosen.isEmpty() && !voiceId.isEmpty() && validVoice(voiceId)) chosen = voiceId;
         if (chosen.isEmpty() && !voiceList.isEmpty()) chosen = voiceList.get(0).id;
         if (!chosen.isEmpty()) voiceId = chosen;
-        mode = Reading.mode(settings.optString("mode", mode));
-        speed = (float) settings.optDouble("speed", speed);
-        if (speed < 0.5f || speed > 2.5f) speed = 1f;
+        if (settings.has("mode")) mode = Reading.mode(settings.optString("mode", mode));
+        else mode = Reading.mode(mode);
+        if (settings.has("speed")) {
+            float stored = (float) settings.optDouble("speed", speed);
+            if (Float.isFinite(stored) && stored >= 0.5f && stored <= 2.5f) speed = stored;
+        }
+        if (!Float.isFinite(speed)) speed = 1f;
+        speed = Math.max(0.5f, Math.min(2.5f, speed));
         music.setPlaylist(strings(settings.optJSONArray("music")));
         music.setVolume((float) settings.optDouble("musicVolume", 0.25));
         music.setLoop(settings.optBoolean("musicLoop", true));
+        musicDucking = settings.optBoolean("musicDucking", musicDucking);
+        music.setDuckingEnabled(musicDucking);
+        if (settings.has("narrationVolume")) {
+            float stored = (float) settings.optDouble("narrationVolume", narrationVolume);
+            if (Float.isFinite(stored)) narrationVolume = Math.max(0f, Math.min(1f, stored));
+        }
+        if (!Float.isFinite(narrationVolume)) narrationVolume = 1f;
+        narrationVolume = Math.max(0f, Math.min(1f, narrationVolume));
+    }
+
+    /** A stored voice is valid when voices are known; before the first refresh keep the setting. */
+    private boolean validVoice(String id) {
+        if (id == null || id.isEmpty()) return false;
+        if (voiceList.isEmpty()) return true;
+        for (Voice voice : voiceList) if (voice.id.equals(id)) return true;
+        return false;
     }
 
     private static List<String> strings(JSONArray array) {
@@ -342,73 +639,180 @@ public final class Playback extends Service {
     }
 
     private void loadChapter(ChapterRow value, int passage, int sentence, long offset) throws IOException {
+        clearBlockedResume();
+        cancelPrefetch();
         chapter = value;
         passages = translator.passages(value);
         passageIndex = Math.max(0, Math.min(passage, passages.size() - 1));
         sentenceIndex = Math.max(0, sentence);
         sentenceOffsetMs = Math.max(0, offset);
         positionInPassageMs = 0;
-        view = buildView(passageIndex, false);
+        Reading.View built = passageView(passageIndex);
+        if (built == null) throw new CodedFailure(ErrorCodes.E302);
+        view = built;
         if (view.sentences.isEmpty()) sentenceIndex = 0;
         else sentenceIndex = Math.min(sentenceIndex, view.sentences.size() - 1);
+        positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
         saveResume();
     }
 
-    /** Existing translation only unless allowNetwork; playback translates separately. */
+    /** Existing translation only; never touches the network. */
     private Reading.View buildView(int index, boolean allowNetwork) throws IOException {
-        String original = passages.get(index);
-        String translation = translator.existing(book, chapter, index);
-        return Reading.build(original, translation, mode);
+        Reading.View built = passageView(index);
+        if (built == null) throw new CodedFailure(ErrorCodes.E302);
+        return built;
+    }
+
+    /** Builds a passage view from local data only (cached translation, no network, no throws). */
+    Reading.View passageView(int passage) {
+        BookRow currentBook = book;
+        ChapterRow currentChapter = chapter;
+        List<String> currentPassages = passages;
+        String currentMode = mode;
+        if (currentBook == null || currentChapter == null || currentPassages == null
+                || passage < 0 || passage >= currentPassages.size()) return null;
+        String original = currentPassages.get(passage);
+        if (original == null) original = "";
+        String translation = null;
+        try {
+            if (!Reading.ORIGINAL.equals(currentMode)
+                    && !translator.sameLanguage(currentBook, currentChapter, passage)) {
+                translation = translator.existing(currentBook, currentChapter, passage);
+            }
+        } catch (RuntimeException ignored) {
+            translation = null;
+        }
+        try {
+            return Reading.build(original, translation, currentMode);
+        } catch (RuntimeException e) {
+            try {
+                return Reading.build(original, null, currentMode);
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+    }
+
+    /** True when the selected mode and language pair require a translation at all. */
+    boolean needsTranslation() {
+        BookRow currentBook = book;
+        ChapterRow currentChapter = chapter;
+        if (currentBook == null || currentChapter == null) return false;
+        if (Reading.ORIGINAL.equals(mode)) return false;
+        try {
+            return !sameLanguage();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Cached failure code for one passage, or null; never touches the network. */
+    String passageError(int passage) {
+        BookRow currentBook = book;
+        ChapterRow currentChapter = chapter;
+        List<String> currentPassages = passages;
+        if (currentBook == null || currentChapter == null || currentPassages == null
+                || passage < 0 || passage >= currentPassages.size()) return null;
+        try {
+            return ErrorCodes.translation(translator.state(currentBook, currentChapter, passage));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private String translateForPlayback(int index, int gen) throws Exception {
+        Library.Translation cached = translator.state(book, chapter, index);
         String translation = translator.existing(book, chapter, index);
         if (translation != null) return translation;
         if (Reading.ORIGINAL.equals(mode)) return null;
-        if (!gemini.configured())
-            throw new IOException("Add a Gemini API key in Settings to translate, or switch to Original mode.");
-        status = "Translating…";
+        if (translator.sameLanguage(book, chapter, index)) return null;
+        String cachedError = ErrorCodes.translation(cached);
+        if (cachedError != null) throw new CodedFailure(cachedError);
+        if (!gemini.configured()) throw new CodedFailure(ErrorCodes.E102);
+        if (!networkAvailable()) throw new CodedFailure(ErrorCodes.E101);
+        status = "Đang dịch…";
         publish();
         BooleanSupplier cancelled = () -> gen != generation;
-        return translator.translate(book, chapter, index, cancelled);
+        try {
+            return translator.translate(book, chapter, index, cancelled);
+        } finally {
+            if (gen == generation && "Đang dịch…".equals(status)) {
+                status = "";
+                publish();
+            }
+        }
     }
 
     // --------------------------------------------------------------------- playback
 
     void play() {
-        if (book == null || loading) return;
+        if (book == null || chapter == null || loading) return;
         if (playing && !paused) return;
-        if (voiceList.isEmpty()) {
-            status = "Install a narration model in Settings to listen.";
+        String language = narrationLanguage();
+        if (Language.VI.equals(language) && voiceList.isEmpty()) {
+            status = ErrorCodes.message(ErrorCodes.E201);
             publish();
             return;
         }
-        if (mode != null && !Reading.ORIGINAL.equals(mode) && !gemini.configured()) {
-            String existing = book == null || chapter == null ? null
-                    : translator.existing(book, chapter, passageIndex);
+        if (mode != null && !Reading.ORIGINAL.equals(mode)
+                && !translator.sameLanguage(book, chapter, passageIndex)) {
+            String existing = translator.existing(book, chapter, passageIndex);
             if (existing == null) {
-                status = "Add a Gemini API key in Settings to translate, or switch to Original mode.";
-                publish();
-                return;
+                Library.Translation state = translator.state(book, chapter, passageIndex);
+                String code = ErrorCodes.translation(state);
+                if (code != null) {
+                    if (recoverableOnPlay(code)) {
+                        // Explicit Play is the recovery action for an exhausted transient 5xx.
+                        // One fresh bounded attempt runs; failure still shows E106 and stops.
+                        if (!gemini.configured()) {
+                            status = ErrorCodes.message(ErrorCodes.E102);
+                            publish();
+                            return;
+                        }
+                        if (!networkAvailable()) {
+                            status = ErrorCodes.message(ErrorCodes.E101);
+                            publish();
+                            return;
+                        }
+                        retryPassageInternal(passageIndex, false, true);
+                        return;
+                    }
+                    status = ErrorCodes.message(code);
+                    publish();
+                    return;
+                }
+                if (!gemini.configured()) {
+                    status = ErrorCodes.message(ErrorCodes.E102);
+                    publish();
+                    return;
+                }
+                if (!networkAvailable()) {
+                    status = ErrorCodes.message(ErrorCodes.E101);
+                    publish();
+                    return;
+                }
             }
         }
         if (playing && paused) {
-            if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > LONG_PAUSE_MS) {
+            cancelIdleRelease();
+            SpeechStream current = stream;
+            if (idleReleased || current == null
+                    || (pausedAt > 0 && System.currentTimeMillis() - pausedAt > LONG_PAUSE_MS)) {
+                paused = false;
                 pausedAt = 0;
-                seekTo(passageIndex, sentenceIndex, 0);
+                idleReleased = false;
+                startPlayback();
                 return;
             }
             paused = false;
             pausedAt = 0;
-            synchronized (pauseLock) {
-                if (track != null) track.play();
-                pauseLock.notifyAll();
-            }
+            current.resume();
             requestFocus();
             if (!wake.isHeld()) wake.acquire();
             music.play();
-            music.setDucked(true);
+            music.setDucked(musicDucking);
             ensureForeground();
+            schedulePrefetch(generation, passageIndex);
             publish();
             return;
         }
@@ -417,17 +821,27 @@ public final class Playback extends Service {
 
     private void startPlayback() {
         int gen = ++generation;
+        clearBlockedResume();
+        stopSession();
         playing = true;
         paused = false;
+        idleReleased = false;
+        pausedAt = 0;
+        playRequestedAt = System.currentTimeMillis();
+        firstAudioReported = false;
+        lastPublishAt = 0;
+        lastResumeAt = 0;
+        status = "Đang chuẩn bị giọng đọc…";
         focusPaused = false;
-        status = "";
+        cancelIdleRelease();
         requestFocus();
         if (!wake.isHeld()) wake.acquire();
         music.play();
-        music.setDucked(true);
+        music.setDucked(musicDucking);
         startForegroundService(new Intent(this, Playback.class).setAction(ACTION_TOGGLE));
         ensureForeground();
         publish();
+        schedulePrefetch(gen, passageIndex);
         worker.execute(() -> loop(gen));
     }
 
@@ -435,14 +849,16 @@ public final class Playback extends Service {
         if (!playing || paused) return;
         paused = true;
         pausedAt = System.currentTimeMillis();
-        synchronized (pauseLock) {
-            if (track != null) track.pause();
-        }
+        clearBlockedResume();
+        cancelPrefetch();
+        SpeechStream current = stream;
+        if (current != null) current.pause();
         music.setDucked(false);
         music.pause();
         abandonFocus();
         if (wake.isHeld()) wake.release();
         saveResume();
+        scheduleIdleRelease();
         ensureForeground();
         publish();
     }
@@ -453,11 +869,16 @@ public final class Playback extends Service {
 
     void stopPlayback() {
         generation++;
+        clearBlockedResume();
+        invalidateSeeks();
+        cancelIdleRelease();
         synchronized (pauseLock) { pauseLock.notifyAll(); }
         playing = false;
         paused = false;
+        idleReleased = false;
         status = "";
-        releaseTrack();
+        stopSession();
+        releaseEngine();
         music.stop();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -471,9 +892,13 @@ public final class Playback extends Service {
     /** Clears the current book after it is deleted from the library. */
     void closeBook() {
         generation++;
+        clearBlockedResume();
+        invalidateSeeks();
+        cancelIdleRelease();
         synchronized (pauseLock) { pauseLock.notifyAll(); }
         playing = false;
         paused = false;
+        idleReleased = false;
         book = null;
         chapters = Collections.emptyList();
         chapter = null;
@@ -484,7 +909,8 @@ public final class Playback extends Service {
         sentenceIndex = 0;
         sentenceOffsetMs = 0;
         status = "";
-        releaseTrack();
+        stopSession();
+        releaseEngine();
         music.stop();
         abandonFocus();
         if (wake.isHeld()) wake.release();
@@ -508,108 +934,443 @@ public final class Playback extends Service {
     }
 
     private void loop(int gen) {
+        Core core = Core.get(this);
+        core.narrating = true;
         try {
             while (gen == generation && book != null) {
-                if (passages.isEmpty()) throw new IOException("This chapter has no text.");
+                if (passages.isEmpty()) throw new CodedFailure(ErrorCodes.E302);
                 if (passageIndex >= passages.size()) {
                     if (!advanceChapter(gen)) break;
                     continue;
                 }
-                waitUnlessPaused(gen);
-                String translation = translateForPlayback(passageIndex, gen);
-                Reading.View current = Reading.build(passages.get(passageIndex), translation, mode);
-                view = current;
-                if (!status.isEmpty()) { status = ""; publish(); }
-                if (current.sentences.isEmpty()) {
-                    if (!advancePassage(gen)) break;
-                    continue;
+                String language = narrationLanguage();
+                Narration narrator;
+                try {
+                    narrator = narration(language);
+                } catch (Exception e) {
+                    throw ensureEngineFailure(e);
                 }
-                if (sentenceIndex >= current.sentences.size()) {
-                    if (!advancePassage(gen)) break;
-                    continue;
-                }
-                long translationRevision = translation != null && !Reading.ORIGINAL.equals(mode)
-                        ? revisionOf(passageIndex) : 0;
-                long pronunciationRevision = library.pronunciationRevision(book.id);
-                if (voiceList.isEmpty()) throw new IOException("Install a narration model in Settings to listen.");
-                Engine currentEngine = ensureEngine();
-                int startSentence = sentenceIndex;
-                int count = current.sentences.size();
-                final int pass = passageIndex;
-                Future<AudioStore.Segment> pending = synth.submit(() -> audio.segment(book, chapter, pass,
-                        startSentence, current.sentences.get(startSentence).text, translationRevision,
-                        pronunciationRevision, voiceId, currentEngine, () -> gen != generation));
-                for (int s = startSentence; s < count && gen == generation; s++) {
-                    waitUnlessPaused(gen);
-                    AudioStore.Segment segment;
-                    try {
-                        segment = pending.get();
-                    } catch (java.util.concurrent.ExecutionException e) {
-                        Throwable cause = e.getCause();
-                        if (cause instanceof CancellationException) throw (CancellationException) cause;
-                        if (cause instanceof Exception) throw (Exception) cause;
-                        throw new IOException("Could not prepare narration.", cause);
+                schedulePrefetch(gen, passageIndex);
+                SpeechStream session = new SpeechStream(audioAttributes, narrator.sampleRate(), speed,
+                        narrationVolume, new SpeechStream.Listener() {
+                    @Override public void onPosition(int passage, int sentence, long sentenceMs,
+                                                     long passageMs, Reading.View playedView) {
+                        played(gen, passage, sentence, sentenceMs, passageMs, playedView);
                     }
-                    if (gen != generation) break;
-                    if (s + 1 < count) {
-                        final int next = s + 1;
-                        pending = synth.submit(() -> audio.segment(book, chapter, pass, next,
-                                current.sentences.get(next).text, translationRevision, pronunciationRevision,
-                                voiceId, currentEngine, () -> gen != generation));
+                    @Override public void onError(Exception e) {
+                        ui.post(() -> {
+                            if (gen == generation) error(narrationFailure(e, ErrorCodes.E204));
+                        });
                     }
-                    sentenceIndex = s;
-                    publish();
-                    long startOffset = s == startSentence ? sentenceOffsetMs : 0;
-                    playSegment(segment, startOffset, gen);
-                    if (gen != generation) break;
-                    sentenceOffsetMs = 0;
-                    sentenceIndex = s + 1;
-                    saveResume();
-                    if (s + 1 < count && gen == generation) {
-                        try {
-                            Thread.sleep(140);
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            return;
-                        }
-                    }
+                });
+                stream = session;
+                liveStreams.add(session);
+                session.start();
+                boolean produced;
+                try {
+                    produced = produceChapter(gen, session, narrator);
+                    if (produced && gen == generation) session.markEnded();
+                    if (!produced || !session.awaitDrained()) break;
+                } finally {
+                    if (stream == session) stream = null;
+                    liveStreams.remove(session);
+                    session.close();
+                    synchronized (pauseLock) { pauseLock.notifyAll(); }
                 }
                 if (gen != generation) break;
-                if (sleepAtChapterEnd && passageIndex + 1 >= passages.size()) {
-                    sleepAtChapterEnd = false;
-                    sleepDeadline = 0;
-                    ui.post(() -> {
-                        pause();
-                        status = "Sleep timer stopped at the end of the chapter.";
-                        publish();
-                    });
-                    return;
-                }
-                if (!advancePassage(gen)) break;
+                if (stopForSleepAtChapterEnd()) return;
+                if (!advanceChapter(gen)) break;
             }
         } catch (CancellationException ignored) {
-            // A seek, stop or new passage cancelled this loop.
+            // A seek, stop, mode or voice change cancelled this session.
         } catch (Exception e) {
             if (gen == generation) error(e);
         } finally {
-            if (gen == generation) {
-                playing = false;
-                paused = false;
-                music.setDucked(false);
-                music.pause();
-                abandonFocus();
-                if (wake.isHeld()) wake.release();
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                session.setActive(false);
-                stopSelf();
-                publish();
+            core.narrating = false;
+            if (gen == generation) finishPlayback();
+        }
+    }
+
+    private void finishPlayback() {
+        playing = false;
+        paused = false;
+        idleReleased = false;
+        cancelIdleRelease();
+        stopSession();
+        releaseEngine();
+        music.setDucked(false);
+        music.pause();
+        abandonFocus();
+        if (wake.isHeld()) wake.release();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        session.setActive(false);
+        stopSelf();
+        publish();
+    }
+
+    /**
+     * Produces bounded lookahead for the current chapter: one sentence at a time, into the
+     * continuous PCM stream. Up to {@link #PREFETCH_AHEAD} following passages are prefetched
+     * sequentially by {@link #schedulePrefetch(int, int)} as playback advances.
+     */
+    private boolean produceChapter(int gen, SpeechStream session, Narration narrator) throws Exception {
+        String language = narrationLanguage();
+        int firstPassage = passageIndex;
+        int firstSentence = sentenceIndex;
+        long firstOffset = sentenceOffsetMs;
+        int lastProduced = -1;
+        PowerManager power = getSystemService(PowerManager.class);
+        long reserveMs = 0;
+        for (int p = firstPassage; p < passages.size() && gen == generation; p++) {
+            waitUnlessPaused(gen);
+            if (session.isClosed()) throw new CancellationException();
+            if (lastProduced >= 0) {
+                // Never translate or produce more than one audible passage ahead of the listener.
+                if (passageIndex < lastProduced && session.hasAudioFor(lastProduced)) {
+                    session.allowEarlyStart();
+                    session.awaitPassage(lastProduced);
+                    waitUnlessPaused(gen);
+                }
+                if (gen != generation || session.isClosed()) throw new CancellationException();
+            }
+            String translation;
+            try {
+                translation = translateForPlayback(p, gen);
+            } catch (CancellationException e) {
+                throw e;
+            } catch (Exception e) {
+                stopAtMissingPassage(gen, session, p, firstPassage, firstSentence, firstOffset);
+                throw e;
+            }
+            Reading.View current = Reading.build(passages.get(p), translation, mode);
+            if (current.sentences.isEmpty()) continue;
+            lastProduced = p;
+            long translationRevision = translation != null && !Reading.ORIGINAL.equals(mode)
+                    ? revisionOf(p) : 0;
+            Pronunciation pronunciation = Language.VI.equals(language)
+                    ? library.pronunciation(book.id) : null;
+            boolean autoForeign = Language.VI.equals(language) && AutoForeignNames.supported(narrator.modelId())
+                    && library.settings(book).optBoolean(AutoForeignNames.SETTING, false);
+            List<AutoForeignNames.Spoken> spoken = AutoForeignNames.prepare(current, pronunciation, autoForeign,
+                    name -> EnglishNamePhones.lookup(this, name));
+            int start = p == firstPassage ? firstSentence : 0;
+            long offset = p == firstPassage ? firstOffset : 0;
+            long passageStart = 0;
+            if (p == firstPassage) {
+                passageStart = offset;
+                for (int i = 0; i < start && i < current.sentences.size(); i++)
+                    passageStart += estimate(current.sentences.get(i).text);
+            }
+            for (int s = start; s < current.sentences.size() && gen == generation; s++) {
+                waitUnlessPaused(gen);
+                if (session.isClosed()) throw new CancellationException();
+                String text = current.sentences.get(s).text;
+                AutoForeignNames.Spoken speech = spoken.get(s);
+                long pronunciationRevision = speech.key(text);
+                long sentenceOffset = s == start ? offset : 0;
+                int rate = narrator.sampleRate();
+                AudioStore.Segment cached = audio.existing(book, chapter, p, s, text, translationRevision,
+                        pronunciationRevision, narrator.voiceId(), narrator.modelId());
+                if (cached != null && cached.sampleRate == rate) {
+                    try {
+                        Wav.Info info = Wav.read(cached.file);
+                        int skip = (int) Math.min(info.samples.length, sentenceOffset * rate / 1000);
+                        short[] pcm = appendSilence(info.samples, skip, gapSamples(rate, current, s));
+                        if (pcm.length > 0) {
+                            Log.i("ReadItLive", "sentence p=" + p + " s=" + s + " source=download audioMs="
+                                    + (pcm.length * 1000 / rate));
+                            session.offer(new SpeechStream.Chunk(pcm, rate, p, s, (int) sentenceOffset, current,
+                                    passageStart));
+                            continue;
+                        }
+                    } catch (IOException ignored) {
+                        // A damaged cache file falls back to in-memory synthesis.
+                    }
+                }
+                if (reserveMs > 0) {
+                    session.awaitRefill(reserveMs, power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_LIGHT);
+                }
+                waitUnlessPaused(gen);
+                Engine currentEngine;
+                try {
+                    currentEngine = ensureEngine(narrator);
+                } catch (Exception e) {
+                    if (gen != generation || session.isClosed()) throw new CancellationException();
+                    throw ensureEngineFailure(e);
+                }
+                if (gen != generation || session.isClosed()) {
+                    releaseEngine();
+                    throw new CancellationException();
+                }
+                if (!narrator.modelId().equals(currentEngine.modelId()) || rate != currentEngine.sampleRate())
+                    throw new CodedFailure(ErrorCodes.E202);
+                SentenceOutput output = new SentenceOutput(session, current, rate, p, s, sentenceOffset, passageStart);
+                long started = System.nanoTime();
+                try {
+                    if (speech.phones().isEmpty()) currentEngine.stream(speech.text(), narrator.voiceId(),
+                            () -> gen != generation || session.isClosed(), output);
+                    else {
+                        Log.i("ReadItLive", "automatic names p=" + p + " s=" + s + " count=" + speech.phones().size());
+                        currentEngine.streamWithPhones(speech.text(), speech.phones(), narrator.voiceId(),
+                                () -> gen != generation || session.isClosed(), output);
+                    }
+                } catch (CancellationException e) {
+                    throw e;
+                } catch (Exception e) {
+                    if (gen != generation || session.isClosed()) throw new CancellationException();
+                    throw narrationFailure(e, ErrorCodes.E203);
+                }
+                long synthMs = (System.nanoTime() - started - output.waitNs) / 1_000_000;
+                long audioMs = output.generated * 1000 / rate;
+                if (audioMs > 0) {
+                    reserveMs = Math.max(reserveMs * 3 / 4, Math.max(output.firstMs * 2, synthMs));
+                    session.setLookaheadMs((int) Math.min(SpeechStream.MAX_LOOKAHEAD_MS,
+                            (6000 + reserveMs * 2) * speed));
+                    Log.i("ReadItLive", "sentence p=" + p + " s=" + s + " source=memory synthMs="
+                            + synthMs + " audioMs=" + audioMs + " firstBlockMs=" + output.firstMs);
+                }
+            }
+        }
+        return gen == generation;
+    }
+
+    /**
+     * A passage could not be translated. Let every chunk already queued for earlier passages play
+     * out first, then position the player at the missing passage so a manual retry starts there.
+     * Pause works through the stream; seek, stop or a newer generation cancels this session.
+     */
+    private void stopAtMissingPassage(int gen, SpeechStream session, int passage, int firstPassage,
+                                      int firstSentence, long firstOffset) throws Exception {
+        if (gen != generation || session.isClosed()) throw new CancellationException();
+        if (session.hasAudioFor(firstPassage)) {
+            session.markEnded();
+            if (!session.awaitDrained() || gen != generation) throw new CancellationException();
+        }
+        long[] position = missingPassagePosition(passage, firstPassage, firstSentence, firstOffset);
+        passageIndex = (int) position[0];
+        sentenceIndex = (int) position[1];
+        sentenceOffsetMs = position[2];
+        try {
+            view = buildView(passage, false);
+        } catch (IOException ignored) {
+            // Keep the previous view; the reading position still points at the missing passage.
+        }
+        positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
+        blockedGen = gen;
+        blockedPassage = passage;
+        saveResume();
+    }
+
+    /**
+     * Playback stopped at a passage whose translation is missing. A later passage starts from its
+     * beginning; when the very first passage fails, keep the sentence/offset the listener chose.
+     */
+    static long[] missingPassagePosition(int passage, int firstPassage, int firstSentence, long firstOffset) {
+        if (passage == firstPassage)
+            return new long[]{passage, Math.max(0, firstSentence), Math.max(0, firstOffset)};
+        return new long[]{passage, 0, 0};
+    }
+
+    private void played(int gen, int passage, int sentence, long sentenceMs, long passageMs,
+                        Reading.View playedView) {
+        if (gen != generation) return;
+        int previousPassage = passageIndex;
+        boolean changed = passage != passageIndex || sentence != sentenceIndex;
+        passageIndex = passage;
+        sentenceIndex = sentence;
+        sentenceOffsetMs = Math.max(0, sentenceMs);
+        positionInPassageMs = Math.max(0, passageMs);
+        if (playedView != null && view != playedView) view = playedView;
+        if (!firstAudioReported) {
+            firstAudioReported = true;
+            if (!status.isEmpty()) { status = ""; }
+            Log.i("ReadItLive", "first audio after " + (System.currentTimeMillis() - playRequestedAt) + " ms");
+            publish();
+        } else if (changed || System.currentTimeMillis() - lastPublishAt >= 200) {
+            lastPublishAt = System.currentTimeMillis();
+            publish();
+        }
+        if (passage != previousPassage) schedulePrefetch(gen, passage);
+        long now = System.currentTimeMillis();
+        if (changed || now - lastResumeAt >= 3000) {
+            lastResumeAt = now;
+            saveResume();
+        }
+    }
+
+    private boolean networkAvailable() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        if (manager == null) return false;
+        Network network = manager.getActiveNetwork();
+        NetworkCapabilities capabilities = network == null ? null : manager.getNetworkCapabilities(network);
+        return capabilities != null
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+    }
+
+    private void cancelPrefetch() {
+        prefetchToken.incrementAndGet();
+        synchronized (prefetchLock) {
+            prefetchLastGen = -1;
+            prefetchLastAnchor = -1;
+            prefetchLastToken = -1;
+        }
+    }
+
+    /**
+     * Queues one bounded prefetch window of up to {@link #PREFETCH_AHEAD} passages after the
+     * audible anchor. Windows run sequentially on the prefetch executor; a natural passage advance
+     * only queues the new tail, so in-flight work stays bounded and stale generations stop early.
+     */
+    private void schedulePrefetch(int gen, int anchor) {
+        if (gen != generation || !playing || paused) return;
+        BookRow targetBook = book;
+        ChapterRow targetChapter = chapter;
+        List<String> list = passages;
+        if (targetBook == null || targetChapter == null || list == null || list.isEmpty()) return;
+        if (anchor < 0 || anchor >= list.size()) return;
+        if (Reading.ORIGINAL.equals(mode) || !gemini.configured()) return;
+        int end = prefetchEnd(anchor, list.size(), PREFETCH_AHEAD);
+        if (end <= anchor) return;
+        String targetMode = mode;
+        final int from = anchor + 1;
+        synchronized (prefetchLock) {
+            if (gen != generation || !playing || paused || book != targetBook || chapter != targetChapter
+                    || !Objects.equals(mode, targetMode)) return;
+            long token = prefetchToken.get();
+            if (prefetchLastGen == gen && prefetchLastAnchor == anchor && prefetchLastToken == token) return;
+            prefetchLastGen = gen;
+            prefetchLastAnchor = anchor;
+            prefetchLastToken = token;
+            try {
+                prefetch.execute(() -> runPrefetch(gen, token, targetBook, targetChapter, targetMode, from, end));
+            } catch (RejectedExecutionException ignored) {
+                prefetchLastGen = -1;
+                prefetchLastAnchor = -1;
+                prefetchLastToken = -1;
             }
         }
     }
 
+    private boolean prefetchCurrent(int gen, long token, BookRow targetBook, ChapterRow targetChapter,
+                                    String targetMode) {
+        if (gen != generation || token != prefetchToken.get()) return false;
+        if (!playing || paused) return false;
+        if (book != targetBook || chapter != targetChapter) return false;
+        return Objects.equals(mode, targetMode);
+    }
+
+    private void markPrefetchRetryable(long token) {
+        synchronized (prefetchLock) {
+            if (prefetchLastToken == token) {
+                prefetchLastGen = -1;
+                prefetchLastAnchor = -1;
+                prefetchLastToken = -1;
+            }
+        }
+    }
+
+    private void runPrefetch(int gen, long token, BookRow targetBook, ChapterRow targetChapter,
+                             String targetMode, int from, int to) {
+        for (int i = from; i <= to; i++) {
+            if (!prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) return;
+            int live = passageIndex;
+            if (i <= live) continue;
+            if (i > live + PREFETCH_AHEAD) return;
+            try {
+                if (translator.sameLanguage(targetBook, targetChapter, i)) continue;
+                Library.Translation state = translator.state(targetBook, targetChapter, i);
+                String existing = translator.existing(targetBook, targetChapter, i);
+                String error = ErrorCodes.translation(state);
+                String stateName = state == null ? "" : state.state;
+                boolean needNetwork = error == null && existing == null && !"pending".equals(stateName);
+                int action = prefetchAction(stateName, existing, error,
+                        needNetwork && networkAvailable());
+                if (action == PREFETCH_SKIP) continue;
+                if (action == PREFETCH_STOP) {
+                    if (error != null) {
+                        // Failed or ambiguous rows stop the chain and are never auto-retried.
+                        if (prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) publish();
+                    } else if (!"pending".equals(stateName)) {
+                        markPrefetchRetryable(token);
+                    }
+                    return;
+                }
+                if (!prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) return;
+                translator.translate(targetBook, targetChapter, i,
+                        () -> !prefetchCurrent(gen, token, targetBook, targetChapter, targetMode));
+                if (prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) publish();
+            } catch (CancellationException e) {
+                return;
+            } catch (Exception e) {
+                if (prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) publish();
+                return;
+            }
+        }
+    }
+
+    private static final class SentenceOutput implements Engine.Output {
+        final SpeechStream session;
+        final Reading.View view;
+        final int rate, passage, sentence;
+        final long skipTo;
+        final long passageStartMs;
+        final long started = System.nanoTime();
+        long generated, waitNs, firstMs = -1;
+
+        SentenceOutput(SpeechStream session, Reading.View view, int rate, int passage, int sentence,
+                       long offsetMs, long passageStartMs) {
+            this.session = session;
+            this.view = view;
+            this.rate = rate;
+            this.passage = passage;
+            this.sentence = sentence;
+            skipTo = offsetMs * rate / 1000;
+            this.passageStartMs = passageStartMs;
+        }
+
+        @Override public int bufferedMs() { return session.bufferedMs(); }
+
+        @Override public void write(float[] samples, boolean last) {
+            int skip = (int) Math.min(samples.length, Math.max(0, skipTo - generated));
+            int offset = (int) ((generated + skip) * 1000 / rate);
+            generated += samples.length;
+            if (skip == samples.length && (!last || generated <= skipTo)) return;
+            short[] pcm = toPcm(samples, skip, last ? gapSamples(rate, view, sentence) : 0);
+            long before = System.nanoTime();
+            if (firstMs < 0) firstMs = (before - started) / 1_000_000;
+            session.offer(new SpeechStream.Chunk(pcm, rate, passage, sentence, offset, view, passageStartMs));
+            waitNs += System.nanoTime() - before;
+        }
+    }
+
+    private static int gapSamples(int sampleRate, Reading.View view, int sentence) {
+        if (sentence + 1 >= view.sentences.size()) return sampleRate * 240 / 1000;
+        boolean sameParagraph = view.sentences.get(sentence + 1).paragraph
+                == view.sentences.get(sentence).paragraph;
+        return sampleRate * (sameParagraph ? 90 : 240) / 1000;
+    }
+
+    private static short[] toPcm(float[] samples, int skip, int gap) {
+        int count = Math.max(0, samples.length - skip);
+        short[] pcm = new short[count + gap];
+        for (int i = 0; i < count; i++) {
+            float value = Math.max(-1f, Math.min(1f, samples[skip + i]));
+            pcm[i] = (short) Math.round(value * 32767f);
+        }
+        return pcm;
+    }
+
+    private static short[] appendSilence(short[] samples, int skip, int gap) {
+        int count = Math.max(0, samples.length - skip);
+        short[] pcm = new short[count + gap];
+        if (count > 0) System.arraycopy(samples, skip, pcm, 0, count);
+        return pcm;
+    }
+
     private void waitUnlessPaused(int gen) {
         synchronized (pauseLock) {
-            while (paused && gen == generation) {
+            while (paused && gen == generation && !idleReleased) {
                 try {
                     pauseLock.wait(250);
                 } catch (InterruptedException e) {
@@ -618,40 +1379,35 @@ public final class Playback extends Service {
                 }
             }
         }
+        if (gen != generation || idleReleased) throw new CancellationException();
     }
 
-    private boolean advancePassage(int gen) throws IOException {
-        if (passageIndex + 1 < passages.size()) {
-            passageIndex++;
-            sentenceIndex = 0;
-            sentenceOffsetMs = 0;
-            positionInPassageMs = 0;
-            view = buildView(passageIndex, false);
-            saveResume();
-            publish();
-            return true;
-        }
-        return advanceChapter(gen);
+    /**
+     * Sleep timer "end of chapter" is a hard stop: the loop/finally path stops the service,
+     * releases audio focus/wake lock and publishes the status, so no async pause races it.
+     * Returns true once the flag has been consumed.
+     */
+    private boolean stopForSleepAtChapterEnd() {
+        if (!sleepAtChapterEnd) return false;
+        sleepAtChapterEnd = false;
+        sleepDeadline = 0;
+        status = "Đã dừng ở cuối chương theo hẹn giờ.";
+        return true;
     }
 
     private boolean advanceChapter(int gen) throws IOException {
-        if (sleepAtChapterEnd) {
-            sleepAtChapterEnd = false;
-            sleepDeadline = 0;
-            ui.post(() -> {
-                pause();
-                status = "Sleep timer stopped at the end of the chapter.";
-                publish();
-            });
-            return false;
-        }
+        if (stopForSleepAtChapterEnd()) return false;
         if (chapterIndex + 1 < chapters.size()) {
+            if (stopForSleepAtChapterEnd()) return false;
             chapterIndex++;
             loadChapter(chapters.get(chapterIndex), 0, 0, 0);
             publish();
             return true;
         }
+        // Never request or load the next chapter if the end-of-chapter sleep timer was selected.
+        if (stopForSleepAtChapterEnd()) return false;
         ChapterRow next = Importer.addNextChapter(library, book);
+        if (stopForSleepAtChapterEnd()) return false;
         if (next != null) {
             chapters = library.chapters(book.id);
             chapterIndex = chapters.size() - 1;
@@ -659,7 +1415,7 @@ public final class Playback extends Service {
             publish();
             return true;
         }
-        status = "Finished";
+        status = "Đã đọc xong";
         return false;
     }
 
@@ -668,72 +1424,83 @@ public final class Playback extends Service {
         return translation == null ? 0 : translation.revision;
     }
 
-    private Engine ensureEngine() throws IOException {
+    private Narration narration(String language) throws IOException {
+        if (!Language.VI.equals(language))
+            return new Narration(language, Language.systemVoiceId(language), Language.systemModelId(language),
+                    SystemNarrator.SAMPLE_RATE);
+        if (voiceId.isEmpty() && !voiceList.isEmpty()) voiceId = voiceList.get(0).id;
         String chosen = voiceId;
-        if (chosen.isEmpty() && !voiceList.isEmpty()) chosen = voiceList.get(0).id;
-        if (chosen.isEmpty()) throw new IOException("Install a narration model in Settings to listen.");
-        voiceId = chosen;
-        if (engine != null && chosen.equals(engineVoice) && models.isOpen(engine)) return engine;
-        if (engine != null) {
-            engine.close();
-            engine = null;
-        }
-        engine = models.open(chosen);
-        engineVoice = chosen;
-        return engine;
+        ModelStore.Pack pack = models.enginePack(chosen);
+        return new Narration(language, chosen, pack.id + "@" + pack.version,
+                pack.engine.equals("nano") ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE);
     }
 
-    private void playSegment(AudioStore.Segment segment, long startOffsetMs, int gen) throws IOException {
-        Wav.Info info = Wav.read(segment.file);
-        int sampleRate = info.sampleRate;
-        short[] samples = info.samples;
-        int start = (int) Math.max(0, Math.min(samples.length, startOffsetMs * sampleRate / 1000));
-        int frames = samples.length - start;
-        if (frames <= 0) return;
-        AudioTrack created = new AudioTrack.Builder().setAudioAttributes(audioAttributes)
-                .setAudioFormat(new AudioFormat.Builder().setSampleRate(sampleRate)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(frames * 2).build();
+    private void releaseSystemNarrator() {
+        SystemNarrator current = systemNarrator;
+        systemNarrator = null;
+        systemLanguage = null;
+        if (current != null) cleanup.execute(current::close);
+    }
+
+    /** Actual language of the text being narrated for the current mode and book. */
+    String narrationLanguage() {
+        if (book == null) return Language.VI;
+        JSONObject settings = library.settings(book);
+        String sample = "";
+        if (!passages.isEmpty())
+            sample = passages.get(Math.max(0, Math.min(passageIndex, passages.size() - 1)));
+        return Language.narration(mode, settings, sample);
+    }
+
+    boolean sameLanguage() {
+        if (book == null || chapter == null) return false;
+        String sample = passages.isEmpty() ? "" : passages.get(Math.max(0, Math.min(passageIndex, passages.size() - 1)));
+        JSONObject settings = library.settings(book);
+        return Language.same(Language.source(settings, sample), Language.target(settings));
+    }
+
+    /** Name shown in the reader and player for the effective narrator. */
+    String narrationName() {
+        String language = narrationLanguage();
+        if (!Language.VI.equals(language)) return "Android TTS · " + Language.label(language);
+        return voiceName(voiceId);
+    }
+
+    /** Applies a language, mode or translation-profile change and restarts narration if needed. */
+    void reloadBookSettings() {
+        if (book == null) return;
+        applyBookSettings(book);
         try {
-            if (created.write(samples, start, frames, AudioTrack.WRITE_BLOCKING) != frames)
-                throw new IOException("Could not write audio.");
-            float currentSpeed = speed;
-            created.setPlaybackParams(new PlaybackParams().setSpeed(currentSpeed));
-            synchronized (pauseLock) {
-                track = created;
-                if (!paused) created.play();
-            }
-            long lastSave = System.currentTimeMillis();
-            while (gen == generation) {
-                if (paused) waitUnlessPaused(gen);
-                if (gen != generation) break;
-                int head = created.getPlaybackHeadPosition();
-                if (head >= frames) break;
-                sentenceOffsetMs = startOffsetMs + (long) head * 1000 / sampleRate;
-                positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
-                if (System.currentTimeMillis() - lastSave > 3000) {
-                    lastSave = System.currentTimeMillis();
-                    saveResume();
-                    publish();
-                }
-                try {
-                    Thread.sleep(40);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
-        } finally {
-            synchronized (pauseLock) {
-                if (track == created) track = null;
-            }
-            try {
-                created.stop();
-            } catch (IllegalStateException ignored) {
-                // Already stopped.
-            }
-            created.release();
+            view = buildView(passageIndex, false);
+            clampPositionToView();
+        } catch (IOException ignored) {
+            // Keep the current view.
         }
+        if (playing) restart(true); else publish();
+    }
+
+    /** Pronunciation overrides are revision-keyed; drop the live session so new audio is used. */
+    void onPronunciationChanged() {
+        if (playing) restart(true);
+        else publish();
+    }
+
+    private Engine ensureEngine(Narration narrator) throws IOException {
+        String language = narrator.language();
+        if (!Language.VI.equals(language)) {
+            if (systemNarrator == null || !language.equals(systemLanguage)) {
+                releaseEngine();
+                systemNarrator = new SystemNarrator(this, language);
+                systemLanguage = language;
+            }
+            return systemNarrator;
+        }
+        String chosen = narrator.voiceId();
+        if (engine != null && chosen.equals(engineVoice) && models.isOpen(engine)) return engine;
+        releaseEngine();
+        engine = models.openLeased(chosen);
+        engineVoice = chosen;
+        return engine;
     }
 
     private long positionBeforeSentence() {
@@ -745,25 +1512,23 @@ public final class Playback extends Service {
         return total;
     }
 
-    private void releaseTrack() {
-        synchronized (pauseLock) {
-            if (track != null) {
-                try {
-                    track.pause();
-                    track.flush();
-                } catch (IllegalStateException ignored) {
-                    // Already released.
-                }
-                track.release();
-                track = null;
-            }
+    private void clampPositionToView() {
+        Reading.View current = view;
+        if (current == null || current.sentences.isEmpty()) {
+            sentenceIndex = 0;
+            sentenceOffsetMs = 0;
+            positionInPassageMs = 0;
+            return;
         }
+        if (sentenceIndex < 0 || sentenceIndex >= current.sentences.size()) sentenceIndex = 0;
+        sentenceOffsetMs = Math.min(sentenceOffsetMs, estimate(current.sentences.get(sentenceIndex).text));
+        positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
     }
 
     private void requestFocus() {
         if (getSystemService(AudioManager.class).requestAudioFocus(focus)
                 != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            status = "Audio is busy. Try again in a moment.";
+            status = "Âm thanh đang bận. Vui lòng thử lại sau.";
         }
     }
 
@@ -772,16 +1537,19 @@ public final class Playback extends Service {
     }
 
     private void error(Exception e) {
+        invalidateSeeks();
         playing = false;
         paused = false;
-        releaseTrack();
+        idleReleased = false;
+        cancelIdleRelease();
+        stopSession();
+        releaseEngine();
         music.setDucked(false);
         music.pause();
         abandonFocus();
         if (wake.isHeld()) wake.release();
-        status = e.getMessage() == null || e.getMessage().isEmpty()
-                ? "Narration stopped because of an unexpected error." : e.getMessage();
-        if (!(e instanceof IOException)) android.util.Log.e("ReadIt", e.getClass().getSimpleName(), e);
+        status = ErrorCodes.message(e);
+        if (!(e instanceof IOException)) android.util.Log.e("ReadIt", ErrorCodes.code(e), e);
         stopForeground(STOP_FOREGROUND_REMOVE);
         if (session != null) session.setActive(false);
         publish();
@@ -799,28 +1567,143 @@ public final class Playback extends Service {
     }
 
     void retranslateCurrent() {
-        if (book == null || chapter == null) return;
-        worker.execute(() -> {
-            status = "Retranslating…";
+        retryPassageInternal(passageIndex, true);
+    }
+
+    /**
+     * Explicit retry for one passage index. Targets only that index, never changes the reading
+     * position, keeps playback/settings intact, notifies the UI on success/failure, and never
+     * starts another request for a passage that is already complete or pending.
+     */
+    void retryPassage(int passage) {
+        retryPassageInternal(passage, false);
+    }
+
+    private void retryPassageInternal(int passage, boolean forceRetranslate) {
+        retryPassageInternal(passage, forceRetranslate, false);
+    }
+
+    private void retryPassageInternal(int passage, boolean forceRetranslate,
+                                      boolean playAfterSuccess) {
+        BookRow targetBook = book;
+        ChapterRow targetChapter = chapter;
+        List<String> list = passages;
+        if (loading || targetBook == null || targetChapter == null || list == null
+                || passage < 0 || passage >= list.size()) return;
+        final int targetPassage = passage;
+        final int targetGen = generation;
+        final String targetMode = mode;
+        if (skipIfTranslationAlreadyOwned(targetBook, targetChapter, targetPassage, targetGen,
+                targetMode, forceRetranslate, playAfterSuccess)) return;
+        status = "Đang dịch lại…";
+        publish();
+        try {
+            translateRetry.execute(() -> {
+                if (book != targetBook || chapter != targetChapter) return;
+                // Re-check on the executor: a prefetch or earlier retry may have completed while
+                // this task was queued, and an explicit retry must not issue a second paid request.
+                if (skipIfTranslationAlreadyOwned(targetBook, targetChapter, targetPassage, targetGen,
+                        targetMode, forceRetranslate, playAfterSuccess)) return;
+                try {
+                    translator.retranslate(targetBook, targetChapter, targetPassage,
+                            () -> book != targetBook || chapter != targetChapter);
+                } catch (CancellationException ignored) {
+                    if (book == targetBook && chapter == targetChapter) {
+                        if ("Đang dịch lại…".equals(status)) status = "";
+                        publish();
+                    }
+                    return;
+                } catch (Exception e) {
+                    if (book == targetBook && chapter == targetChapter) {
+                        status = ErrorCodes.message(e);
+                        publish();
+                    }
+                    return;
+                }
+                if (book != targetBook || chapter != targetChapter) return;
+                boolean sameMoment = generation == targetGen && passageIndex == targetPassage
+                        && Objects.equals(mode, targetMode);
+                if (sameMoment) {
+                    Reading.View updated = passageView(targetPassage);
+                    if (updated != null) {
+                        view = updated;
+                        clampPositionToView();
+                    }
+                    if ("Đang dịch lại…".equals(status)) status = "";
+                    boolean resume = resumeAfterRetry(blockedGen, blockedPassage, targetGen,
+                            targetPassage, generation, passageIndex, paused);
+                    if ((resume || playAfterSuccess) && !playing && !paused) {
+                        // Resume the narration that stopped at this passage, from the exact
+                        // sentence/offset saved there; lookahead is restarted by startPlayback.
+                        clearBlockedResume();
+                        startPlayback();
+                    } else if (playing) {
+                        restart(true);
+                    } else {
+                        publish();
+                    }
+                } else {
+                    if ("Đang dịch lại…".equals(status)) status = "";
+                    publish();
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            if ("Đang dịch lại…".equals(status)) status = "";
             publish();
-            try {
-                translator.retranslate(book, chapter, passageIndex, () -> false);
-                audio.invalidate(chapter.id, passageIndex);
-                view = buildView(passageIndex, false);
-                status = "";
-                if (playing) restart(true); else publish();
-            } catch (Exception e) {
-                error(e);
+        }
+    }
+
+    private boolean skipIfTranslationAlreadyOwned(BookRow targetBook, ChapterRow targetChapter,
+                                                  int targetPassage, int targetGen, String targetMode,
+                                                  boolean forceRetranslate, boolean playAfterSuccess) {
+        Library.Translation row = null;
+        try {
+            row = translator.state(targetBook, targetChapter, targetPassage);
+        } catch (RuntimeException ignored) {
+            // If state cannot be read, keep the explicit retry path; Translator re-checks in-flight.
+        }
+        if (!skipExplicitRetry(row, forceRetranslate)) return false;
+        if (book == targetBook && chapter == targetChapter) {
+            boolean sameMoment = generation == targetGen && passageIndex == targetPassage
+                    && Objects.equals(mode, targetMode);
+            if (sameMoment && !forceRetranslate) {
+                Reading.View updated = passageView(targetPassage);
+                if (updated != null) view = updated;
             }
-        });
+            if ("Đang dịch lại…".equals(status)) status = "";
+            if (playAfterSuccess && sameMoment && !playing && !paused) {
+                clearBlockedResume();
+                startPlayback();
+            } else {
+                publish();
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Starts playback at a passage/sentence (tap-to-play). The passage index is clamped, the
+     * target view is resolved locally, then the normal play checks apply before starting.
+     */
+    void playFrom(int passage, int sentence) {
+        if (loading || book == null || chapter == null || passages.isEmpty()) return;
+        int p = Math.max(0, Math.min(passage, passages.size() - 1));
+        Reading.View target = passageView(p);
+        int s = Math.max(0, sentence);
+        if (target != null) {
+            if (target.sentences.isEmpty()) s = 0;
+            else if (s >= target.sentences.size()) s = target.sentences.size() - 1;
+        }
+        seekTo(p, s, 0);
+        play();
     }
 
     void editCurrentTranslation(String text) {
         if (book == null || chapter == null) return;
         translator.edit(book, chapter, passageIndex, text);
-        audio.invalidate(chapter.id, passageIndex);
         try {
             view = buildView(passageIndex, false);
+            clampPositionToView();
         } catch (IOException ignored) {
             // Keep the old view if the text cannot be read.
         }
@@ -829,38 +1712,240 @@ public final class Playback extends Service {
 
     void regenerateCurrentAudio() {
         if (chapter == null) return;
-        audio.invalidate(chapter.id, passageIndex);
+        audio.invalidate(chapter.id, passageIndex, revisionOf(passageIndex));
         if (playing) restart(true); else {
-            status = "Audio cleared for this passage. Press play to regenerate.";
+            status = "Đã xóa âm thanh của đoạn này. Nhấn Phát để tạo lại.";
             publish();
         }
     }
 
+    /** Speaks a short sample with one installed VieNeu voice, or the system voice. */
+    void previewVoice(String voice, Consumer<String> done) {
+        String language = narrationLanguage();
+        String sample = Language.sample(language);
+        preview(voice, language, sample, done);
+    }
+
+    /** Speaks the supplied text with the effective narrator, used by name previews. */
+    void previewText(String text, Consumer<String> done) {
+        String language = narrationLanguage();
+        String chosen = voiceId;
+        preview(chosen, language, text, done);
+    }
+
+    private void preview(String voice, String language, String text, Consumer<String> done) {
+        if (playing && !paused) {
+            done.accept("Tạm dừng đọc để nghe thử giọng.");
+            return;
+        }
+        final String finalText = text == null || text.trim().isEmpty()
+                ? Language.sample(Language.VI.equals(language) ? Language.VI : language) : text.trim();
+        new Thread(() -> {
+            String problem = null;
+            try {
+                if (Language.VI.equals(language)) {
+                    String chosen = voice == null || voice.isEmpty() ? voiceId : voice;
+                    if (chosen.isEmpty()) throw new CodedFailure(ErrorCodes.E201);
+                    Engine previewEngine;
+                    try {
+                        previewEngine = models.openLeased(chosen);
+                    } catch (Exception e) {
+                        throw ensureEngineFailure(e);
+                    }
+                    try {
+                        float[] samples;
+                        try {
+                            samples = previewEngine.speak(finalText, chosen, () -> false);
+                        } catch (Exception e) {
+                            throw narrationFailure(e, ErrorCodes.E203);
+                        }
+                        try {
+                            playPreview(samples, previewEngine.sampleRate());
+                        } catch (Exception e) {
+                            throw narrationFailure(e, ErrorCodes.E204);
+                        }
+                    } finally {
+                        models.release(previewEngine);
+                        models.closeIfIdle(previewEngine);
+                    }
+                } else {
+                    try (SystemNarrator narrator = new SystemNarrator(this, language)) {
+                        float[] samples;
+                        try {
+                            samples = narrator.speak(finalText, Language.systemVoiceId(language), () -> false);
+                        } catch (Exception e) {
+                            throw narrationFailure(e, ErrorCodes.E203);
+                        }
+                        try {
+                            playPreview(samples, narrator.sampleRate());
+                        } catch (Exception e) {
+                            throw narrationFailure(e, ErrorCodes.E204);
+                        }
+                    } catch (Exception e) {
+                        if (e instanceof ErrorCodes.Coded) throw e;
+                        throw ensureEngineFailure(e);
+                    }
+                }
+            } catch (Exception e) {
+                problem = ErrorCodes.message(e);
+            }
+            String message = problem;
+            ui.post(() -> done.accept(message));
+        }, "readit-preview").start();
+    }
+
+    private void playPreview(float[] samples, int rate) throws IOException {
+        if (samples == null || samples.length == 0) throw new IOException("The voice produced no audio.");
+        int bytes = samples.length * 2;
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioAttributes(audioAttributes)
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(Math.max(4096, bytes))
+                .setTransferMode(AudioTrack.MODE_STATIC).build();
+        try {
+            short[] pcm = new short[samples.length];
+            for (int i = 0; i < samples.length; i++)
+                pcm[i] = (short) Math.round(Math.max(-1f, Math.min(1f, samples[i])) * 32767f);
+            if (track.write(pcm, 0, pcm.length) <= 0) throw new IOException("The preview could not be played.");
+            track.play();
+            try {
+                Thread.sleep((long) samples.length * 1000 / Math.max(1, rate) + 120);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        } finally {
+            try { track.stop(); } catch (IllegalStateException ignored) { }
+            track.release();
+        }
+    }
+
     private void restart(boolean auto) {
+        clearBlockedResume();
         boolean wasPlaying = playing;
+        boolean wasPaused = paused;
         generation++;
+        invalidateSeeks();
+        cancelIdleRelease();
         synchronized (pauseLock) { pauseLock.notifyAll(); }
-        releaseTrack();
+        stopSession();
         playing = false;
         paused = false;
-        if (auto && wasPlaying && !paused) startPlayback();
-        else {
-            try {
-                if (chapter != null) view = buildView(passageIndex, false);
-            } catch (IOException ignored) {
-                // Keep the previous view.
+        if (auto && wasPlaying && !wasPaused) {
+            startPlayback();
+        } else if (auto && wasPlaying && wasPaused) {
+            playing = true;
+            paused = true;
+            pausedAt = System.currentTimeMillis();
+            idleReleased = false;
+            scheduleIdleRelease();
+            if (chapter != null) {
+                Reading.View rebuilt = passageView(passageIndex);
+                if (rebuilt != null) view = rebuilt;
+            }
+            publish();
+        } else {
+            if (chapter != null) {
+                Reading.View rebuilt = passageView(passageIndex);
+                if (rebuilt != null) view = rebuilt;
             }
             publish();
         }
     }
 
     void seekTo(int passage, int sentence, long offsetMs) {
+        invalidateSeeks();
+        applySeek(passage, sentence, offsetMs);
+    }
+
+    private void applySeek(int passage, int sentence, long offsetMs) {
         if (book == null || chapter == null || passages.isEmpty()) return;
         passageIndex = Math.max(0, Math.min(passage, passages.size() - 1));
         sentenceIndex = Math.max(0, sentence);
         sentenceOffsetMs = Math.max(0, offsetMs);
+        Reading.View rebuilt = passageView(passageIndex);
+        if (rebuilt != null) view = rebuilt;
+        if (view != null && sentenceIndex >= view.sentences.size()) sentenceIndex = 0;
+        positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
         saveResume();
         restart(true);
+    }
+
+    /**
+     * Maps a waveform fraction on the seek worker. Only the latest request is kept; stale
+     * completions are discarded by serial/epoch checks. One dedicated thread, never one per
+     * drag, so rapid seeks cannot pile up.
+     */
+    void seekChapterFraction(float fraction) {
+        if (passages.isEmpty() || chapter == null || book == null) return;
+        long epoch = seekEpoch.get();
+        long serial = seekSerial.incrementAndGet();
+        SeekRequest request = new SeekRequest(epoch, serial, Math.max(0f, Math.min(1f, fraction)),
+                book, chapter, mode, new ArrayList<>(passages));
+        pendingSeek.set(request);
+        if (seekPumpRunning.compareAndSet(false, true)) {
+            try {
+                seekExec.execute(this::runSeekPump);
+            } catch (RejectedExecutionException ignored) {
+                seekPumpRunning.set(false);
+            }
+        }
+    }
+
+    private void runSeekPump() {
+        while (true) {
+            SeekRequest request = pendingSeek.getAndSet(null);
+            if (request == null) {
+                seekPumpRunning.set(false);
+                if (pendingSeek.get() != null && seekPumpRunning.compareAndSet(false, true)) continue;
+                return;
+            }
+            if (request.epoch != seekEpoch.get() || request.serial != seekSerial.get()) continue;
+            int[] result = mapSeek(request);
+            if (result == null) continue;
+            if (request.epoch != seekEpoch.get() || request.serial != seekSerial.get()) continue;
+            final int passage = result[0];
+            final int sentence = result[1];
+            final long offset = result[2];
+            ui.post(() -> {
+                if (request.epoch != seekEpoch.get() || request.serial != seekSerial.get()) return;
+                if (book != request.book || chapter != request.chapter) return;
+                if (request.mode == null || !request.mode.equals(mode)) return;
+                applySeek(passage, sentence, offset);
+            });
+        }
+    }
+
+    private int[] mapSeek(SeekRequest request) {
+        if (request.passages.isEmpty()) return null;
+        long total = 0;
+        for (String passage : request.passages) total += Math.max(700, passage.length() * 55L);
+        long target = (long) (total * request.fraction);
+        long cursor = 0;
+        for (int p = 0; p < request.passages.size(); p++) {
+            if (request.epoch != seekEpoch.get() || request.serial != seekSerial.get()) return null;
+            long duration = Math.max(700, request.passages.get(p).length() * 55L);
+            if (target < cursor + duration || p == request.passages.size() - 1) {
+                long offset = Math.max(0, Math.min(duration, target - cursor));
+                try {
+                    Reading.View targetView = Reading.build(request.passages.get(p),
+                            translator.existing(request.book, request.chapter, p), request.mode);
+                    long within = 0;
+                    for (int i = 0; i < targetView.sentences.size(); i++) {
+                        long sentenceDuration = estimate(targetView.sentences.get(i).text);
+                        if (offset < within + sentenceDuration || i == targetView.sentences.size() - 1) {
+                            return new int[]{p, i, (int) Math.max(0, offset - within)};
+                        }
+                        within += sentenceDuration;
+                    }
+                } catch (Exception ignored) {
+                    // Fall back to the start of the passage.
+                }
+                return new int[]{p, 0, 0};
+            }
+            cursor += duration;
+        }
+        return new int[]{0, 0, 0};
     }
 
     void nextSentence() {
@@ -888,19 +1973,21 @@ public final class Playback extends Service {
         if (chapterIndex + 1 < chapters.size()) {
             openChapter(chapters.get(chapterIndex + 1).id, 0, 0, 0);
         } else {
-            worker.execute(() -> {
+            final BookRow targetBook = book;
+            sourceExec.execute(() -> {
                 try {
-                    ChapterRow next = Importer.addNextChapter(library, book);
+                    ChapterRow next = Importer.addNextChapter(library, targetBook);
                     if (next == null) {
-                        status = "This is the last chapter.";
+                        status = "Đây là chương cuối.";
                         publish();
                         return;
                     }
-                    chapters = library.chapters(book.id);
+                    if (book != targetBook) return;
+                    chapters = library.chapters(targetBook.id);
                     chapterIndex = chapters.size() - 1;
                     openChapter(next.id, 0, 0, 0);
                 } catch (Exception e) {
-                    error(e);
+                    if (book == targetBook) error(e);
                 }
             });
         }
@@ -941,10 +2028,9 @@ public final class Playback extends Service {
         library.setResume(currentBook.id, currentChapter.id, passageIndex, sentenceIndex, sentenceOffsetMs);
     }
 
-    // ---------------------------------------------------------------------- settings
-
     void setVoice(String id) {
-        if (id == null || id.equals(voiceId)) return;
+        if (id == null || id.isEmpty() || id.equals(voiceId)) return;
+        if (!validVoice(id)) return;
         voiceId = id;
         prefs.put("voice", id);
         if (book != null) {
@@ -963,6 +2049,8 @@ public final class Playback extends Service {
     void setMode(String value) {
         String chosen = Reading.mode(value);
         if (chosen.equals(mode)) return;
+        invalidateSeeks();
+        clearBlockedResume();
         mode = chosen;
         status = "";
         prefs.put("mode", chosen);
@@ -975,18 +2063,17 @@ public final class Playback extends Service {
             }
             library.saveSettings(book, settings);
         }
-        if (playing) restart(true);
-        else {
-            try {
-                view = buildView(passageIndex, false);
-            } catch (IOException ignored) {
-                // No text change.
-            }
-            publish();
+        try {
+            view = buildView(passageIndex, false);
+            clampPositionToView();
+        } catch (IOException ignored) {
+            // No text change.
         }
+        if (playing) restart(true); else publish();
     }
 
     void setSpeed(float value) {
+        if (!Float.isFinite(value)) return;
         speed = Math.max(0.5f, Math.min(2.5f, value));
         prefs.put("speed", speed);
         if (book != null) {
@@ -998,16 +2085,85 @@ public final class Playback extends Service {
             }
             library.saveSettings(book, settings);
         }
-        synchronized (pauseLock) {
-            if (track != null && !paused) {
-                try {
-                    track.setPlaybackParams(new PlaybackParams().setSpeed(speed));
-                } catch (RuntimeException ignored) {
-                    // Some devices reject an immediate speed change; next sentence uses the new value.
-                }
+        SpeechStream current = stream;
+        if (current != null && !paused) current.setSpeed(speed);
+        publish();
+    }
+
+    float narrationVolume() { return narrationVolume; }
+
+    void setNarrationVolume(float value) {
+        if (!Float.isFinite(value)) return;
+        narrationVolume = Math.max(0f, Math.min(1f, value));
+        prefs.put("narrationVolume", narrationVolume);
+        SpeechStream current = stream;
+        if (current != null) current.setVolume(narrationVolume);
+        if (book != null) {
+            JSONObject settings = library.settings(book);
+            try {
+                settings.put("narrationVolume", (double) narrationVolume);
+            } catch (JSONException ignored) {
+                // Primitive value.
             }
+            library.saveSettings(book, settings);
         }
         publish();
+    }
+
+    boolean musicDucking() { return musicDucking; }
+
+    void setMusicLoop(boolean value) {
+        music.setLoop(value);
+        if (book != null) {
+            JSONObject settings = library.settings(book);
+            try { settings.put("musicLoop", value); } catch (JSONException ignored) { }
+            library.saveSettings(book, settings);
+        }
+    }
+
+    void setMusicDucking(boolean value) {
+        musicDucking = value;
+        prefs.put("musicDucking", value ? 1f : 0f);
+        music.setDuckingEnabled(value);
+        if (book != null) {
+            JSONObject settings = library.settings(book);
+            try {
+                settings.put("musicDucking", value);
+            } catch (JSONException ignored) {
+                // Primitive value.
+            }
+            library.saveSettings(book, settings);
+        }
+        publish();
+    }
+
+    int musicTrackCount() { return music.trackCount(); }
+
+    String musicTrackName(int index) { return music.name(index); }
+
+    String currentMusicName() { return music.currentName(); }
+
+    int currentMusicIndex() { return music.currentIndex(); }
+
+    void playMusicTrack(int index) {
+        if (stream == null && music.trackCount() == 0) return;
+        music.playAt(index);
+        music.setDucked(playing && !paused && musicDucking);
+    }
+
+    /** Chapter timeline used by the player waveform and its time labels. */
+    long chapterDurationMs() {
+        long total = 0;
+        for (String passage : passages) total += Math.max(700, passage.length() * 55L);
+        return total;
+    }
+
+    long chapterPositionMs() {
+        long total = 0;
+        for (int i = 0; i < passageIndex && i < passages.size(); i++)
+            total += Math.max(700, passages.get(i).length() * 55L);
+        total += positionInPassageMs;
+        return Math.max(0, Math.min(chapterDurationMs(), total));
     }
 
     void setSleepTimer(int minutes) {
@@ -1038,7 +2194,7 @@ public final class Playback extends Service {
                 sleepDeadline = 0;
                 sleepMinutes = 0;
                 pause();
-                status = "Sleep timer finished.";
+                status = "Đã hết giờ nghe.";
                 publish();
             } else {
                 ui.postDelayed(this, Math.min(60_000L, Math.max(1000L, remaining)));
@@ -1048,6 +2204,21 @@ public final class Playback extends Service {
 
     int sleepMinutes() { return sleepMinutes; }
     boolean sleepAtChapterEnd() { return sleepAtChapterEnd; }
+
+    void setMusicVolume(float value) {
+        if (!Float.isFinite(value)) return;
+        float volume = Math.max(0f, Math.min(1f, value));
+        music.setVolume(volume);
+        if (book != null) {
+            JSONObject settings = library.settings(book);
+            try {
+                settings.put("musicVolume", (double) volume);
+            } catch (JSONException ignored) {
+                // Finite primitive value.
+            }
+            library.saveSettings(book, settings);
+        }
+    }
 
     void setMusic(List<String> uris, boolean loop, float volume) {
         music.setPlaylist(uris);
@@ -1075,7 +2246,7 @@ public final class Playback extends Service {
     // -------------------------------------------------------------------- media/UI
 
     void refreshVoices() {
-        worker.execute(() -> {
+        sourceExec.execute(() -> {
             refreshVoiceList();
             publish();
         });
@@ -1092,7 +2263,7 @@ public final class Playback extends Service {
 
     String voiceName(String id) {
         for (Voice voice : voiceList) if (voice.id.equals(id)) return voice.name;
-        return "No narrator";
+        return "Chưa chọn giọng";
     }
 
     String chapterTitle() {
@@ -1118,7 +2289,8 @@ public final class Playback extends Service {
 
     private Notification notification() {
         String title = book == null ? "ReadIt" : book.title;
-        String text = chapter == null ? voiceName(voiceId) : chapter.title + " · " + voiceName(voiceId);
+        String narrator = book == null ? voiceName(voiceId) : narrationName();
+        String text = chapter == null ? narrator : chapter.title + " · " + narrator;
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title)
@@ -1128,10 +2300,10 @@ public final class Playback extends Service {
                         new Intent(this, Reader.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                         PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(playing);
-        builder.addAction(action(android.R.drawable.ic_media_previous, "Previous", ACTION_PREVIOUS, 1));
+        builder.addAction(action(android.R.drawable.ic_media_previous, "Câu trước", ACTION_PREVIOUS, 1));
         builder.addAction(action(paused ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause,
-                paused ? "Play" : "Pause", ACTION_TOGGLE, 2));
-        builder.addAction(action(android.R.drawable.ic_media_next, "Next", ACTION_NEXT, 3));
+                paused ? "Phát" : "Tạm dừng", ACTION_TOGGLE, 2));
+        builder.addAction(action(android.R.drawable.ic_media_next, "Câu sau", ACTION_NEXT, 3));
         return builder.build();
     }
 
@@ -1146,7 +2318,7 @@ public final class Playback extends Service {
         if (book == null) return;
         session.setMetadata(new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, book.title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, voiceName(voiceId))
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, book == null ? voiceName(voiceId) : narrationName())
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, chapter == null ? "" : chapter.title).build());
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_NEXT
@@ -1164,22 +2336,33 @@ public final class Playback extends Service {
         generation++;
         playing = false;
         paused = false;
+        idleReleased = false;
+        cancelIdleRelease();
         synchronized (pauseLock) { pauseLock.notifyAll(); }
-        releaseTrack();
+        invalidateSeeks();
+        seekExec.shutdownNow();
+        stopSession();
+        releaseEngine();
         music.close();
         abandonFocus();
         if (wake.isHeld()) wake.release();
+        try {
+            getApplicationContext().unregisterComponentCallbacks(memoryWatcher);
+        } catch (IllegalArgumentException ignored) {
+            // Not registered.
+        }
         try {
             unregisterReceiver(unplugged);
         } catch (IllegalArgumentException ignored) {
             // Not registered.
         }
         session.release();
-        worker.execute(() -> {
-            if (engine != null) engine.close();
-        });
         worker.shutdown();
-        synth.shutdownNow();
+        prefetchToken.incrementAndGet();
+        prefetch.shutdownNow();
+        translateRetry.shutdownNow();
+        sourceExec.shutdownNow();
+        cleanup.shutdown();
         super.onDestroy();
     }
 }

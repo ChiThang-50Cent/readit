@@ -11,6 +11,7 @@ final class Core {
     final Translator translator;
     final ModelStore models;
     final AudioStore audio;
+    volatile boolean narrating;
 
     private Core(Context context) {
         Context app = context.getApplicationContext();

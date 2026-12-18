@@ -3,6 +3,9 @@ package vn.readit;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Enumeration;
@@ -127,41 +130,16 @@ final class TurboNpz {
 
     /** Streams the payload, decoding little-endian float32 without a full byte-array copy. */
     private static void readFloats(InputStream in, float[] out, String name) throws IOException {
-        byte[] buffer = new byte[BUFFER];
-        byte[] carry = new byte[4];
-        int carryLen = 0;
-        int index = 0;
-        for (int n; (n = in.read(buffer)) != -1; ) {
-            int offset = 0;
-            if (carryLen > 0) {
-                int take = Math.min(4 - carryLen, n);
-                System.arraycopy(buffer, 0, carry, carryLen, take);
-                carryLen += take;
-                offset += take;
-                if (carryLen == 4) {
-                    if (index >= out.length) throw new IOException("NPY payload too long: " + name);
-                    out[index++] = floatAt(carry, 0);
-                    carryLen = 0;
-                }
-            }
-            for (; offset + 4 <= n; offset += 4) {
-                if (index >= out.length) throw new IOException("NPY payload too long: " + name);
-                out[index++] = floatAt(buffer, offset);
-            }
-            if (offset < n) {
-                carryLen = n - offset;
-                System.arraycopy(buffer, offset, carry, 0, carryLen);
-            }
+        byte[] buffer = new byte[Math.min(BUFFER, out.length * Float.BYTES)];
+        FloatBuffer floats = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        for (int offset = 0; offset < out.length; ) {
+            int count = Math.min(floats.capacity(), out.length - offset);
+            readFully(in, buffer, 0, count * Float.BYTES, name);
+            floats.rewind();
+            floats.get(out, offset, count);
+            offset += count;
         }
-        if (index != out.length || carryLen != 0) throw new IOException("NPY payload size mismatch: " + name);
-    }
-
-    private static float floatAt(byte[] bytes, int offset) {
-        int bits = (bytes[offset] & 0xff)
-                | (bytes[offset + 1] & 0xff) << 8
-                | (bytes[offset + 2] & 0xff) << 16
-                | (bytes[offset + 3] & 0xff) << 24;
-        return Float.intBitsToFloat(bits);
+        if (in.read() != -1) throw new IOException("NPY payload too long: " + name);
     }
 
     private static int readFully(InputStream in, byte[] buffer, int offset, int length, String name)

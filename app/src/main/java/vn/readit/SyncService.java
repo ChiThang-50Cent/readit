@@ -2,70 +2,97 @@ package vn.readit;
 
 import android.app.job.JobParameters;
 import android.app.job.JobService;
-import android.content.Context;
+import android.os.PowerManager;
 
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Runs queued download jobs with the constraints that were attached when they were scheduled. */
+/** Runs each download under its own scheduler constraints, one at a time. */
 public final class SyncService extends JobService {
-    private final AtomicBoolean running = new AtomicBoolean();
-    private volatile boolean stopped;
-    private volatile long currentJob;
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private final ConcurrentHashMap<Integer, AtomicBoolean> stops = new ConcurrentHashMap<>();
 
     @Override public boolean onStartJob(JobParameters params) {
-        if (!running.compareAndSet(false, true)) return true;
-        stopped = false;
-        Thread thread = new Thread(() -> {
-            try {
-                Library library = Core.get(this).library;
-                while (!stopped) {
-                    Library.JobRow job = Downloads.nextQueued(library);
-                    if (job == null) break;
-                    currentJob = job.id;
-                    try {
-                        library.updateJob(job.id, "running", 0, 0, "Preparing…");
-                        Core core = Core.get(this);
-                        Downloads.process(this, core.library, core.translator, core.models, core.audio,
-                                core.gemini, job, params, () -> stopped);
-                    } catch (CancellationException e) {
-                        library.updateJob(job.id, "paused", progress(library, job.id), total(library, job.id),
-                                "Paused");
-                    } catch (Exception e) {
-                        library.updateJob(job.id, "failed", progress(library, job.id), total(library, job.id),
-                                e.getMessage() == null ? "Download failed." : e.getMessage());
-                    } finally {
-                        currentJob = 0;
-                    }
-                }
-                Downloads.schedule(this, Core.get(this).library);
-            } finally {
-                running.set(false);
-                jobFinished(params, false);
-            }
-        }, "readit-download");
-        thread.start();
+        AtomicBoolean stopped = new AtomicBoolean();
+        stops.put(params.getJobId(), stopped);
+        WORKER.execute(() -> runJob(params, stopped));
         return true;
     }
 
-    private static int progress(Library library, long id) {
-        Library.JobRow job = library.job(id);
-        return job == null ? 0 : job.progress;
+    private void runJob(JobParameters params, AtomicBoolean stopped) {
+        Core core = Core.get(this);
+        Library library = core.library;
+        long id = params.getExtras().getLong(Downloads.JOB_EXTRA, 0);
+        boolean retry = false;
+        try {
+            Library.JobRow job;
+            synchronized (Downloads.class) {
+                job = library.job(id);
+                if (stopped.get() || job == null
+                        || !(job.state.equals("queued") || job.state.equals("running"))) return;
+                if (hot() || (core.narrating && Downloads.AUDIOBOOK.equals(job.level))) {
+                    if (job.state.equals("running"))
+                        library.updateJob(id, "queued", job.progress, job.total, "Đang chờ tiếp tục");
+                    retry = true;
+                    return;
+                }
+                library.updateJob(id, "running", job.progress, job.total, "Đang chuẩn bị…");
+            }
+            boolean audio = Downloads.AUDIOBOOK.equals(job.level);
+            Downloads.process(this, library, core.translator, core.models, core.audio,
+                    core.gemini, job, () -> stopped.get() || (audio && core.narrating) || hot());
+        } catch (Downloads.NetworkDeferred e) {
+            requeue(library, id, "Đang chờ kết nối mạng");
+            retry = true;
+        } catch (CancellationException e) {
+            requeue(library, id, "Đang chờ tiếp tục");
+            retry = true;
+        } catch (Exception e) {
+            synchronized (Downloads.class) {
+                Library.JobRow job = library.job(id);
+                if (job != null && job.state.equals("running")) {
+                    if (stopped.get() || hot()) {
+                        library.updateJob(id, "queued", job.progress, job.total, "Đang chờ tiếp tục");
+                        retry = true;
+                    } else {
+                        library.updateJob(id, "failed", job.progress, job.total, ErrorCodes.message(e));
+                    }
+                }
+            }
+        } finally {
+            stops.remove(params.getJobId(), stopped);
+            if (!stopped.get()) jobFinished(params, retry);
+        }
     }
 
-    private static int total(Library library, long id) {
-        Library.JobRow job = library.job(id);
-        return job == null ? 0 : job.total;
+    private void requeue(Library library, long id, String detail) {
+        synchronized (Downloads.class) {
+            Library.JobRow job = library.job(id);
+            if (job != null && job.state.equals("running"))
+                library.updateJob(id, "queued", job.progress, job.total, detail);
+        }
+    }
+
+    // Engine cancellation is checked several times per frame. Avoid a Binder call on each check.
+    private long nextThermalCheck;
+    private boolean tooHot;
+
+    private boolean hot() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now >= nextThermalCheck) {
+            tooHot = getSystemService(PowerManager.class).getCurrentThermalStatus()
+                    >= PowerManager.THERMAL_STATUS_MODERATE;
+            nextThermalCheck = now + 1000;
+        }
+        return tooHot;
     }
 
     @Override public boolean onStopJob(JobParameters params) {
-        stopped = true;
-        Library library = Core.get(this).library;
-        if (currentJob != 0) {
-            Library.JobRow job = library.job(currentJob);
-            if (job != null && job.state.equals("running"))
-                library.updateJob(currentJob, "paused", job.progress, job.total, "Paused");
-        }
-        return false;
+        AtomicBoolean stopped = stops.get(params.getJobId());
+        if (stopped != null) stopped.set(true);
+        return true;
     }
 }

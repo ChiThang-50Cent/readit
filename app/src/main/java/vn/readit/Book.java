@@ -38,6 +38,10 @@ public final class Book {
     public final String title;
     public final String text;
     public final String next;
+    /** Absolute URL of the source cover image, or null. Never bundled in the APK. */
+    public final String coverUrl;
+    /** Absolute URL of an interior illustration used for the immersive hero, or null. */
+    public final String heroUrl;
     final List<Integer> chapterOffsets = new ArrayList<>();
     final List<String> chapters = new ArrayList<>();
     private static final java.util.regex.Pattern HEADING = java.util.regex.Pattern.compile(
@@ -49,9 +53,15 @@ public final class Book {
     private static final int MAX_TEXT = 8 * 1024 * 1024;
 
     Book(String title, String text, String next) {
+        this(title, text, next, null, null);
+    }
+
+    Book(String title, String text, String next, String coverUrl, String heroUrl) {
         this.title = title;
         this.text = text;
         this.next = next;
+        this.coverUrl = coverUrl;
+        this.heroUrl = heroUrl;
         java.util.regex.Matcher headings = HEADING.matcher(text);
         while (headings.find()) {
             chapterOffsets.add(headings.start());
@@ -92,7 +102,8 @@ public final class Book {
             Element content = readableContent(doc);
             String body = plainText(content);
             if (body.isEmpty()) throw new IOException("No readable text found. Try pasting the chapter instead.");
-            return new Book(title, body, next);
+            String[] images = images(doc, actualUrl);
+            return new Book(title, body, next, images[0], images[1]);
         } catch (IllegalArgumentException e) {
             throw new IOException("Check the link and try again.", e);
         } catch (IOException e) {
@@ -133,11 +144,114 @@ public final class Book {
                 String text = plainText(doc.body());
                 if (text.isEmpty() || text.contains("{:this.app."))
                     throw new IOException("Could not read this Slime Reader volume.");
-                return new Book("Slime Reader · " + entry.getString("name").split(" - ")[0], text, "");
+                String[] images = images(doc, origin + path);
+                return new Book("Slime Reader · " + entry.getString("name").split(" - ")[0], text,
+                        "", images[0], images[1]);
             }
             throw new IOException("This volume is not in Slime Reader.");
         } catch (JSONException e) { throw new IOException("Could not load the Slime Reader catalog.", e); }
     }
+    /** Resolves the source page and returns {cover, hero} image URLs without downloading the text. */
+    public static String[] artwork(String url) throws IOException {
+        if (!isWebUrl(url)) return new String[]{null, null};
+        try {
+            URI address = URI.create(url);
+            if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
+                String id = address.getPath().split("/", 4)[2];
+                String origin = "https://tensurafan.github.io";
+                JSONArray volumes = new JSONArray(Jsoup.connect(origin + "/ln/volumes.json")
+                        .timeout(15000).ignoreContentType(true).execute().body());
+                for (int i = 0; i < volumes.length(); i++) {
+                    JSONObject entry = volumes.getJSONObject(i);
+                    if (!id.equals(entry.optString("id"))) continue;
+                    String path = entry.getString("path");
+                    if (!path.startsWith("/ln/")) throw new IOException("Invalid volume link.");
+                    // Read just the head of the volume page: the cover and first illustration
+                    // appear near the top and a full DOM parse is needlessly expensive here.
+                    String html = head(origin + path, 700_000);
+                    return slimeImages(html, origin + path);
+                }
+                return new String[]{null, null};
+            }
+            Document doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (compatible; ReadIt/1.0)")
+                    .timeout(20000).maxBodySize(MAX_ENTRY).followRedirects(true).get();
+            return images(doc, doc.location());
+        } catch (JSONException | IllegalArgumentException e) {
+            throw new IOException("Could not read the artwork from this link.", e);
+        }
+    }
+
+    private static String head(String url, int limit) throws IOException {
+        java.net.HttpURLConnection connection = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(25000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; ReadIt/1.0)");
+        try (java.io.InputStream in = connection.getInputStream()) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[16384];
+            int total = 0;
+            for (int read; (read = in.read(buffer)) >= 0 && total < limit; ) {
+                total += read;
+                out.write(buffer, 0, read);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static String[] slimeImages(String html, String base) {
+        String cover = null, hero = null;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(?:src|data-src)=\"([^\"]*(?:illustrations|title_cards)/[^\"]+)\"")
+                .matcher(html);
+        while (matcher.find()) {
+            String raw = matcher.group(1);
+            String resolved;
+            try {
+                resolved = new URI(base).resolve(raw.replace(" ", "%20")).toString();
+            } catch (RuntimeException | java.net.URISyntaxException e) {
+                continue;
+            }
+            String lower = resolved.toLowerCase(Locale.ROOT);
+            if (cover == null && lower.contains("cover")) cover = resolved;
+            else if (hero == null && lower.contains("insert")) hero = resolved;
+            if (cover != null && hero != null) break;
+        }
+        if (cover == null && hero != null) { cover = hero; hero = null; }
+        if (hero == null) hero = cover;
+        return new String[]{cover, hero};
+    }
+
+    /** Reads og:image and the first interior illustration from an already loaded page. */
+    static String[] images(Document doc, String base) {
+        String cover = null, hero = null;
+        for (Element meta : doc.select("meta[property=og:image], meta[name=twitter:image], link[rel=image_src]")) {
+            String value = meta.hasAttr("content") ? meta.attr("content") : meta.attr("href");
+            try {
+                cover = URI.create(base).resolve(value).toString();
+            } catch (RuntimeException ignored) {
+                // Try the next candidate.
+            }
+            if (cover != null && !cover.isEmpty()) break;
+        }
+        for (Element image : doc.select("img.full, article img, main img, #content img")) {
+            String src = image.absUrl("src");
+            if (src.isEmpty()) continue;
+            String lower = src.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("data:")) continue;
+            if (cover == null && (lower.contains("cover") || lower.contains("poster"))) cover = src;
+            else if (hero == null && !lower.contains("cover")) hero = src;
+        }
+        if (cover == null && hero != null) {
+            cover = hero;
+            hero = null;
+        }
+        if (hero == null) hero = cover;
+        return new String[]{cover, hero};
+    }
+
     public static Book file(Context c, Uri uri) throws IOException {
         if (c == null || uri == null) throw new IOException("Could not open the file.");
         String name = fileName(c, uri);

@@ -5,21 +5,31 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.nio.file.Files;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -34,6 +44,20 @@ import javax.net.ssl.HttpsURLConnection;
 final class Gemini {
     static final String MODEL = "gemini-3.5-flash-lite";
     private static final String ALIAS = "readit-gemini";
+    // Structured output with paragraph-aligned strings can be slow on a bad mobile link. Give
+    // the request enough time to finish once it has been paid for; cancellation still stops
+    // waiting in the caller because Request runs on a worker and the future is polled.
+    private static final int CONNECT_TIMEOUT_MS = 15000;
+    private static final int READ_TIMEOUT_MS = 120000;
+    private static final int ERROR_BODY_LIMIT = 8192;
+    private static final int RESPONSE_BODY_LIMIT = 2_000_000;
+    // Confirmed transient 5xx responses are the only failures retried automatically. One initial
+    // attempt plus two bounded retries keeps a transient overload from permanently failing a
+    // passage while never duplicating an uncertain, timed-out, quota, auth or malformed outcome.
+    static final int MAX_HTTP_ATTEMPTS = 3;
+    static final long RETRY_BASE_DELAY_MS = 1000L;
+    static final long RETRY_MAX_DELAY_MS = 60_000L;
+    private static final long RETRY_WAIT_SLICE_MS = 50L;
     private static final String LEGACY_PROMPT =
             "Translate the supplied English novel excerpt into fluent Vietnamese. Preserve names, meaning,"
                     + " dialogue, paragraph breaks and narrative tone. Return only the translation, no markdown."
@@ -41,17 +65,46 @@ final class Gemini {
     private static final String ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
 
-    static final class Failure extends IOException {
+    static final class Failure extends IOException implements ErrorCodes.Coded {
         final boolean sent;
+        final String code;
+        /** Safe HTTP status for a confirmed response, or 0 for transport/parse failures. */
+        final int httpStatus;
+        /** Raw Retry-After header value for a confirmed HTTP failure; never logged. */
+        final String retryAfter;
 
         Failure(String message, boolean sent) {
-            super(message);
-            this.sent = sent;
+            this(sent ? ErrorCodes.E108 : ErrorCodes.E101, message, sent, null);
         }
 
         Failure(String message, boolean sent, Throwable cause) {
+            this(sent ? ErrorCodes.E108 : ErrorCodes.E101, message, sent, cause);
+        }
+
+        Failure(String code, String message, boolean sent) {
+            this(code, message, sent, null);
+        }
+
+        Failure(String code, String message, boolean sent, Throwable cause) {
+            this(code, message, sent, cause, 0, null);
+        }
+
+        Failure(String code, String message, boolean sent, Throwable cause, int httpStatus,
+                String retryAfter) {
             super(message, cause);
+            this.code = ErrorCodes.normalize(code);
             this.sent = sent;
+            this.httpStatus = httpStatus;
+            this.retryAfter = retryAfter;
+        }
+
+        @Override public String errorCode() {
+            return code;
+        }
+
+        /** True only when the request may have reached the provider and been billed. */
+        boolean uncertain() {
+            return sent && ErrorCodes.E108.equals(code);
         }
     }
 
@@ -66,10 +119,12 @@ final class Gemini {
     }
 
     private final SharedPreferences prefs;
+    private final SharedPreferences settings;
     private final File cache;
 
     Gemini(Context context) {
         prefs = context.getSharedPreferences("credentials", 0);
+        settings = context.getSharedPreferences("settings", 0);
         cache = context.getCacheDir();
     }
 
@@ -114,10 +169,24 @@ final class Gemini {
     }
 
     Reply generate(String system, String user, JSONObject schema) throws Exception {
-        return request(key(), system, user, schema);
+        return generate(system, user, schema, null);
     }
 
-    private static Reply request(String key, String system, String user, JSONObject schema) throws Exception {
+    Reply generate(String system, String user, JSONObject schema, BooleanSupplier cancelled)
+            throws Exception {
+        if (!configured()) throw new Failure(ErrorCodes.E102, ErrorCodes.message(ErrorCodes.E102), false);
+        String key;
+        try {
+            key = key();
+        } catch (Exception e) {
+            // Missing/undecryptable key never leaves the device.
+            throw new Failure(ErrorCodes.E102, ErrorCodes.message(ErrorCodes.E102), false, e);
+        }
+        return request(key, system, user, schema, cancelled);
+    }
+
+    private Reply request(String key, String system, String user, JSONObject schema,
+                          BooleanSupplier cancelled) throws Exception {
         JSONObject generation = new JSONObject()
                 .put("thinkingConfig", new JSONObject().put("thinkingLevel", "MINIMAL"));
         if (schema != null) {
@@ -128,62 +197,286 @@ final class Gemini {
                 .put("systemInstruction", content(system))
                 .put("contents", new JSONArray().put(content(user).put("role", "user")))
                 .put("generationConfig", generation);
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(ENDPOINT).openConnection();
+        if (!settings.getBoolean("autoRetryTranslation", true)) {
+            throwIfCancelled(cancelled);
+            return sendOnce(key, body);
+        }
+        // The request body is built once; each retry sends the same planned request, never a
+        // duplicate from a separate caller (Translator still coalesces identical in-flight work).
+        return withHttpRetry(() -> sendOnce(key, body), cancelled,
+                delay -> sleepCancellable(delay, cancelled), Gemini::logHttpFailure);
+    }
+
+    private static Reply sendOnce(String key, JSONObject body) throws Exception {
+        HttpsURLConnection connection = null;
         boolean sent = false;
         try {
+            connection = (HttpsURLConnection) new URL(ENDPOINT).openConnection();
             connection.setInstanceFollowRedirects(false);
-            connection.setConnectTimeout(12000);
-            connection.setReadTimeout(60000);
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
             connection.setRequestProperty("x-goog-api-key", key);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            try (OutputStream out = connection.getOutputStream()) {
-                out.write(body.toString().getBytes(StandardCharsets.UTF_8));
-                sent = true;
+            OutputStream out = connection.getOutputStream();
+            // From here on the request body may reach the provider. Any transport failure is
+            // therefore uncertain and must not be retried silently.
+            sent = true;
+            try (OutputStream stream = out) {
+                stream.write(body.toString().getBytes(StandardCharsets.UTF_8));
             }
             int status = connection.getResponseCode();
-            if (status == 429) throw new Failure("Gemini usage limit reached. Try again later.", true);
-            if (status == 400 || status == 401 || status == 403)
-                throw new Failure("Gemini rejected the request (" + status + "). Check your key and access.", true);
-            if (status != 200) throw new Failure("Gemini request failed (" + status + ").", true);
-            StringBuilder json = new StringBuilder();
-            try (BufferedReader in = new BufferedReader(
-                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
-                for (String line; (line = in.readLine()) != null; ) json.append(line);
+            if (status != 200) {
+                String retryAfter = connection.getHeaderField("Retry-After");
+                String error = "";
+                try {
+                    error = readLimited(connection.getErrorStream(), ERROR_BODY_LIMIT);
+                } catch (IOException ignored) {
+                    // The HTTP status still classifies the failure safely.
+                }
+                String code = classifyHttpStatus(status, error);
+                throw new Failure(code, ErrorCodes.message(code), true, null, status, retryAfter);
             }
-            JSONObject response = new JSONObject(json.toString());
-            Reply reply = new Reply();
-            JSONObject usage = response.optJSONObject("usageMetadata");
-            if (usage != null) {
-                reply.inputTokens = usage.optInt("promptTokenCount", 0);
-                reply.outputTokens = usage.optInt("candidatesTokenCount", 0);
-                reply.thinkingTokens = usage.optInt("thoughtsTokenCount", 0);
-                reply.cachedTokens = usage.optInt("cachedContentTokenCount", 0);
-                // Thinking tokens are billed as output for Flash-Lite.
-                reply.outputTokens += reply.thinkingTokens;
+            String json = readLimited(connection.getInputStream(), RESPONSE_BODY_LIMIT);
+            Reply reply;
+            try {
+                reply = parse(json);
+            } catch (JSONException e) {
+                throw new Failure(ErrorCodes.E105, ErrorCodes.message(ErrorCodes.E105), true, e);
             }
-            JSONArray candidates = response.optJSONArray("candidates");
-            JSONObject best = candidates == null ? null : candidates.optJSONObject(0);
-            if (best == null || !"STOP".equals(best.optString("finishReason")))
-                throw new Failure("Incomplete response from Gemini. Try again.", true);
-            JSONObject content = best.optJSONObject("content");
-            JSONArray parts = content == null ? null : content.optJSONArray("parts");
-            StringBuilder text = new StringBuilder();
-            if (parts != null) for (int i = 0; i < parts.length(); i++) {
-                JSONObject part = parts.optJSONObject(i);
-                if (part != null && !part.optBoolean("thought")) text.append(part.optString("text", ""));
-            }
-            reply.text = text.toString().trim();
-            if (reply.text.isEmpty()) throw new Failure("Gemini returned an empty response.", true);
             return reply;
         } catch (Failure e) {
             throw e;
         } catch (IOException e) {
-            throw new Failure("Could not reach Gemini. Check your connection and retry.", sent, e);
+            String code;
+            if (sent) code = ErrorCodes.E108;
+            else if (isTimeout(e)) code = ErrorCodes.E103;
+            else code = ErrorCodes.E101;
+            throw new Failure(code, ErrorCodes.message(code), sent, e);
         } finally {
-            connection.disconnect();
+            if (connection != null) connection.disconnect();
         }
+    }
+
+    interface RetryAttempt<T> {
+        T run() throws Exception;
+    }
+
+    interface RetrySleeper {
+        void sleep(long delayMs) throws InterruptedException;
+    }
+
+    interface RetryLog {
+        void httpFailure(int status, int attempt, int maxAttempts);
+    }
+
+    /**
+     * Runs one logical request with at most two automatic retries, and only for a confirmed
+     * transient HTTP 5xx that classifies as E106. Waits are cancellable and bounded.
+     */
+    static <T> T withHttpRetry(RetryAttempt<T> attempt, BooleanSupplier cancelled,
+                               RetrySleeper sleeper, RetryLog log) throws Exception {
+        for (int attemptNumber = 1; ; attemptNumber++) {
+            throwIfCancelled(cancelled);
+            try {
+                return attempt.run();
+            } catch (Failure failure) {
+                if (failure.httpStatus > 0 && log != null)
+                    log.httpFailure(failure.httpStatus, attemptNumber, MAX_HTTP_ATTEMPTS);
+                if (!retryableHttpFailure(failure) || attemptNumber >= MAX_HTTP_ATTEMPTS)
+                    throw failure;
+                long delay = retryDelayMs(attemptNumber - 1, failure.retryAfter);
+                throwIfCancelled(cancelled);
+                if (delay > 0 && sleeper != null) {
+                    try {
+                        sleeper.sleep(delay);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new CancellationException();
+                    }
+                }
+                throwIfCancelled(cancelled);
+            }
+        }
+    }
+
+    /** True only for a confirmed transient 5xx (E106), never E103/E104/E105/E108/E102/E107. */
+    static boolean retryableHttpFailure(Failure failure) {
+        if (failure == null || !failure.sent || !ErrorCodes.E106.equals(failure.code)) return false;
+        int status = failure.httpStatus;
+        return status >= 500 && status <= 599 && status != 504;
+    }
+
+    /** Delay before retry {@code retryIndex} (0-based): Retry-After if valid, else exponential. */
+    static long retryDelayMs(int retryIndex, String retryAfter) {
+        long exponential = RETRY_BASE_DELAY_MS;
+        for (int i = 0; i < retryIndex && exponential < RETRY_MAX_DELAY_MS; i++)
+            exponential = Math.min(RETRY_MAX_DELAY_MS, exponential * 2);
+        long header = parseRetryAfterMs(retryAfter, System.currentTimeMillis());
+        long delay = header >= 0 ? header : exponential;
+        return Math.max(0, Math.min(delay, RETRY_MAX_DELAY_MS));
+    }
+
+    /** Parses Retry-After seconds or an HTTP-date into a bounded delay, or -1 when invalid. */
+    static long parseRetryAfterMs(String header, long nowMs) {
+        if (header == null) return -1;
+        String value = header.trim();
+        if (value.isEmpty()) return -1;
+        if (value.matches("[0-9]+")) {
+            try {
+                long seconds = Long.parseLong(value);
+                if (seconds > RETRY_MAX_DELAY_MS / 1000L) return RETRY_MAX_DELAY_MS;
+                return seconds * 1000L;
+            } catch (NumberFormatException e) {
+                return RETRY_MAX_DELAY_MS;
+            }
+        }
+        try {
+            long at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant().toEpochMilli();
+            return Math.max(0, Math.min(RETRY_MAX_DELAY_MS, at - nowMs));
+        } catch (DateTimeParseException e) {
+            return -1;
+        }
+    }
+
+    private static void throwIfCancelled(BooleanSupplier cancelled) {
+        if (cancelled != null && cancelled.getAsBoolean()) throw new CancellationException();
+    }
+
+    private static void sleepCancellable(long delayMs, BooleanSupplier cancelled)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + delayMs * 1_000_000L;
+        while (true) {
+            throwIfCancelled(cancelled);
+            long remaining = (deadline - System.nanoTime() + 999_999L) / 1_000_000L;
+            if (remaining <= 0) return;
+            Thread.sleep(Math.min(remaining, RETRY_WAIT_SLICE_MS));
+        }
+    }
+
+    /** Safe log line: HTTP status and attempt only (never key, body, prompt or book). */
+    static String httpFailureLog(int status, int attempt, int maxAttempts) {
+        return "Gemini HTTP " + status + " attempt " + attempt + "/" + maxAttempts;
+    }
+
+    private static void logHttpFailure(int status, int attempt, int maxAttempts) {
+        Log.w("ReadIt", httpFailureLog(status, attempt, maxAttempts));
+    }
+
+    private static Reply parse(String json) throws JSONException, Failure {
+        JSONObject response = new JSONObject(json);
+        Reply reply = new Reply();
+        JSONObject usage = response.optJSONObject("usageMetadata");
+        if (usage != null) {
+            reply.inputTokens = usage.optInt("promptTokenCount", 0);
+            reply.outputTokens = usage.optInt("candidatesTokenCount", 0);
+            reply.thinkingTokens = usage.optInt("thoughtsTokenCount", 0);
+            reply.cachedTokens = usage.optInt("cachedContentTokenCount", 0);
+            // Thinking tokens are billed as output for Flash-Lite.
+            reply.outputTokens += reply.thinkingTokens;
+        }
+        JSONObject feedback = response.optJSONObject("promptFeedback");
+        if (feedback != null) {
+            String blockReason = feedback.optString("blockReason", "");
+            if (!blockReason.isEmpty() && !"BLOCK_REASON_UNSPECIFIED".equals(blockReason))
+                throw new Failure(ErrorCodes.E107, ErrorCodes.message(ErrorCodes.E107), true);
+        }
+        JSONArray candidates = response.optJSONArray("candidates");
+        JSONObject best = candidates == null ? null : candidates.optJSONObject(0);
+        if (best == null)
+            throw new Failure(ErrorCodes.E105, ErrorCodes.message(ErrorCodes.E105), true);
+        String finishReason = best.optString("finishReason", "");
+        String finishCode = finishErrorCode(finishReason);
+        if (finishCode != null)
+            throw new Failure(finishCode, ErrorCodes.message(finishCode), true);
+        JSONObject content = best.optJSONObject("content");
+        JSONArray parts = content == null ? null : content.optJSONArray("parts");
+        StringBuilder text = new StringBuilder();
+        if (parts != null) for (int i = 0; i < parts.length(); i++) {
+            JSONObject part = parts.optJSONObject(i);
+            if (part != null && !part.optBoolean("thought")) text.append(part.optString("text", ""));
+        }
+        reply.text = text.toString().trim();
+        if (reply.text.isEmpty())
+            throw new Failure(ErrorCodes.E105, ErrorCodes.message(ErrorCodes.E105), true);
+        return reply;
+    }
+
+    /** Maps a Gemini finishReason to a safe code; STOP/unspecified returns null. */
+    static String finishErrorCode(String finishReason) {
+        if (finishReason == null) return null;
+        String value = finishReason.trim().toUpperCase(Locale.ROOT);
+        if (value.isEmpty() || "STOP".equals(value) || "FINISH_REASON_UNSPECIFIED".equals(value))
+            return null;
+        switch (value) {
+            case "SAFETY":
+            case "RECITATION":
+            case "BLOCKLIST":
+            case "PROHIBITED_CONTENT":
+            case "SPII":
+            case "IMAGE_SAFETY":
+            case "IMAGE_PROHIBITED_CONTENT":
+            case "IMAGE_RECITATION":
+                return ErrorCodes.E107;
+            case "MAX_TOKENS":
+            case "MALFORMED_FUNCTION_CALL":
+            case "UNEXPECTED_TOOL_CALL":
+            default:
+                return ErrorCodes.E105;
+        }
+    }
+
+    /** Maps a non-200 HTTP status and a bounded error body to a safe code. Never returns the body. */
+    static String classifyHttpStatus(int status, String errorBody) {
+        String text = errorBody == null ? "" : errorBody.toLowerCase(Locale.ROOT);
+        if (status == 429 || text.contains("resource_exhausted") || text.contains("rate limit")
+                || text.contains("quota")) return ErrorCodes.E104;
+        if (status == 408 || status == 504 || text.contains("timeout")) return ErrorCodes.E103;
+        if (status == 401 || text.contains("unauthenticated")) return ErrorCodes.E102;
+        if (status == 403) {
+            if (text.contains("blocked") || text.contains("prohibited") || text.contains("safety"))
+                return ErrorCodes.E107;
+            return ErrorCodes.E102;
+        }
+        if (status == 400) {
+            if (text.contains("api_key") || text.contains("api key") || text.contains("invalid key"))
+                return ErrorCodes.E102;
+            if (text.contains("blocked") || text.contains("prohibited") || text.contains("safety"))
+                return ErrorCodes.E107;
+            return ErrorCodes.E105;
+        }
+        if (status == 404) return ErrorCodes.E201;
+        if (status >= 500) return ErrorCodes.E106;
+        if (status >= 400) return ErrorCodes.E105;
+        return ErrorCodes.E999;
+    }
+
+    static boolean isTimeout(Throwable error) {
+        for (Throwable t = error; t != null; ) {
+            if (t instanceof SocketTimeoutException || t instanceof TimeoutException
+                    || t.getClass().getName().endsWith("TimeoutException")) return true;
+            Throwable cause = t.getCause();
+            if (cause == t) break;
+            t = cause;
+        }
+        return false;
+    }
+
+    private static String readLimited(InputStream in, int limit) throws IOException {
+        if (in == null) return "";
+        StringBuilder out = new StringBuilder();
+        char[] buffer = new char[2048];
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            int count;
+            while (out.length() < limit && (count = reader.read(buffer, 0, Math.min(buffer.length,
+                    limit - out.length()))) >= 0) {
+                out.append(buffer, 0, count);
+            }
+        }
+        return out.toString();
     }
 
     // ------------------------------------------- prototype single-passage convenience

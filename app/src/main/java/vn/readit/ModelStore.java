@@ -125,6 +125,8 @@ final class ModelStore {
     private Engine active;
     private String activeKey;
     private Set<String> activePacks = Collections.emptySet();
+    /** Users (playback or an explicit download) that are currently using {@link #active}. */
+    private int leases;
 
     ModelStore(Context context) {
         this.context = context.getApplicationContext();
@@ -636,7 +638,7 @@ final class ModelStore {
         return engine != null && engine == active;
     }
 
-    synchronized Engine open(String voiceId) throws IOException {
+    Pack enginePack(String voiceId) throws IOException {
         int slash = voiceId.indexOf('/');
         if (slash < 1) throw new IOException("Voice not installed: " + voiceId);
         Voice voice = null;
@@ -648,7 +650,12 @@ final class ModelStore {
         if (voice == null) throw new IOException("Voice not installed: " + voiceId);
         Pack enginePack = find(voice.engineId, null);
         if (enginePack == null) throw new IOException("Voice engine is not installed: " + voiceId);
+        return enginePack;
+    }
 
+    synchronized Engine open(String voiceId) throws IOException {
+        Pack enginePack = enginePack(voiceId);
+        Phonemes.init(context);
         Map<String, File> voiceFiles = new LinkedHashMap<>();
         Set<String> used = new HashSet<>();
         used.add(enginePack.id);
@@ -672,7 +679,11 @@ final class ModelStore {
             key.append('|').append(dependency);
         }
         if (active != null && key.toString().equals(activeKey)) return active;
-        if (active != null) active.close();
+        if (active != null) {
+            if (leases > 0)
+                throw new IOException("The narrator is busy with another task. Try again when it finishes.");
+            active.close();
+        }
         Engine impl;
         String modelId = enginePack.id + "@" + enginePack.version;
         if (enginePack.engine.equals("nano")) {
@@ -683,8 +694,30 @@ final class ModelStore {
         }
         activeKey = key.toString();
         activePacks = used;
+        leases = 0;
         active = new ManagedEngine(impl);
         return active;
+    }
+
+    /**
+     * Opens the voice and records that the caller is using the engine. A leased engine is never
+     * closed by {@link #closeIfIdle(Engine)}, and a different engine cannot replace it until every
+     * lease is released.
+     */
+    synchronized Engine openLeased(String voiceId) throws IOException {
+        Engine engine = open(voiceId);
+        leases++;
+        return engine;
+    }
+
+    synchronized void release(Engine engine) {
+        if (engine != null && engine == active && leases > 0) leases--;
+    }
+
+    /** Closes the engine only if it is still the active one and nobody is using it. */
+    synchronized void closeIfIdle(Engine engine) {
+        if (engine == null || engine != active || leases > 0) return;
+        engine.close();
     }
 
     private final class ManagedEngine implements Engine {
@@ -699,6 +732,18 @@ final class ModelStore {
         @Override public float[] speak(String text, String voiceId, BooleanSupplier cancelled) throws IOException {
             return delegate.speak(text, voiceId, cancelled);
         }
+        @Override public void stream(String text, String voiceId, BooleanSupplier cancelled, Output output)
+                throws IOException {
+            delegate.stream(text, voiceId, cancelled, output);
+        }
+        @Override public float[] speakWithPhones(String text, Map<String, String> phones, String voiceId,
+                                                BooleanSupplier cancelled) throws IOException {
+            return delegate.speakWithPhones(text, phones, voiceId, cancelled);
+        }
+        @Override public void streamWithPhones(String text, Map<String, String> phones, String voiceId,
+                                               BooleanSupplier cancelled, Output output) throws IOException {
+            delegate.streamWithPhones(text, phones, voiceId, cancelled, output);
+        }
         @Override public void close() {
             synchronized (ModelStore.this) {
                 if (closed) return;
@@ -708,6 +753,7 @@ final class ModelStore {
                     active = null;
                     activeKey = null;
                     activePacks = Collections.emptySet();
+                    leases = 0;
                 }
             }
         }

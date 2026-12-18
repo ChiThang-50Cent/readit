@@ -21,6 +21,11 @@ for abi in arm64-v8a; do
     mkdir -p "build/apk/lib/$abi"
     unzip -joq build/dep/ort.aar "jni/$abi/*.so" -d "build/apk/lib/$abi"
 done
+jdk=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")}
+zig cc -target aarch64-linux-gnu -O3 -fno-stack-protector -fPIC -I"$jdk/include" -I"$jdk/include/linux" \
+    -c "$src/native/projection.c" -o build/projection.o
+zig cc -target aarch64-linux-gnu -shared -nostdlib -Wl,-z,max-page-size=16384 -Wl,-soname,libprojection.so \
+    build/projection.o -o build/apk/lib/arm64-v8a/libprojection.so
 rm -rf build/classes
 mkdir -p build/classes
 aapt2 compile --dir "$src/res" -o build/res.zip

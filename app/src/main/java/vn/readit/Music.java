@@ -4,6 +4,7 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -23,7 +24,7 @@ final class Music {
     private float volume = 0.25f;
     private float duckedTarget;
     private float currentGain;
-    private boolean ducked, loop = true, wanted, closed;
+    private boolean ducked, duckingEnabled = true, loop = true, wanted, closed;
     private Runnable fade;
 
     Music(Context context) {
@@ -41,7 +42,12 @@ final class Music {
                     // A revoked document grant is silently dropped.
                 }
             }
-            if (player != null && !playlist.isEmpty() && index >= playlist.size()) index = 0;
+            if (playlist.isEmpty()) {
+                wanted = false;
+                release();
+            } else if (player != null && index >= playlist.size()) {
+                index = 0;
+            }
         });
     }
 
@@ -62,6 +68,52 @@ final class Music {
             if (wanted) fadeTo(target());
         });
     }
+
+    void setDuckingEnabled(boolean value) {
+        handler.post(() -> {
+            duckingEnabled = value;
+            if (wanted) fadeTo(target());
+        });
+    }
+
+    boolean isDuckingEnabled() { return duckingEnabled; }
+
+    void playAt(int position) {
+        handler.post(() -> {
+            wanted = true;
+            if (playlist.isEmpty()) return;
+            startTrack(Math.max(0, Math.min(playlist.size() - 1, position)));
+        });
+    }
+
+    int trackCount() { return playlist.size(); }
+
+    int currentIndex() { return index; }
+
+    String name(int position) {
+        if (position < 0 || position >= playlist.size()) return "";
+        Uri uri = playlist.get(position);
+        String builtin = BuiltinMusic.title(uri);
+        if (builtin != null) return builtin;
+        try (android.database.Cursor cursor = context.getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                String display = cursor.getString(0);
+                if (display != null && !display.isEmpty()) return display;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to the URI's last path segment.
+        }
+        String name = uri.getLastPathSegment();
+        if (name == null || name.isEmpty()) return "Audio track";
+        int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf(':'));
+        if (slash >= 0 && slash + 1 < name.length()) name = name.substring(slash + 1);
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) name = name.substring(0, dot);
+        return name;
+    }
+
+    String currentName() { return name(index); }
 
     void play() {
         handler.post(() -> {
@@ -96,7 +148,7 @@ final class Music {
     }
 
     private float target() {
-        return volume * (ducked ? DUCK : 1f);
+        return volume * (ducked && duckingEnabled ? DUCK : 1f);
     }
 
     private void startTrack(int position) {
