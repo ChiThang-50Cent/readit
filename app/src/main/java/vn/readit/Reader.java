@@ -4196,7 +4196,7 @@ public final class Reader extends Activity {
             + "Viết cách đọc bằng âm tiết tiếng Việt, ví dụ “Gai”. Tên phải khớp đúng chữ hoa/thường và trọn "
             + "cụm. Chỉ áp dụng cho giọng tiếng Việt.\n\n"
             + "Mục của sách được ưu tiên hơn mục dùng chung. Chỉ những câu có tên đã đổi mới cần tạo lại âm thanh.\n\n"
-            + "Tự đọc tên nước ngoài (thử nghiệm): chỉ cho sách này và giọng Trọng Hiếu, khi đoạn văn cho biết rõ "
+            + "Tự đọc tên nước ngoài (thử nghiệm): chỉ cho sách này và giọng Turbo, khi đoạn văn cho biết rõ "
             + "tên đọc theo tiếng Anh hoặc Pháp. Không chắc thì giữ cách đọc cũ; mục bạn tự thêm luôn được ưu tiên.";
 
     private void infoSheet(String title, String text) {
@@ -4887,7 +4887,7 @@ public final class Reader extends Activity {
                     refreshSheet();
                 });
             });
-            sheetNote(page, "Thử nghiệm · sách này, giọng Trọng Hiếu.");
+            sheetNote(page, "Thử nghiệm · sách này, giọng Turbo.");
         }
         String[] scopes = {"Mọi sách", "Sách này"};
         sheetLabel(page, "Phạm vi");

@@ -1,0 +1,34 @@
+ReadIt
+Copyright 2026 thangnc
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Bundled third-party material
+----------------------------
+
+Be Vietnam Pro and Lora fonts (app/src/main/assets/fonts)
+  SIL Open Font License 1.1. Details in app/src/main/assets/fonts/NOTICE.txt
+  and app/src/main/assets/fonts/OFL-*.txt.
+
+Interface icons (app/src/main/res/drawable)
+  Adapted from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors.
+
+CMU Pronouncing Dictionary subset (app/src/main/assets/cmudict-vieneu.tsv.gz)
+  https://github.com/cmusphinx/cmudict, BSD-style license.
+  Details in app/src/main/assets/CMUDICT-NOTICE.txt and CMUDICT-LICENSE.txt.
+
+SEA-G2P pronunciation data (app/src/main/assets/g2p-en.bin.gz; g2p.tsv.gz is generated at build time)
+  https://github.com/pnnbao97/sea-g2p, Apache License 2.0. Extracted by tools/phonemes.py.
+
+Background music (app/src/main/res/raw)
+  "Calm Currents", "Tokyo Sunset", "Peaceful Drift", "Lucid" by HoliznaCC0, CC0 1.0,
+  https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/
+  Converted and volume-adjusted.
+
+Libraries fetched by build.sh (not stored in this repository)
+  ONNX Runtime for Android 1.23.2, MIT License, https://github.com/microsoft/onnxruntime
+  jsoup 1.21.2, MIT License, https://jsoup.org
+
+Models downloaded by the app at runtime (not stored in this repository)
+  VieNeu-TTS v3 Nano / Turbo, Apache License 2.0, https://huggingface.co/pnnbao-ump
+  MOSS Audio Tokenizer Nano, Apache License 2.0, https://huggingface.co/OpenMOSS-Team

@@ -42,9 +42,9 @@ final class AutoForeignNames {
 
     private AutoForeignNames() {}
 
-    // Only the waveform/phoneme path proven on this engine pack is enabled.
+    // Only the Turbo phoneme path supports per-name pronunciation hints.
     static boolean supported(String modelId) {
-        return modelId != null && modelId.startsWith("vieneu-turbo-trong-hieu@");
+        return modelId != null && modelId.startsWith("vieneu-turbo-");
     }
 
     static List<Spoken> prepare(Reading.View view, Pronunciation manual, boolean enabled,
