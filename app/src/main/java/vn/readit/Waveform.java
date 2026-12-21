@@ -13,6 +13,12 @@ final class Waveform {
             return size() > 6;
         }
     };
+    /** Downsampled peaks per stored WAV file (one row per sentence), so ticks only decode new audio. */
+    private static final Map<String, short[]> SAMPLE_CACHE = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, short[]> eldest) {
+            return size() > 256;
+        }
+    };
 
     private Waveform() {}
 
@@ -20,11 +26,12 @@ final class Waveform {
         if (library == null || chapter == null || bars <= 0) return new float[0];
         int count = library.chapterAudioCount(chapter.id);
         String key = chapter.id + ":" + count + ":" + bars;
-        float[] cached = CACHE.get(key);
+        float[] cached;
+        synchronized (CACHE) { cached = CACHE.get(key); }
         if (cached != null) return cached;
         List<Library.AudioRow> rows = library.chapterAudio(chapter.id);
         if (rows.isEmpty()) {
-            CACHE.put(key, new float[0]);
+            synchronized (CACHE) { CACHE.put(key, new float[0]); }
             return new float[0];
         }
         List<String> passages = java.util.Collections.emptyList();
@@ -48,13 +55,9 @@ final class Waveform {
             for (Library.AudioRow row : entry.getValue()) {
                 File file = library.audioFile(row.file);
                 if (!file.isFile() || file.length() > 8 * 1024 * 1024) continue;
-                try {
-                    Wav.Info info = Wav.read(file);
-                    for (int i = 0; i < info.samples.length; i += 27)
-                        samples.add(info.samples[i]);
-                } catch (Exception ignored) {
-                    // A corrupt or half-written WAV is skipped for the drawing only.
-                }
+                short[] peaks = rowPeaks(file);
+                if (peaks == null) continue;
+                for (short value : peaks) samples.add(value);
             }
             if (samples.isEmpty()) continue;
             for (int i = 0; i < span; i++) {
@@ -70,8 +73,26 @@ final class Waveform {
         if (peak > 0.001f) {
             for (int i = 0; i < levels.length; i++) levels[i] = Math.min(1f, levels[i] / peak);
         }
-        CACHE.put(key, levels);
+        synchronized (CACHE) { CACHE.put(key, levels); }
         return levels;
+    }
+
+    private static short[] rowPeaks(File file) {
+        String key = file.getAbsolutePath() + ":" + file.length() + ":" + file.lastModified();
+        synchronized (SAMPLE_CACHE) {
+            short[] cached = SAMPLE_CACHE.get(key);
+            if (cached != null) return cached;
+        }
+        try {
+            Wav.Info info = Wav.read(file);
+            short[] peaks = new short[(info.samples.length + 26) / 27];
+            for (int i = 0, j = 0; i < info.samples.length; i += 27, j++) peaks[j] = info.samples[i];
+            synchronized (SAMPLE_CACHE) { SAMPLE_CACHE.put(key, peaks); }
+            return peaks;
+        } catch (Exception ignored) {
+            // A corrupt or half-written WAV is skipped for the drawing only.
+            return null;
+        }
     }
 
     static int[] passageBarSpan(List<String> passages, int passageIndex, int bars) {
