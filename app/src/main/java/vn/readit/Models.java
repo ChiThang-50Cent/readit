@@ -79,9 +79,9 @@ final class Models {
                     new Thread(() -> {
                         try {
                             ModelStore.Pack pack = player.models.addFromUrl(url);
-                            activity.runOnUiThread(() -> install(activity, player, pack));
+                            Reader.post(activity, () -> install(activity, player, pack));
                         } catch (IOException e) {
-                            activity.runOnUiThread(() -> toast(activity, e.getMessage()));
+                            Reader.post(activity, () -> toast(activity, e.getMessage()));
                         }
                     }, "models-link").start();
                 });
@@ -100,10 +100,10 @@ final class Models {
                         player.refreshVoices();
                         removed = true;
                     } catch (IOException e) {
-                        activity.runOnUiThread(() -> toast(activity, e.getMessage()));
+                        Reader.post(activity, () -> toast(activity, e.getMessage()));
                     }
                     final boolean success = removed;
-                    activity.runOnUiThread(() -> {
+                    Reader.post(activity, () -> {
                         if (success) {
                             player.update();
                             refreshHost(activity);
@@ -140,7 +140,7 @@ final class Models {
         });
         new Thread(() -> {
             try {
-                player.models.install(pack, (done, total) -> activity.runOnUiThread(() -> {
+                player.models.install(pack, (done, total) -> Reader.post(activity, () -> {
                     if (!dialog.isShowing()) return;
                     int progress = total <= 0 ? 0 : (int) Math.min(1000, done * 1000 / total);
                     bar.setProgress(progress);
@@ -148,20 +148,20 @@ final class Models {
                 }), cancelled::get);
                 player.refreshVoices();
                 finished.set(true);
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     player.update();
                     refreshHost(activity);
                 });
             } catch (ModelStore.Cancelled e) {
                 finished.set(true);
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     toast(activity, "Đã hủy cài đặt.");
                 });
             } catch (IOException | RuntimeException e) {
                 finished.set(true);
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     showError(activity, "Không thể cài " + pack.name, e.getMessage());
                 });
@@ -201,20 +201,20 @@ final class Models {
         dialog.setCanceledOnTouchOutside(false);
         new Thread(() -> {
             try {
-                ModelStore.Pack pack = player.models.importZip(uri, (done, total) -> activity.runOnUiThread(() -> {
+                ModelStore.Pack pack = player.models.importZip(uri, (done, total) -> Reader.post(activity, () -> {
                     if (!dialog.isShowing()) return;
                     bar.setProgress(total <= 0 ? 0 : (int) Math.min(1000, done * 1000 / total));
                     status.setText(size(done) + " / " + size(total));
                 }));
                 player.refreshVoices();
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     toast(activity, "Đã cài " + pack.name + ".");
                     player.update();
                     refreshHost(activity);
                 });
             } catch (IOException | RuntimeException e) {
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     showError(activity, "Không thể nhập tệp ZIP", e.getMessage());
                 });
