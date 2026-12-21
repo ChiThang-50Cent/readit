@@ -1954,7 +1954,7 @@ final class ReaderScreen extends ScreenBase {
             if (readerRestoreSuppressed) {
                 clearSavedReaderAnchor();
                 readerRestoreSuppressed = false;
-            } else if (target == host.READER || (target == host.SETTINGS_SHEET && host.sheetReturn == host.READER)) {
+            } else if (target == host.READER || (target == host.SETTINGS_SHEET && host.sheetReturnValue() == host.READER)) {
                 captureSavedReaderAnchor();
             } else if (target != host.SETTINGS_SHEET) {
                 clearSavedReaderAnchor();

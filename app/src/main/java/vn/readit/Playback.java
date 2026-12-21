@@ -196,6 +196,7 @@ public final class Playback extends Service {
     private String metadataTitle, metadataArtist, metadataAlbum;
     private boolean metadataBuilt;
     private volatile boolean destroyed;
+    private volatile JSONObject bookSettings;
 
     private record Narration(String language, String voiceId, String modelId, int sampleRate) {}
 
@@ -811,9 +812,11 @@ public final class Playback extends Service {
                 if (opened == null) throw new IOException("This book is no longer in the library.");
                 List<ChapterRow> list = library.chapters(bookId);
                 if (list.isEmpty()) throw new IOException("This book has no chapters.");
-                ResolvedSettings resolved = resolveBookSettings(library.settings(opened), fallbackVoice,
+                JSONObject loadedSettings = library.settings(opened);
+                ResolvedSettings resolved = resolveBookSettings(loadedSettings, fallbackVoice,
                         fallbackVoices, fallbackMode, fallbackSpeed, fallbackNarrationVolume,
                         fallbackMusicDucking);
+                bookSettings = loadedSettings;
                 ResumeRow resume = library.resume(bookId);
                 int chapter = 0, passage = 0, sentence = 0;
                 long offset = 0;
@@ -933,10 +936,37 @@ public final class Playback extends Service {
                 narrationVolume, musicDucking).voiceId();
     }
 
+    private JSONObject currentSettings() {
+        BookRow current = book;
+        if (current == null) return new JSONObject();
+        JSONObject cached = bookSettings;
+        if (cached != null) return cached;
+        JSONObject loaded = library.settings(current);
+        bookSettings = loaded;
+        return loaded;
+    }
+
     private void applyBookSettings(BookRow opened) {
-        ResolvedSettings resolved = resolveBookSettings(library.settings(opened), voiceId,
+        JSONObject settings = library.settings(opened);
+        bookSettings = settings;
+        ResolvedSettings resolved = resolveBookSettings(settings, voiceId,
                 new ArrayList<>(voiceList), mode, speed, narrationVolume, musicDucking);
         applyResolvedBookSettings(resolved);
+    }
+
+    /** Applies already-loaded settings without another database read on the main thread. */
+    void reloadBookSettings(JSONObject settings) {
+        if (book == null || settings == null) return;
+        bookSettings = settings;
+        applyResolvedBookSettings(resolveBookSettings(settings, voiceId,
+                new ArrayList<>(voiceList), mode, speed, narrationVolume, musicDucking));
+        try {
+            view = buildView(passageIndex, false);
+            clampPositionToView();
+        } catch (IOException ignored) {
+            // Keep the current view.
+        }
+        if (playing) restart(true); else publish();
     }
 
     /** Pure settings resolution; the worker calls this without touching live session fields. */
@@ -2003,7 +2033,7 @@ public final class Playback extends Service {
     /** Actual language of the text being narrated for the current mode and book. */
     String narrationLanguage() {
         if (book == null) return Language.VI;
-        JSONObject settings = library.settings(book);
+        JSONObject settings = currentSettings();
         String sample = "";
         if (!passages.isEmpty())
             sample = passages.get(Math.max(0, Math.min(passageIndex, passages.size() - 1)));
@@ -2013,7 +2043,7 @@ public final class Playback extends Service {
     boolean sameLanguage() {
         if (book == null || chapter == null) return false;
         String sample = passages.isEmpty() ? "" : passages.get(Math.max(0, Math.min(passageIndex, passages.size() - 1)));
-        JSONObject settings = library.settings(book);
+        JSONObject settings = currentSettings();
         return Language.same(Language.source(settings, sample), Language.target(settings));
     }
 
@@ -2990,6 +3020,10 @@ public final class Playback extends Service {
             library.updateSetting(book.id, key, value);
         } catch (JSONException ignored) {
             // Damaged settings are reported, never overwritten with defaults.
+        }
+        JSONObject cached = bookSettings;
+        if (cached != null) {
+            try { cached.put(key, value); } catch (JSONException ignored) { }
         }
     }
 

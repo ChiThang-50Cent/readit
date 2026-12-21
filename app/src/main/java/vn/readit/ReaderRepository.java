@@ -78,6 +78,33 @@ final class ReaderRepository {
         String activeModelName = "Chưa cài";
     }
 
+    static final class SheetBundle {
+        Library.BookRow book;
+        JSONObject settings = new JSONObject();
+        String sampleText = "";
+        int glossaryCount, pronunciationCount, bookmarkCount, nameCount;
+        List<Library.Entry> glossary = Collections.emptyList();
+        List<Library.Entry> ownPronunciations = Collections.emptyList();
+        List<Library.Entry> globalPronunciations = Collections.emptyList();
+        List<String> chapterNames = Collections.emptyList();
+        String profilePreview = "";
+        String readingPreview = "";
+        String narrationLanguage = Language.VI;
+        String activeModelName = "Chưa cài";
+        List<Library.BookRow> books = Collections.emptyList();
+        Map<Long, Long> bookSizes = new HashMap<>();
+        Library.UsageRow usage;
+        int cachedRequests;
+        double budget, spent;
+        boolean openEnded;
+        int leftChapters;
+        int levelIndex, scopeIndex;
+        boolean planSame;
+        boolean planOpenEnded;
+        String planEstimate = "";
+        boolean[] planScopeEnabled = new boolean[5];
+    }
+
     static final class StorageStats {
         long used, total, free;
     }
@@ -363,6 +390,10 @@ final class ReaderRepository {
         }, result, failure);
     }
 
+    void setPronunciation(long scopeId, String source, String target, Result<Boolean> result, Failure failure) {
+        write("setPronunciation", lib -> lib.setPronunciation(scopeId, source, target), result, failure);
+    }
+
     void updateSetting(long bookId, String key, Object value, Result<Object> result, Failure failure) {
         write("updateSetting", lib -> {
             lib.updateSetting(bookId, key, value);
@@ -472,6 +503,144 @@ final class ReaderRepository {
                 meta.free = 0;
             }
             return meta;
+        }, result);
+    }
+
+    void book(long bookId, Result<Library.BookRow> result) {
+        read("book", lib -> lib.book(bookId), result);
+    }
+
+    void sheetBundle(long bookId, String sheetId, Library.ChapterRow preferredChapter, Translator translator,
+                     long scopeId, boolean namesOnly, ModelStore models, String voiceId, boolean hasVoices,
+                     String mode, int levelIndex, int scopeIndex, Result<SheetBundle> result) {
+        read("sheetBundle", lib -> {
+            SheetBundle data = new SheetBundle();
+            boolean wantsBooks = "downloads".equals(sheetId) || "newdownload".equals(sheetId);
+            if (wantsBooks) {
+                data.books = lib.books();
+                Map<Long, Long> sizes = new HashMap<>();
+                for (Library.BookRow row : data.books) {
+                    long size = 0;
+                    try { size = lib.bookSize(row.id); } catch (RuntimeException ignored) { }
+                    sizes.put(row.id, size);
+                }
+                data.bookSizes = sizes;
+            }
+            Library.BookRow book = bookId > 0 ? lib.book(bookId) : null;
+            if ("newdownload".equals(sheetId) && book == null && !data.books.isEmpty()) {
+                book = data.books.get(0);
+            }
+            data.book = book;
+            if (book == null) {
+                data.readingPreview = "Nhập sách để xem trước chữ tại đây.";
+                data.profilePreview = "Chưa có sách để xem trước.";
+                return data;
+            }
+            data.settings = lib.settings(book);
+            Library.ChapterRow chapter = preferredChapter != null && preferredChapter.bookId == book.id
+                    ? preferredChapter : null;
+            try {
+                if (chapter == null) {
+                    List<Library.ChapterRow> chapters = lib.chapters(book.id);
+                    if (!chapters.isEmpty()) chapter = chapters.get(0);
+                }
+                if (chapter != null) data.sampleText = lib.chapterTextPrefix(chapter, 5000);
+            } catch (RuntimeException | IOException ignored) {
+                data.sampleText = "";
+            }
+            String cleanSample = data.sampleText.replaceAll("\\s+", " ").trim();
+            data.readingPreview = cleanSample.isEmpty() ? "Sách này chưa có nội dung để xem trước."
+                    : previewExcerpt(cleanSample, 170, 80);
+            String previewText = null;
+            if (chapter != null) {
+                try {
+                    if (translator != null) {
+                        String cached = translator.existing(book, chapter, 0);
+                        if (cached != null && !cached.trim().isEmpty()) previewText = cached;
+                    }
+                } catch (RuntimeException ignored) { }
+                if (previewText == null) {
+                    try { previewText = lib.chapterText(chapter); } catch (Exception ignored) { }
+                }
+            }
+            if (previewText == null || previewText.trim().isEmpty()) {
+                data.profilePreview = "Sách này chưa có nội dung để xem trước.";
+            } else {
+                data.profilePreview = previewExcerpt(previewText, 190, 90);
+            }
+            data.glossary = lib.glossary(book.id);
+            data.glossaryCount = data.glossary.size();
+            data.ownPronunciations = lib.ownPronunciations(scopeId);
+            data.globalPronunciations = lib.ownPronunciations(0);
+            data.pronunciationCount = lib.pronunciations(book.id).size();
+            data.bookmarkCount = lib.bookmarks(book.id).size();
+            data.nameCount = lib.ownPronunciations(book.id).size();
+            data.narrationLanguage = Language.narration(mode == null || mode.isEmpty() ? "vietnamese" : mode,
+                    data.settings, data.sampleText);
+            try {
+                if (models == null || voiceId == null || voiceId.isEmpty())
+                    data.activeModelName = hasVoices ? "Chưa chọn" : "Chưa cài";
+                else {
+                    ModelStore.Pack pack = models.enginePack(voiceId);
+                    data.activeModelName = pack == null || pack.name == null || pack.name.isEmpty()
+                            ? (hasVoices ? "Chưa chọn" : "Chưa cài") : pack.name;
+                }
+            } catch (Exception e) {
+                data.activeModelName = hasVoices ? "Chưa chọn" : "Chưa cài";
+            }
+            if (namesOnly) {
+                String text = "";
+                try {
+                    if (chapter != null) text = lib.chapterText(chapter);
+                } catch (Exception ignored) { }
+                data.chapterNames = RepositoryLogic.chapterNames(text);
+            }
+            if ("budget".equals(sheetId)) {
+                long month = lib.monthStart(0);
+                data.usage = lib.usageSince(month);
+                data.cachedRequests = lib.cachedRequestsSince(month);
+                data.budget = translator == null ? 0 : translator.budget();
+                data.spent = translator == null ? 0 : translator.spentThisMonth();
+            }
+            if ("newdownload".equals(sheetId)) {
+                data.levelIndex = levelIndex;
+                data.scopeIndex = scopeIndex;
+                String target = Language.target(data.settings);
+                String source = Language.source(data.settings, data.sampleText);
+                data.planSame = Language.same(source, target);
+                data.openEnded = !lib.nextUrl(book.id).isEmpty();
+                data.leftChapters = Downloads.targetChapters(lib, book, "next:100000").size();
+                int[] scopeCounts = {1, 3, 5, 10};
+                for (int i = 0; i < data.planScopeEnabled.length; i++)
+                    data.planScopeEnabled[i] = i == 0 || i == 4 || data.openEnded
+                            || scopeCounts[i - 1] <= data.leftChapters;
+                int chosenScopeIndex = Math.max(0, Math.min(4, scopeIndex));
+                if (!data.planScopeEnabled[chosenScopeIndex]) chosenScopeIndex = 4;
+                data.scopeIndex = chosenScopeIndex;
+                int[] levels = {0, 1, 2};
+                String[] levelNames = {Downloads.ORIGINAL, Downloads.TRANSLATED, Downloads.AUDIOBOOK};
+                int chosenLevel = levels[Math.max(0, Math.min(2, levelIndex))];
+                String level = levelNames[chosenLevel];
+                String scope = ReaderFormat.scopeValue(chosenScopeIndex);
+                double cost = Downloads.estimate(translator, lib, book, level, scope);
+                String audio = "";
+                if (Downloads.AUDIOBOOK.equals(level)) {
+                    long ms = 0;
+                    for (Library.ChapterRow row : Downloads.targetChapters(lib, book, scope))
+                        ms += Durations.chapter(lib, row);
+                    long bytesPerSecond = 48_000L;
+                    try {
+                        ModelStore.Pack pack = models == null ? null : models.enginePack(voiceId);
+                        bytesPerSecond = pack != null && "turbo".equals(pack.engine) ? 96_000L : 48_000L;
+                    } catch (Exception ignored) { }
+                    audio = " · ~" + Ui.size(ms / 1000 * bytesPerSecond) + " · "
+                            + ReaderFormat.spanText(ms) + " âm thanh";
+                }
+                if (Downloads.ORIGINAL.equals(level)) data.planEstimate = "Miễn phí.";
+                else if (data.planSame) data.planEstimate = "Không cần dịch · miễn phí" + audio + ".";
+                else data.planEstimate = "Ước tính ~" + Ui.money(cost) + " phí Gemini" + audio + ".";
+            }
+            return data;
         }, result);
     }
 

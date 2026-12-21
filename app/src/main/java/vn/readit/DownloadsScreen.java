@@ -616,7 +616,7 @@ final class DownloadsScreen extends ScreenBase {
 
     void newDownload(Long preselect) {
         if (p() == null) return;
-        if (preselect != null) host.downloadBook = preselect;
+        if (preselect != null) host.setDownloadBook(preselect);
         host.openSheet("newdownload", host.screen);
     }
 
