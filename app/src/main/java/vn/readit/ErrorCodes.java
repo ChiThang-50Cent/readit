@@ -35,6 +35,9 @@ final class ErrorCodes {
     static final String E202 = "E202"; // init failure
     static final String E203 = "E203"; // synthesis failure
     static final String E204 = "E204"; // audio failure
+    static final String E205 = "E205"; // invalid model pack
+    static final String E206 = "E206"; // model download/verification failure
+    static final String E207 = "E207"; // model pack in use / depended on
     static final String E301 = "E301"; // fetch failure
     static final String E302 = "E302"; // invalid story
     static final String E303 = "E303"; // storage failure
@@ -51,6 +54,11 @@ final class ErrorCodes {
 
         Failure(String code, String message) {
             super(message);
+            this.code = ErrorCodes.normalize(code);
+        }
+
+        Failure(String code, String message, Throwable cause) {
+            super(message, cause);
             this.code = ErrorCodes.normalize(code);
         }
 
@@ -139,6 +147,9 @@ final class ErrorCodes {
             case E202: return "Không thể khởi động giọng đọc.";
             case E203: return "Không thể đọc đoạn này.";
             case E204: return "Không thể phát âm thanh.";
+            case E205: return "Gói model không hợp lệ hoặc không tương thích.";
+            case E206: return "Tệp model bị lỗi hoặc chưa tải xong. Hãy tải lại.";
+            case E207: return "Không thể gỡ model đang dùng hoặc còn model phụ thuộc.";
             case E301: return "Kiểm tra liên kết và kết nối mạng.";
             case E302: return "Tệp sách không hợp lệ hoặc thiếu nội dung.";
             case E303: return "Không thể lưu. Kiểm tra dung lượng trống.";
@@ -159,6 +170,7 @@ final class ErrorCodes {
             case E101: case E102: case E103: case E104:
             case E105: case E106: case E107: case E108: case E109:
             case E201: case E202: case E203: case E204:
+            case E205: case E206: case E207:
             case E301: case E302: case E303: case E999:
                 return upper;
             default:

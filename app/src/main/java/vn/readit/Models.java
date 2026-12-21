@@ -73,15 +73,21 @@ final class Models {
 
     static void addFromLink(Activity activity, Playback player) {
         Ui.prompt(activity, "Nhập model từ liên kết", "https://…/manifest.json hoặc tệp .zip", "",
-                false, false, raw -> raw != null && raw.trim().matches("(?i)https?://\\S+"),
-                "Hãy dán liên kết HTTP hoặc HTTPS.", value -> {
+                false, false, raw -> raw != null && raw.trim().matches("(?i)https://\\S+"),
+                "Hãy dán liên kết HTTPS.", value -> {
                     String url = value == null ? "" : value.trim();
                     new Thread(() -> {
                         try {
-                            ModelStore.Pack pack = player.models.addFromUrl(url);
-                            activity.runOnUiThread(() -> install(activity, player, pack));
+                            ModelStore.Pack pack = player.models.inspectUrl(url);
+                            activity.runOnUiThread(() -> {
+                                if (activity.isFinishing() || activity.isDestroyed()) {
+                                    player.models.discard(pack);
+                                    return;
+                                }
+                                confirmPack(activity, player, pack, () -> install(activity, player, pack));
+                            });
                         } catch (IOException e) {
-                            activity.runOnUiThread(() -> toast(activity, e.getMessage()));
+                            activity.runOnUiThread(() -> toast(activity, ErrorCodes.message(e)));
                         }
                     }, "models-link").start();
                 });
@@ -100,7 +106,7 @@ final class Models {
                         player.refreshVoices();
                         removed = true;
                     } catch (IOException e) {
-                        activity.runOnUiThread(() -> toast(activity, e.getMessage()));
+                        activity.runOnUiThread(() -> toast(activity, ErrorCodes.message(e)));
                     }
                     final boolean success = removed;
                     activity.runOnUiThread(() -> {
@@ -113,6 +119,7 @@ final class Models {
     }
 
     static void install(Activity activity, Playback player, ModelStore.Pack pack) {
+        if (activity == null || player == null || player.models == null || pack == null) return;
         AtomicBoolean cancelled = new AtomicBoolean();
         AtomicBoolean finished = new AtomicBoolean();
         LinearLayout body = new LinearLayout(activity);
@@ -163,7 +170,7 @@ final class Models {
                 finished.set(true);
                 activity.runOnUiThread(() -> {
                     dialog.dismiss();
-                    showError(activity, "Không thể cài " + pack.name, e.getMessage());
+                    showError(activity, "Không thể cài " + pack.name, ErrorCodes.message(e));
                 });
             }
         }, "models-install").start();
@@ -186,40 +193,73 @@ final class Models {
     }
 
     static void installZip(Activity activity, Uri uri, Playback player) {
-        LinearLayout body = new LinearLayout(activity);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, dp(activity, 8), 0, dp(activity, 4));
-        TextView status = label(activity, "Đang đọc tệp ZIP…", 14, MUTED, 520);
-        ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(SKY));
-        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
-        body.addView(status);
-        body.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        AlertDialog dialog = Ui.sheet(activity, "Đang nhập model", body);
-        dialog.setCanceledOnTouchOutside(false);
         new Thread(() -> {
             try {
-                ModelStore.Pack pack = player.models.importZip(uri, (done, total) -> activity.runOnUiThread(() -> {
-                    if (!dialog.isShowing()) return;
-                    bar.setProgress(total <= 0 ? 0 : (int) Math.min(1000, done * 1000 / total));
-                    status.setText(size(done) + " / " + size(total));
-                }));
-                player.refreshVoices();
+                ModelStore.Pack pack = player.models.inspectZip(uri);
                 activity.runOnUiThread(() -> {
-                    dialog.dismiss();
-                    toast(activity, "Đã cài " + pack.name + ".");
-                    player.update();
-                    refreshHost(activity);
+                    if (activity.isFinishing() || activity.isDestroyed()) {
+                        player.models.discard(pack);
+                        return;
+                    }
+                    confirmPack(activity, player, pack, () -> install(activity, player, pack));
                 });
             } catch (IOException | RuntimeException e) {
-                activity.runOnUiThread(() -> {
-                    dialog.dismiss();
-                    showError(activity, "Không thể nhập tệp ZIP", e.getMessage());
-                });
+                activity.runOnUiThread(() -> showError(activity, "Không thể nhập tệp ZIP",
+                        ErrorCodes.message(e)));
             }
         }, "models-zip").start();
+    }
+
+    private static void confirmPack(Activity activity, Playback player, ModelStore.Pack pack, Runnable proceed) {
+        final AlertDialog[] dialogRef = new AlertDialog[1];
+        boolean[] accepted = {false};
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, dp(activity, 6), 0, dp(activity, 4));
+        TextView details = label(activity, packDetails(pack), 14, MUTED, 520);
+        details.setLineSpacing(dp(activity, 4), 1.15f);
+        body.addView(details);
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(activity, 18), 0, 0);
+        TextView cancel = action(activity, "Hủy", false, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+        });
+        TextView install = action(activity, "Cài model", true, v -> {
+            accepted[0] = true;
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            proceed.run();
+        });
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        actions.addView(cancel, cancelParams);
+        LinearLayout.LayoutParams installParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        installParams.leftMargin = dp(activity, 10);
+        actions.addView(install, installParams);
+        body.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = Ui.sheet(activity,
+                pack.thirdParty ? "Cài gói bên thứ ba?" : "Cài " + pack.name + "?", body);
+        dialogRef[0] = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (!accepted[0]) player.models.discard(pack);
+        });
+    }
+
+    private static String packDetails(ModelStore.Pack pack) {
+        StringBuilder out = new StringBuilder();
+        if (pack.thirdParty) out.append("Gói bên thứ ba — không nằm trong danh mục chính thức.\n\n");
+        out.append("Tên: ").append(pack.name).append('\n');
+        out.append("Mã: ").append(pack.id).append('\n');
+        out.append("Phiên bản: ").append(pack.version).append('\n');
+        out.append("Dung lượng: ").append(size(pack.sizeBytes)).append('\n');
+        out.append("Giấy phép: ").append(pack.license).append('\n');
+        String hosts = pack.downloadHosts();
+        out.append("Máy chủ tải: ").append(hosts.isEmpty() ? "tệp ZIP trên máy" : hosts).append('\n');
+        if (pack.thirdParty)
+            out.append("\nChỉ cài nếu bạn tin nguồn gói này. Gói bên thứ ba không thể dùng mã của danh mục chính thức.");
+        return out.toString();
     }
 
     private static void refreshHost(Activity activity) {

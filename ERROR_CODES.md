@@ -21,6 +21,9 @@ shown in a user message. Vietnamese UI copy is intentionally short and actionabl
 | `E202` | Không thể khởi động giọng đọc |
 | `E203` | Không thể tạo âm thanh |
 | `E204` | Không thể giải mã hoặc phát âm thanh |
+| `E205` | Gói model không hợp lệ hoặc không tương thích |
+| `E206` | Tệp model bị lỗi hoặc chưa tải xong |
+| `E207` | Không thể gỡ model đang dùng hoặc còn model phụ thuộc |
 | `E301` | Không tải được truyện hoặc chương |
 | `E302` | Sách không hợp lệ hoặc thiếu nội dung |
 | `E303` | Lỗi lưu trữ, cơ sở dữ liệu hoặc tệp |
