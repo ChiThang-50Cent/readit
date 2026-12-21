@@ -42,6 +42,7 @@ public final class PlaybackReliabilityTest {
         speechStreamDrainWaitsForAudioOrStall();
         asyncApplyOnlyWhenGenerationCurrent();
         destroyCancelsPendingMainApply();
+        engineLeaseReleasedOnlyAfterProducerUse();
         System.out.println("PlaybackReliabilityTest: ALL PASS");
     }
 
@@ -318,6 +319,26 @@ public final class PlaybackReliabilityTest {
         check(!Playback.applyIfCurrentGeneration(12, destroyedGeneration, () -> applied[0]++),
                 "onDestroy's generation bump must cancel a pending posted apply");
         check(applied[0] == 1, "a pending apply after destroy must not touch playback state");
+    }
+
+    private static void engineLeaseReleasedOnlyAfterProducerUse() {
+        Playback.EngineLeaseGate busy = new Playback.EngineLeaseGate();
+        check(busy.acquireUse(), "a producer can acquire a fresh engine handle");
+        check(busy.acquireUse(), "nested producer uses are reference counted");
+        check(!busy.retire(), "main retiring the handle must wait for producer uses");
+        check(!busy.released(), "underlying lease stays open while a producer still uses the engine");
+        check(!busy.acquireUse(), "a retired handle cannot be acquired for new work");
+        check(!busy.releaseUse(), "dropping one of two uses does not release yet");
+        check(!busy.released(), "lease is still held by the remaining use");
+        check(busy.releaseUse(), "dropping the last use releases the retired lease exactly once");
+        check(busy.released(), "lease release is observable after producer exit");
+        check(!busy.releaseUse(), "an extra release does not release twice");
+        check(!busy.retire(), "an extra retire does not release twice");
+
+        Playback.EngineLeaseGate idle = new Playback.EngineLeaseGate();
+        check(idle.retire(), "retiring an idle handle releases it immediately");
+        check(idle.released(), "idle retire marks the lease released");
+        check(!idle.acquireUse(), "a retired idle handle cannot be re-acquired");
     }
 
     private static void check(boolean condition, String message) {
