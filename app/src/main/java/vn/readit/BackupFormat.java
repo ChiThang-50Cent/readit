@@ -122,7 +122,7 @@ final class BackupFormat {
         writer.name("exported").value(exported);
         writer.name("globalPronunciation");
         writer.beginArray();
-        for (EntryData entry : global) writeEntry(writer, entry, "Global pronunciation");
+        for (EntryData entry : global) writeEntry(writer, entry, "Phát âm dùng chung");
         writer.endArray();
         writer.name("books");
         writer.beginArray();
@@ -136,7 +136,7 @@ final class BackupFormat {
     }
 
     static void writeBook(JsonWriter writer, BookData book) throws IOException {
-        String bookLabel = "Book \"" + nonNull(book.title) + "\"";
+        String bookLabel = "Sách \"" + nonNull(book.title) + "\"";
         writer.beginObject();
         writeString(writer, "uid", book.uid, bookLabel);
         writeString(writer, "title", book.title, bookLabel);
@@ -164,11 +164,11 @@ final class BackupFormat {
         writer.endArray();
         writer.name("glossary");
         writer.beginArray();
-        book.glossary.forEach(entry -> writeEntry(writer, entry, bookLabel + " glossary"));
+        book.glossary.forEach(entry -> writeEntry(writer, entry, bookLabel + ", thuật ngữ"));
         writer.endArray();
         writer.name("pronunciation");
         writer.beginArray();
-        book.pronunciation.forEach(entry -> writeEntry(writer, entry, bookLabel + " pronunciation"));
+        book.pronunciation.forEach(entry -> writeEntry(writer, entry, bookLabel + ", phát âm tên riêng"));
         writer.endArray();
         if (book.resume != null) {
             writer.name("resume");
@@ -178,7 +178,7 @@ final class BackupFormat {
     }
 
     private static void writeChapter(JsonWriter writer, ChapterData chapter, String bookLabel) throws IOException {
-        String chapterLabel = bookLabel + ", chapter \"" + nonNull(chapter.title) + "\" (" + chapter.index + ")";
+        String chapterLabel = bookLabel + ", chương \"" + nonNull(chapter.title) + "\" (" + chapter.index + ")";
         writer.beginObject();
         writer.name("index").value(chapter.index);
         writeString(writer, "title", chapter.title, chapterLabel);
@@ -190,8 +190,8 @@ final class BackupFormat {
 
     private static void writeTranslation(JsonWriter writer, TranslationData translation, String bookLabel)
             throws IOException {
-        String translationLabel = bookLabel + ", chapter " + translation.chapterIndex
-                + ", translation passage " + translation.passageIndex;
+        String translationLabel = bookLabel + ", bản dịch chương " + translation.chapterIndex
+                + ", đoạn " + translation.passageIndex;
         writer.beginObject();
         writer.name("chapterIndex").value(translation.chapterIndex);
         writer.name("passageIndex").value(translation.passageIndex);
@@ -242,6 +242,11 @@ final class BackupFormat {
         writer.endObject();
     }
 
+    /** Export failure the user can act on; the message names the book and chapter in Vietnamese. */
+    static final class ExportError extends IOException {
+        ExportError(String message, Throwable cause) { super(message, cause); }
+    }
+
     private static String nonNull(String value) {
         return value == null ? "" : value;
     }
@@ -250,7 +255,8 @@ final class BackupFormat {
             throws IOException {
         String checked = nonNull(value);
         if (checked.length() > MAX_STRING_CHARS)
-            throw new IOException(context + ": value \"" + name + "\" exceeds " + MAX_STRING_CHARS + " characters.");
+            throw new ExportError(context + ": trường \"" + name + "\" dài hơn " + MAX_STRING_CHARS
+                    + " ký tự nên không thể sao lưu. Hãy rút gọn hoặc xoá mục này rồi xuất lại.", null);
         writer.name(name).value(checked);
     }
 
@@ -260,7 +266,8 @@ final class BackupFormat {
             return;
         }
         if (settings.length() > MAX_STRING_CHARS)
-            throw new IOException(context + ": settings exceed " + MAX_STRING_CHARS + " characters.");
+            throw new ExportError(context + ": cài đặt dài hơn " + MAX_STRING_CHARS
+                    + " ký tự nên không thể sao lưu.", null);
         JSONObject object;
         try {
             object = new JSONObject(settings);

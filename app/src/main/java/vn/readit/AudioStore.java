@@ -166,7 +166,14 @@ final class AudioStore {
         row.durationMs = duration;
         boolean published = false;
         try {
-            Wav.write(temporary, samples, engine.sampleRate());
+            try {
+                Wav.write(temporary, samples, engine.sampleRate());
+            } catch (java.io.FileNotFoundException removed) {
+                // invalidateAudio/deleteChapterAudio may have removed the chapter directory after
+                // it was created above; recreate it once and retry.
+                if (!directory.mkdirs() && !directory.isDirectory()) throw removed;
+                Wav.write(temporary, samples, engine.sampleRate());
+            }
             // The job may have been stopped or the book deleted while the temp file was written.
             if (cancelled != null && cancelled.getAsBoolean()
                     || library.chapter(chapter.id) == null)

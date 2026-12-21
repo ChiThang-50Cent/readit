@@ -7446,7 +7446,7 @@ public final class Reader extends Activity {
                     return false;
                 },
                 (activity, error) -> {
-                    if (error instanceof Library.ExportError)
+                    if (error instanceof BackupFormat.ExportError)
                         Models.showError(activity, "Không thể xuất thư viện", error.getMessage());
                     else Ui.toast(activity, activity.errorText(error));
                 });
