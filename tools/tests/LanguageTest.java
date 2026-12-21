@@ -12,6 +12,12 @@ public final class LanguageTest {
         check(Language.ZH.equals(Language.detect("尤奇和利姆鲁走进了城市。")), "Chinese");
         check(Language.KO.equals(Language.detect("유키와 리무루가 도시로 걸어갔다.")), "Korean");
         check(Language.VI.equals(Language.detect("Trọng Hiếu và Hải Đăng")), "Vietnamese names");
+        check(Language.VI.equals(Language.detect("Tiếng Việt có rất nhiều dấu thanh.")),
+                "Vietnamese sentence");
+        check(Language.EN.equals(Language.detect("café")), "cafe accent is not Vietnamese");
+        check(Language.EN.equals(Language.detect("résumé")), "resume accents are not Vietnamese");
+        check(Language.EN.equals(Language.detect("The café served a résumé.")),
+                "English with French loanwords stays English");
         check(Language.JA.equals(Language.detect("Feldway は ユウキ と歩いた。")), "Japanese mixed");
         check("vi-VN".equals(Language.tag("vi")), "vi tag");
         check("en-US".equals(Language.tag("en")), "en tag");
