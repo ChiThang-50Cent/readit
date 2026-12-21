@@ -47,9 +47,11 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -865,9 +867,8 @@ public final class Playback extends Service {
                         loading = false;
                         status = "";
                     })) return;
-                    if (pendingSettingsReload == bookId) {
+                    if (pendingSettingsReloads.remove(bookId)) {
                         // A settings write committed after this open read the row; apply it now.
-                        pendingSettingsReload = 0;
                         reloadBookSettings();
                     }
                     publish();
@@ -2063,13 +2064,13 @@ public final class Playback extends Service {
             return;
         }
         // An open in flight may have read the row before this write; it re-reads when it applies.
-        if (loading) pendingSettingsReload = expectedBookId;
+        if (loading) pendingSettingsReloads.add(expectedBookId);
         if (book == null || book.id != expectedBookId) return;
         reloadBookSettings();
     }
 
-    /** Book whose settings changed while an open was in flight (main thread only). */
-    private long pendingSettingsReload;
+    /** Books whose settings changed while an open was in flight (main thread only). */
+    private final Set<Long> pendingSettingsReloads = new HashSet<>();
 
     /** Applies a language, mode or translation-profile change and restarts narration if needed. */
     void reloadBookSettings() {
