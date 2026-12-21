@@ -57,7 +57,7 @@ public final class Book {
     private static final int MAX_HTML = 8 * 1024 * 1024;
     private static final int MAX_ARCHIVE = 128 * 1024 * 1024;
     private static final int MAX_ENTRIES = 2048;
-    private static final int MAX_TEXT = 8 * 1024 * 1024;
+    private static final int MAX_TEXT = BackupFormat.MAX_STRING_CHARS;
 
     Book(String title, String text, String next) {
         this(title, text, next, null, null);

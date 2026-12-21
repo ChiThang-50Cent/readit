@@ -25,18 +25,32 @@ public class JsonReader implements Closeable {
     private final Reader in;
     private final List<Token> tokens = new ArrayList<>();
     private int index;
+    private boolean parsed;
+    private IOException parseError;
 
     public JsonReader(Reader in) {
         this.in = in;
-        StringBuilder raw = new StringBuilder();
-        char[] buffer = new char[4096];
+    }
+
+    private void ensureParsed() throws IOException {
+        if (parsed) {
+            if (parseError != null) throw parseError;
+            return;
+        }
+        parsed = true;
         try {
+            StringBuilder raw = new StringBuilder();
+            char[] buffer = new char[4096];
             for (int n; (n = in.read(buffer)) != -1; ) raw.append(buffer, 0, n);
             flatten(JsonText.parse(raw.toString()));
-        } catch (IOException | JSONException e) {
-            throw new IllegalArgumentException(e);
+            tokens.add(new Token(JsonToken.END_DOCUMENT, null));
+        } catch (IOException e) {
+            parseError = e;
+            throw e;
+        } catch (JSONException e) {
+            parseError = new IOException("Malformed JSON", e);
+            throw parseError;
         }
-        tokens.add(new Token(JsonToken.END_DOCUMENT, null));
     }
 
     private void flatten(Object value) {
@@ -63,6 +77,7 @@ public class JsonReader implements Closeable {
     }
 
     private Token current() throws IOException {
+        ensureParsed();
         if (index >= tokens.size()) throw new IOException("Unexpected end of JSON");
         return tokens.get(index);
     }

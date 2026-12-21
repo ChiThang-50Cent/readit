@@ -159,6 +159,8 @@ final class AudioStore {
             }
         } finally {
             temporary.delete();
+            File[] remaining = directory.listFiles();
+            if (remaining != null && remaining.length == 0) directory.delete();
         }
         int duration = (int) Math.round(samples.length * 1000.0 / engine.sampleRate());
         Library.AudioRow row = new Library.AudioRow();

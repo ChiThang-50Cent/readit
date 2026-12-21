@@ -15,6 +15,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -29,8 +30,8 @@ import java.util.List;
 final class BackupFormat {
     static final int VERSION = 2;
     static final String MANIFEST_ENTRY = "library.json";
-    /** Per-value bound for streamed entries; legacy library.json itself is not size-capped. */
-    static final int MAX_STRING_CHARS = 16 * 1024 * 1024;
+    /** Per-value bound for streamed entries and imported chapter text; legacy entry is not capped. */
+    static final int MAX_STRING_CHARS = 8 * 1024 * 1024;
 
     static final class BookHeader {
         String uid = "", title = "", author = "", cover = "", coverEntry = "", source = "", kind = "";
@@ -121,48 +122,53 @@ final class BackupFormat {
         writer.name("exported").value(exported);
         writer.name("globalPronunciation");
         writer.beginArray();
-        for (EntryData entry : global) writeEntry(writer, entry);
+        for (EntryData entry : global) writeEntry(writer, entry, "Global pronunciation");
         writer.endArray();
         writer.name("books");
         writer.beginArray();
-        for (String entry : bookEntries) writer.value(entry);
+        for (String entry : bookEntries) {
+            if (entry != null && entry.length() > MAX_STRING_CHARS)
+                throw new IOException("Backup manifest book entry exceeds " + MAX_STRING_CHARS + " characters.");
+            writer.value(entry);
+        }
         writer.endArray();
         writer.endObject();
     }
 
     static void writeBook(JsonWriter writer, BookData book) throws IOException {
+        String bookLabel = "Book \"" + nonNull(book.title) + "\"";
         writer.beginObject();
-        writer.name("uid").value(nonNull(book.uid));
-        writer.name("title").value(nonNull(book.title));
-        writer.name("author").value(nonNull(book.author));
-        writer.name("cover").value(nonNull(book.cover));
-        writer.name("coverEntry").value(nonNull(book.coverEntry));
-        writer.name("source").value(nonNull(book.source));
-        writer.name("kind").value(nonNull(book.kind));
+        writeString(writer, "uid", book.uid, bookLabel);
+        writeString(writer, "title", book.title, bookLabel);
+        writeString(writer, "author", book.author, bookLabel);
+        writeString(writer, "cover", book.cover, bookLabel);
+        writeString(writer, "coverEntry", book.coverEntry, bookLabel);
+        writeString(writer, "source", book.source, bookLabel);
+        writeString(writer, "kind", book.kind, bookLabel);
         writer.name("created").value(book.created);
         writer.name("lastOpened").value(book.lastOpened);
-        writer.name("nextUrl").value(nonNull(book.nextUrl));
+        writeString(writer, "nextUrl", book.nextUrl, bookLabel);
         writer.name("settings");
-        writeSettings(writer, book.settings);
+        writeSettings(writer, book.settings, bookLabel);
         writer.name("chapters");
         writer.beginArray();
-        book.chapters.forEach(chapter -> writeChapter(writer, chapter));
+        book.chapters.forEach(chapter -> writeChapter(writer, chapter, bookLabel));
         writer.endArray();
         writer.name("translations");
         writer.beginArray();
-        book.translations.forEach(translation -> writeTranslation(writer, translation));
+        book.translations.forEach(translation -> writeTranslation(writer, translation, bookLabel));
         writer.endArray();
         writer.name("bookmarks");
         writer.beginArray();
-        book.bookmarks.forEach(bookmark -> writeBookmark(writer, bookmark));
+        book.bookmarks.forEach(bookmark -> writeBookmark(writer, bookmark, bookLabel));
         writer.endArray();
         writer.name("glossary");
         writer.beginArray();
-        book.glossary.forEach(entry -> writeEntry(writer, entry));
+        book.glossary.forEach(entry -> writeEntry(writer, entry, bookLabel + " glossary"));
         writer.endArray();
         writer.name("pronunciation");
         writer.beginArray();
-        book.pronunciation.forEach(entry -> writeEntry(writer, entry));
+        book.pronunciation.forEach(entry -> writeEntry(writer, entry, bookLabel + " pronunciation"));
         writer.endArray();
         if (book.resume != null) {
             writer.name("resume");
@@ -171,42 +177,51 @@ final class BackupFormat {
         writer.endObject();
     }
 
-    private static void writeChapter(JsonWriter writer, ChapterData chapter) throws IOException {
+    private static void writeChapter(JsonWriter writer, ChapterData chapter, String bookLabel) throws IOException {
+        String chapterLabel = bookLabel + ", chapter \"" + nonNull(chapter.title) + "\" (" + chapter.index + ")";
         writer.beginObject();
         writer.name("index").value(chapter.index);
-        writer.name("title").value(nonNull(chapter.title));
-        writer.name("sourceUrl").value(nonNull(chapter.sourceUrl));
-        writer.name("sourceRevision").value(nonNull(chapter.sourceRevision));
-        writer.name("text").value(nonNull(chapter.text));
+        writeString(writer, "title", chapter.title, chapterLabel);
+        writeString(writer, "sourceUrl", chapter.sourceUrl, chapterLabel);
+        writeString(writer, "sourceRevision", chapter.sourceRevision, chapterLabel);
+        writeString(writer, "text", chapter.text, chapterLabel);
         writer.endObject();
     }
 
-    private static void writeTranslation(JsonWriter writer, TranslationData translation) throws IOException {
+    private static void writeTranslation(JsonWriter writer, TranslationData translation, String bookLabel)
+            throws IOException {
+        String translationLabel = bookLabel + ", chapter " + translation.chapterIndex
+                + ", translation passage " + translation.passageIndex;
         writer.beginObject();
         writer.name("chapterIndex").value(translation.chapterIndex);
         writer.name("passageIndex").value(translation.passageIndex);
-        writer.name("sourceRevision").value(nonNull(translation.sourceRevision));
-        writer.name("model").value(nonNull(translation.model));
+        writeString(writer, "sourceRevision", translation.sourceRevision, translationLabel);
+        writeString(writer, "model", translation.model, translationLabel);
         writer.name("promptVersion").value(translation.promptVersion);
         writer.name("styleRevision").value(translation.styleRevision);
         writer.name("glossaryRevision").value(translation.glossaryRevision);
         writer.name("revision").value(translation.revision);
-        writer.name("state").value(nonNull(translation.state));
-        writer.name("text").value(nonNull(translation.text));
+        writeString(writer, "state", translation.state, translationLabel);
+        writeString(writer, "text", translation.text, translationLabel);
         writer.name("updated").value(translation.updated);
-        writer.name("errorCode");
-        if (translation.errorCode == null) writer.nullValue();
-        else writer.value(translation.errorCode);
+        if (translation.errorCode == null) {
+            writer.name("errorCode");
+            writer.nullValue();
+        } else {
+            writeString(writer, "errorCode", translation.errorCode, translationLabel);
+        }
         writer.endObject();
     }
 
-    private static void writeBookmark(JsonWriter writer, BookmarkData bookmark) throws IOException {
+    private static void writeBookmark(JsonWriter writer, BookmarkData bookmark, String bookLabel)
+            throws IOException {
+        String bookmarkLabel = bookLabel + ", bookmark in chapter " + bookmark.chapterIndex;
         writer.beginObject();
         writer.name("chapterIndex").value(bookmark.chapterIndex);
         writer.name("passageIndex").value(bookmark.passageIndex);
         writer.name("sentenceIndex").value(bookmark.sentenceIndex);
         writer.name("charOffset").value(bookmark.charOffset);
-        writer.name("note").value(nonNull(bookmark.note));
+        writeString(writer, "note", bookmark.note, bookmarkLabel);
         writer.name("created").value(bookmark.created);
         writer.endObject();
     }
@@ -220,10 +235,10 @@ final class BackupFormat {
         writer.endObject();
     }
 
-    private static void writeEntry(JsonWriter writer, EntryData entry) throws IOException {
+    private static void writeEntry(JsonWriter writer, EntryData entry, String context) throws IOException {
         writer.beginObject();
-        writer.name("source").value(nonNull(entry.source));
-        writer.name("target").value(nonNull(entry.target));
+        writeString(writer, "source", entry.source, context);
+        writeString(writer, "target", entry.target, context);
         writer.endObject();
     }
 
@@ -231,11 +246,21 @@ final class BackupFormat {
         return value == null ? "" : value;
     }
 
-    private static void writeSettings(JsonWriter writer, String settings) throws IOException {
+    private static void writeString(JsonWriter writer, String name, String value, String context)
+            throws IOException {
+        String checked = nonNull(value);
+        if (checked.length() > MAX_STRING_CHARS)
+            throw new IOException(context + ": value \"" + name + "\" exceeds " + MAX_STRING_CHARS + " characters.");
+        writer.name(name).value(checked);
+    }
+
+    private static void writeSettings(JsonWriter writer, String settings, String context) throws IOException {
         if (settings == null) {
             writer.nullValue();
             return;
         }
+        if (settings.length() > MAX_STRING_CHARS)
+            throw new IOException(context + ": settings exceed " + MAX_STRING_CHARS + " characters.");
         JSONObject object;
         try {
             object = new JSONObject(settings);
@@ -409,27 +434,27 @@ final class BackupFormat {
         }
 
         void addChapter(ChapterData chapter) throws IOException {
-            writeChapter(writer(K_CHAPTERS), chapter);
+            writeChapter(writer(K_CHAPTERS), chapter, "Staged chapter");
             staged();
         }
 
         void addTranslation(TranslationData translation) throws IOException {
-            writeTranslation(writer(K_TRANSLATIONS), translation);
+            writeTranslation(writer(K_TRANSLATIONS), translation, "Staged translation");
             staged();
         }
 
         void addBookmark(BookmarkData bookmark) throws IOException {
-            writeBookmark(writer(K_BOOKMARKS), bookmark);
+            writeBookmark(writer(K_BOOKMARKS), bookmark, "Staged bookmark");
             staged();
         }
 
         void addGlossary(EntryData entry) throws IOException {
-            writeEntry(writer(K_GLOSSARY), entry);
+            writeEntry(writer(K_GLOSSARY), entry, "Staged glossary");
             staged();
         }
 
         void addPronunciation(EntryData entry) throws IOException {
-            writeEntry(writer(K_PRONUNCIATION), entry);
+            writeEntry(writer(K_PRONUNCIATION), entry, "Staged pronunciation");
             staged();
         }
 
@@ -788,6 +813,90 @@ final class BackupFormat {
         if (value.length() > MAX_STRING_CHARS)
             throw new IOException("A backup text value is too large.");
         return value;
+    }
+
+    static Reader limitedReader(Reader in) {
+        return new LimitedReader(in, MAX_STRING_CHARS);
+    }
+
+    /**
+     * Filters JSON text before JsonReader allocates a string token, bounding one JSON string at a
+     * time while tracking quotes and backslash escapes (including the length of unicode escapes).
+     */
+    static final class LimitedReader extends Reader {
+        private final Reader in;
+        private final int limit;
+        private boolean inString;
+        private int stringLength;
+        private int escapeState;
+        private int unicodeDigits;
+
+        LimitedReader(Reader in, int limit) {
+            this.in = in;
+            this.limit = limit;
+        }
+
+        @Override public int read() throws IOException {
+            char[] one = new char[1];
+            int n = read(one, 0, 1);
+            return n == -1 ? -1 : one[0];
+        }
+
+        @Override public int read(char[] buffer, int offset, int length) throws IOException {
+            int n = in.read(buffer, offset, length);
+            for (int i = 0; i < n; i++) accept(buffer[offset + i]);
+            return n;
+        }
+
+        private void accept(char ch) throws IOException {
+            if (!inString) {
+                if (ch == '"') {
+                    inString = true;
+                    stringLength = 0;
+                    escapeState = 0;
+                    unicodeDigits = 0;
+                }
+                return;
+            }
+            if (escapeState == 1) {
+                if (ch == 'u') {
+                    escapeState = 2;
+                    unicodeDigits = 0;
+                } else {
+                    escapeState = 0;
+                    count();
+                }
+                return;
+            }
+            if (escapeState == 2) {
+                boolean hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+                if (!hex) throw new IOException("Malformed JSON string escape.");
+                if (++unicodeDigits == 4) {
+                    escapeState = 0;
+                    count();
+                }
+                return;
+            }
+            if (ch == '\\') {
+                escapeState = 1;
+            } else if (ch == '"') {
+                inString = false;
+            } else {
+                count();
+            }
+        }
+
+        private void count() throws IOException {
+            if (++stringLength > limit) throw new IOException("A backup text value is too large.");
+        }
+
+        @Override public boolean ready() throws IOException {
+            return in.ready();
+        }
+
+        @Override public void close() throws IOException {
+            in.close();
+        }
     }
 
     private static JSONObject readJsonObject(JsonReader reader) throws IOException {

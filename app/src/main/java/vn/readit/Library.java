@@ -482,6 +482,8 @@ final class Library {
             throws IOException {
         String normalized = Passages.normalize(text);
         if (normalized.isEmpty()) throw new IOException("This chapter has no text.");
+        if (normalized.length() > BackupFormat.MAX_STRING_CHARS)
+            throw new IOException("This chapter is too long.");
         String revision = Passages.sha256(normalized);
         long now = System.currentTimeMillis();
         if (book(bookId) == null) throw new IOException("The book was deleted.");
@@ -503,15 +505,17 @@ final class Library {
             if (!directory.mkdirs() && !directory.isDirectory()) throw new IOException("Cannot create book storage");
             target = new File(directory, id + ".txt");
             File temporary = new File(directory, id + ".txt.tmp");
-            try (FileOutputStream out = new FileOutputStream(temporary)) {
-                out.write(normalized.getBytes(StandardCharsets.UTF_8));
-                out.getFD().sync();
-            }
             try {
-                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomic) {
-                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                try (FileOutputStream out = new FileOutputStream(temporary)) {
+                    out.write(normalized.getBytes(StandardCharsets.UTF_8));
+                    out.getFD().sync();
+                }
+                try {
+                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                            StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException atomic) {
+                    Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
             } finally {
                 temporary.delete();
             }
@@ -1391,6 +1395,9 @@ final class Library {
                     throw new IOException("Cannot export chapter \"" + chapter.title + "\" of \""
                             + book.title + "\".", e);
                 }
+                if (item.text != null && item.text.length() > BackupFormat.MAX_STRING_CHARS)
+                    throw new IOException("Cannot export chapter \"" + chapter.title + "\" of \"" + book.title
+                            + "\": text exceeds " + BackupFormat.MAX_STRING_CHARS + " characters.");
                 consumer.accept(item);
             }
         };
@@ -1414,6 +1421,10 @@ final class Library {
                         item.text = cursor.getString(8);
                         item.updated = cursor.getLong(9);
                         item.errorCode = cursor.isNull(10) ? null : cursor.getString(10);
+                        if (item.text != null && item.text.length() > BackupFormat.MAX_STRING_CHARS)
+                            throw new IOException("Cannot export translation of chapter \"" + chapter.title
+                                    + "\" of \"" + book.title + "\": text exceeds "
+                                    + BackupFormat.MAX_STRING_CHARS + " characters.");
                         consumer.accept(item);
                     }
                 }

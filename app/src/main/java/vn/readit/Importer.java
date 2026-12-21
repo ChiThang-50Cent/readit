@@ -62,7 +62,7 @@ final class Importer {
     private static final int MAX_ARCHIVE = 128 * 1024 * 1024;
     private static final int MAX_COVER = 16 * 1024 * 1024;
     private static final int MAX_ENTRIES = 2048;
-    private static final int MAX_TEXT = 8 * 1024 * 1024;
+    private static final int MAX_TEXT = BackupFormat.MAX_STRING_CHARS;
     private static final Pattern HEADING = Pattern.compile(
             "(?im)^(?:(?:chapter|chương|part|phần)[ \\t]+(?:\\d+(?:\\.\\d+)?|[ivxlcdm]+)|prologue|epilogue|afterword"
                     + "|mở đầu|ngoại truyện)(?:[ \\t]*[:.–—-][^\\n]{0,96})?$");
@@ -139,6 +139,7 @@ final class Importer {
     static Result pasted(Library lib, String title, String text) throws IOException {
         String normalized = Passages.normalize(text);
         if (normalized.isEmpty()) throw new IOException("Paste some text to start reading.");
+        if (normalized.length() > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
         List<Slice> slices = split(normalized, title);
         final Library.BookRow[] created = new Library.BookRow[1];
         try {

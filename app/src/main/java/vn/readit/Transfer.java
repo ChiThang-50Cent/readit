@@ -117,8 +117,8 @@ final class Transfer {
                         if (name.equals(BackupFormat.MANIFEST_ENTRY)) {
                             // The legacy single-file manifest is streamed with per-item limits so a
                             // library larger than MAX_ENTRY can still be imported.
-                            JsonReader reader = new JsonReader(
-                                    new InputStreamReader(zip, StandardCharsets.UTF_8));
+                            JsonReader reader = new JsonReader(BackupFormat.limitedReader(
+                                    new InputStreamReader(zip, StandardCharsets.UTF_8)));
                             manifest = BackupFormat.readManifest(reader,
                                     item -> library.setPronunciation(0, item.source, item.target), session,
                                     spoolDir);
@@ -130,8 +130,8 @@ final class Transfer {
                         } else if (manifest != null && manifest.version == 2 && name.startsWith("books/")
                                 && manifest.bookEntries.contains(name)) {
                             BoundedInputStream bounded = new BoundedInputStream(zip, MAX_ENTRY);
-                            JsonReader reader = new JsonReader(
-                                    new InputStreamReader(bounded, StandardCharsets.UTF_8));
+                            JsonReader reader = new JsonReader(BackupFormat.limitedReader(
+                                    new InputStreamReader(bounded, StandardCharsets.UTF_8)));
                             BackupFormat.readBookObject(reader, session, spoolDir, null);
                             booksRead++;
                         } else if (manifest != null && manifest.version == 2 && session.wantsCover(name)) {

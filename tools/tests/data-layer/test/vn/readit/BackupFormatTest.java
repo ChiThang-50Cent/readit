@@ -6,6 +6,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -256,6 +257,68 @@ public final class BackupFormatTest {
         equals(0, reorderedLegacySink.translations.get(0).chapterIndex, "legacy translation key");
         equals(List.of("begin", "chapter", "translation", "resume", "end"), reorderedLegacySink.events,
                 "legacy reordered collections applied canonically");
+
+        // Export rejects a chapter larger than the import limit and names the book and chapter.
+        final String tooLong = "x".repeat(BackupFormat.MAX_STRING_CHARS + 1);
+        BackupFormat.BookData bigBook = new BackupFormat.BookData();
+        bigBook.uid = "uid-big";
+        bigBook.title = "Big Book";
+        bigBook.chapters = consumer -> {
+            BackupFormat.ChapterData chapter = new BackupFormat.ChapterData();
+            chapter.index = 0;
+            chapter.title = "Huge Chapter";
+            chapter.text = tooLong;
+            consumer.accept(chapter);
+        };
+        boolean exportRejected = false;
+        try {
+            BackupFormat.writeBook(new JsonWriter(new StringWriter()), bigBook);
+        } catch (IOException expected) {
+            exportRejected = expected.getMessage() != null
+                    && expected.getMessage().contains("Big Book")
+                    && expected.getMessage().contains("Huge Chapter");
+        }
+        check(exportRejected, "oversized chapter export must fail naming book and chapter");
+
+        // A single oversized JSON string is rejected by the filtering Reader before the full
+        // synthetic input (much larger than the limit) is ever consumed or materialized.
+        final String hugePrefix = "{\"uid\":\"u\",\"title\":\"Huge\",\"chapters\":[{\"index\":0,"
+                + "\"title\":\"C\",\"text\":\"";
+        final String hugeSuffix = "\"}]}";
+        final long hugeStringChars = (long) BackupFormat.MAX_STRING_CHARS * 3;
+        final long hugeTotal = hugePrefix.length() + hugeStringChars + hugeSuffix.length();
+        final long[] produced = {0};
+        Reader huge = new Reader() {
+            private long position;
+
+            @Override public int read(char[] buffer, int offset, int length) {
+                if (position >= hugeTotal) return -1;
+                int count = (int) Math.min(length, hugeTotal - position);
+                for (int i = 0; i < count; i++) {
+                    long at = position + i;
+                    char ch;
+                    if (at < hugePrefix.length()) ch = hugePrefix.charAt((int) at);
+                    else if (at < hugePrefix.length() + hugeStringChars) ch = 'a';
+                    else ch = hugeSuffix.charAt((int) (at - hugePrefix.length() - hugeStringChars));
+                    buffer[offset + i] = ch;
+                }
+                position += count;
+                produced[0] += count;
+                return count;
+            }
+
+            @Override public void close() { }
+        };
+        boolean limitedFailed = false;
+        try {
+            BackupFormat.readBookObject(new JsonReader(BackupFormat.limitedReader(huge)), new RecordingSink());
+        } catch (IOException expected) {
+            limitedFailed = expected.getMessage() != null && expected.getMessage().contains("too large");
+        }
+        check(limitedFailed, "oversized JSON string must fail with IOException");
+        check(produced[0] < hugeTotal, "filtering reader must stop before consuming the full input");
+        check(produced[0] <= (long) BackupFormat.MAX_STRING_CHARS + 65536L,
+                "filtering reader must enforce the limit before the full string is read: " + produced[0]);
 
         // Damaged settings survive the backup verbatim instead of being replaced with defaults.
         BackupFormat.BookData damaged = sampleBook();
