@@ -7,17 +7,6 @@ cd "$(dirname "$0")/../../.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readit-data-layer-XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
-run_test() {
-    local name=$1
-    shift
-    local dir="$tmp/$name"
-    mkdir -p "$dir/src" "$dir/classes"
-    cp -R "$@" "$dir/src/" 2>/dev/null || true
-    javac -encoding UTF-8 -source 17 -target 17 -Xlint:-options -proc:none \
-        -d "$dir/classes" $(find "$dir/src" -name '*.java' | sort)
-    java -cp "$dir/classes" "vn.readit.$name"
-}
-
 mkdir -p "$tmp/chapters/src/vn/readit"
 cp app/src/main/java/vn/readit/Chapters.java "$tmp/chapters/src/vn/readit/"
 cp tools/tests/data-layer/stubs/vn/readit/Library.java \

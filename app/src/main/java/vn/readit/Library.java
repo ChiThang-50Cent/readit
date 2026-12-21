@@ -19,19 +19,21 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Single owner of the on-device SQLite schema (WAL, migrations through PRAGMA user_version)
  * and of the chapter text files. All mutations are synchronous and safe to call from a worker.
  */
 final class Library {
-    static final int SCHEMA_VERSION = 4;
+    static final int SCHEMA_VERSION = 5;
     static final String DEFAULT_SETTINGS =
             "{\"voiceId\":\"\",\"music\":[],\"musicVolume\":0.25,\"musicLoop\":true,\"mode\":\"vietnamese\","
                     + "\"speed\":1.0,\"sourceLang\":\"auto\",\"targetLang\":\"vi\","
@@ -39,7 +41,7 @@ final class Library {
 
     static final class BookRow {
         long id;
-        String title, author, cover, source, kind, settings, nextUrl;
+        String title, author, cover, source, kind, settings, nextUrl, uid;
         long created, lastOpened;
     }
 
@@ -181,6 +183,7 @@ final class Library {
                 db.execSQL("ALTER TABLE books ADD COLUMN next_url TEXT NOT NULL DEFAULT ''");
                 migrateNextUrl();
             }
+            if (version < 5) migrateBookUids();
             db.execSQL("PRAGMA user_version=" + SCHEMA_VERSION);
             db.setTransactionSuccessful();
         } finally {
@@ -219,6 +222,21 @@ final class Library {
         }
     }
 
+    /** Adds a stable cross-device book identifier for backup/restore matching. */
+    private void migrateBookUids() {
+        db.execSQL("ALTER TABLE books ADD COLUMN uid TEXT NOT NULL DEFAULT ''");
+        List<Long> ids = new ArrayList<>();
+        try (Cursor cursor = db.rawQuery("SELECT id FROM books WHERE uid=''", null)) {
+            while (cursor.moveToNext()) ids.add(cursor.getLong(0));
+        }
+        for (long id : ids) {
+            ContentValues values = new ContentValues();
+            values.put("uid", UUID.randomUUID().toString());
+            db.update("books", values, "id=?", new String[]{Long.toString(id)});
+        }
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS books_uid ON books(uid)");
+    }
+
     // ------------------------------------------------------------------- metadata
 
     Context context() { return context; }
@@ -239,6 +257,11 @@ final class Library {
     // ---------------------------------------------------------------------- books
 
     BookRow addBook(String title, String author, String cover, String source, String kind) {
+        return addBook(title, author, cover, source, kind, defaultSettings(), UUID.randomUUID().toString());
+    }
+
+    private BookRow addBook(String title, String author, String cover, String source, String kind,
+                            String settings, String uid) {
         long now = System.currentTimeMillis();
         ContentValues values = new ContentValues();
         values.put("title", title == null || title.trim().isEmpty() ? "Untitled" : title.trim());
@@ -248,8 +271,9 @@ final class Library {
         values.put("kind", kind);
         values.put("created", now);
         values.put("last_opened", now);
-        values.put("settings", defaultSettings());
+        values.put("settings", settings);
         values.put("next_url", "");
+        values.put("uid", uid == null || uid.isEmpty() ? UUID.randomUUID().toString() : uid);
         long id = db.insertOrThrow("books", null, values);
         return book(id);
     }
@@ -278,7 +302,7 @@ final class Library {
     }
 
     BookRow book(long id) {
-        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings,next_url"
+        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings,next_url,uid"
                 + " FROM books WHERE id=?", new String[]{Long.toString(id)})) {
             return cursor.moveToFirst() ? readBook(cursor) : null;
         }
@@ -296,12 +320,13 @@ final class Library {
         row.lastOpened = cursor.getLong(7);
         row.settings = cursor.getString(8);
         row.nextUrl = cursor.isNull(9) ? "" : cursor.getString(9);
+        row.uid = cursor.isNull(10) ? "" : cursor.getString(10);
         return row;
     }
 
     List<BookRow> books() {
         List<BookRow> result = new ArrayList<>();
-        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings,next_url"
+        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings,next_url,uid"
                 + " FROM books ORDER BY last_opened DESC", null)) {
             while (cursor.moveToNext()) result.add(readBook(cursor));
         }
@@ -430,8 +455,10 @@ final class Library {
         String revision = Passages.sha256(normalized);
         long now = System.currentTimeMillis();
         if (book(bookId) == null) throw new IOException("The book was deleted.");
-        db.beginTransaction();
+        boolean ownTransaction = !db.inTransaction();
+        if (ownTransaction) db.beginTransaction();
         long id;
+        File target = null;
         try {
             ContentValues values = new ContentValues();
             values.put("book_id", bookId);
@@ -444,7 +471,7 @@ final class Library {
             id = db.insertOrThrow("chapters", null, values);
             File directory = new File(new File(filesDir, "books"), Long.toString(bookId));
             if (!directory.mkdirs() && !directory.isDirectory()) throw new IOException("Cannot create book storage");
-            File target = new File(directory, id + ".txt");
+            target = new File(directory, id + ".txt");
             File temporary = new File(directory, id + ".txt.tmp");
             try (FileOutputStream out = new FileOutputStream(temporary)) {
                 out.write(normalized.getBytes(StandardCharsets.UTF_8));
@@ -461,11 +488,12 @@ final class Library {
             values.clear();
             values.put("text_file", "books/" + bookId + "/" + id + ".txt");
             db.update("chapters", values, "id=?", new String[]{Long.toString(id)});
-            db.setTransactionSuccessful();
+            if (ownTransaction) db.setTransactionSuccessful();
         } catch (IOException | RuntimeException e) {
+            if (target != null && target.isFile()) target.delete();
             throw e;
         } finally {
-            db.endTransaction();
+            if (ownTransaction) db.endTransaction();
         }
         synchronized (textCache) { textCache.remove(Long.toString(id)); }
         return chapter(id);
@@ -916,7 +944,8 @@ final class Library {
         String key = Pronunciation.canonicalSource(source);
         String value = Pronunciation.canonicalTarget(target);
         if (key == null || value == null) return false;
-        db.beginTransaction();
+        boolean ownTransaction = !db.inTransaction();
+        if (ownTransaction) db.beginTransaction();
         try {
             // Collapse legacy NFC/NFD or apostrophe-equivalent rows only in this scope.
             for (Entry entry : ownPronunciations(bookId)) {
@@ -928,10 +957,10 @@ final class Library {
             values.put("source", key);
             values.put("target", value);
             db.insertWithOnConflict("pronunciation", null, values, SQLiteDatabase.CONFLICT_REPLACE);
-            db.setTransactionSuccessful();
+            if (ownTransaction) db.setTransactionSuccessful();
             return true;
         } finally {
-            db.endTransaction();
+            if (ownTransaction) db.endTransaction();
         }
     }
 
@@ -1294,194 +1323,375 @@ final class Library {
         return result;
     }
 
-    String exportJson() throws JSONException {
-        JSONObject root = new JSONObject();
-        JSONArray books = new JSONArray();
-        for (BookRow book : books()) {
-            JSONObject item = new JSONObject();
-            item.put("title", book.title);
-            item.put("author", book.author);
-            item.put("cover", book.cover);
-            item.put("source", book.source);
-            item.put("kind", book.kind);
-            item.put("created", book.created);
-            item.put("lastOpened", book.lastOpened);
-            item.put("settings", settings(book));
-            JSONArray chapters = new JSONArray();
-            for (ChapterRow chapter : chapters(book.id)) {
-                JSONObject entry = new JSONObject();
-                entry.put("index", chapter.index);
-                entry.put("title", chapter.title);
-                entry.put("sourceUrl", chapter.sourceUrl);
-                entry.put("sourceRevision", chapter.sourceRevision);
+    // ----------------------------------------------------------------------- backup
+
+    List<BackupFormat.EntryData> exportGlobalPronunciation() {
+        List<BackupFormat.EntryData> result = new ArrayList<>();
+        for (Entry entry : ownPronunciations(0))
+            result.add(new BackupFormat.EntryData(entry.source, entry.target));
+        return result;
+    }
+
+    BackupFormat.BookData exportBook(BookRow book) {
+        BackupFormat.BookData data = new BackupFormat.BookData();
+        data.uid = book.uid;
+        data.title = book.title;
+        data.author = book.author;
+        data.cover = book.cover == null ? "" : book.cover;
+        data.coverEntry = "";
+        data.source = book.source;
+        data.kind = book.kind;
+        data.created = book.created;
+        data.lastOpened = book.lastOpened;
+        data.nextUrl = nextUrl(book.id);
+        data.settings = settings(book).toString();
+        List<ChapterRow> chapters = chapters(book.id);
+        Map<Long, Integer> chapterIndex = new HashMap<>();
+        for (ChapterRow chapter : chapters) chapterIndex.put(chapter.id, chapter.index);
+        data.chapters = consumer -> {
+            for (ChapterRow chapter : chapters) {
+                BackupFormat.ChapterData item = new BackupFormat.ChapterData();
+                item.index = chapter.index;
+                item.title = chapter.title;
+                item.sourceUrl = chapter.sourceUrl;
+                item.sourceRevision = chapter.sourceRevision;
                 try {
-                    entry.put("text", chapterText(chapter));
+                    item.text = chapterText(chapter);
                 } catch (IOException e) {
-                    continue;
+                    throw new IOException("Cannot export chapter \"" + chapter.title + "\" of \""
+                            + book.title + "\".", e);
                 }
-                chapters.put(entry);
+                consumer.accept(item);
             }
-            item.put("chapters", chapters);
-            JSONArray translations = new JSONArray();
-            for (ChapterRow chapter : chapters(book.id)) {
+        };
+        data.translations = consumer -> {
+            for (ChapterRow chapter : chapters) {
                 try (Cursor cursor = db.rawQuery("SELECT passage_index,source_revision,model,prompt_version,"
-                                + "style_revision,glossary_revision,revision,state,text,updated FROM translations"
-                                + " WHERE chapter_id=? AND state='done'", new String[]{Long.toString(chapter.id)})) {
+                                + "style_revision,glossary_revision,revision,state,text,updated,error_code"
+                                + " FROM translations WHERE chapter_id=? AND state<>'pending' AND text IS NOT NULL",
+                        new String[]{Long.toString(chapter.id)})) {
                     while (cursor.moveToNext()) {
-                        JSONObject entry = new JSONObject();
-                        entry.put("chapterIndex", chapter.index);
-                        entry.put("passageIndex", cursor.getInt(0));
-                        entry.put("sourceRevision", cursor.getString(1));
-                        entry.put("model", cursor.getString(2));
-                        entry.put("promptVersion", cursor.getInt(3));
-                        entry.put("styleRevision", cursor.getLong(4));
-                        entry.put("glossaryRevision", cursor.getLong(5));
-                        entry.put("revision", cursor.getLong(6));
-                        entry.put("state", cursor.getString(7));
-                        entry.put("text", cursor.getString(8));
-                        entry.put("updated", cursor.getLong(9));
-                        translations.put(entry);
+                        BackupFormat.TranslationData item = new BackupFormat.TranslationData();
+                        item.chapterIndex = chapter.index;
+                        item.passageIndex = cursor.getInt(0);
+                        item.sourceRevision = cursor.getString(1);
+                        item.model = cursor.getString(2);
+                        item.promptVersion = cursor.getInt(3);
+                        item.styleRevision = cursor.getLong(4);
+                        item.glossaryRevision = cursor.getLong(5);
+                        item.revision = cursor.getLong(6);
+                        item.state = cursor.getString(7);
+                        item.text = cursor.getString(8);
+                        item.updated = cursor.getLong(9);
+                        item.errorCode = cursor.isNull(10) ? null : cursor.getString(10);
+                        consumer.accept(item);
                     }
                 }
             }
-            item.put("translations", translations);
-            JSONArray marks = new JSONArray();
+        };
+        data.bookmarks = consumer -> {
             for (Bookmark bookmark : bookmarks(book.id)) {
-                JSONObject entry = new JSONObject();
-                for (ChapterRow chapter : chapters(book.id))
-                    if (chapter.id == bookmark.chapterId) entry.put("chapterIndex", chapter.index);
-                entry.put("passageIndex", bookmark.passageIndex);
-                entry.put("sentenceIndex", bookmark.sentenceIndex);
-                entry.put("charOffset", bookmark.charOffset);
-                entry.put("note", bookmark.note);
-                entry.put("created", bookmark.created);
-                marks.put(entry);
+                Integer index = chapterIndex.get(bookmark.chapterId);
+                if (index == null) continue;
+                BackupFormat.BookmarkData item = new BackupFormat.BookmarkData();
+                item.chapterIndex = index;
+                item.passageIndex = bookmark.passageIndex;
+                item.sentenceIndex = bookmark.sentenceIndex;
+                item.charOffset = bookmark.charOffset;
+                item.note = bookmark.note;
+                item.created = bookmark.created;
+                consumer.accept(item);
             }
-            item.put("bookmarks", marks);
-            JSONArray glossaryEntries = new JSONArray();
-            for (Entry entry : glossary(book.id)) {
-                JSONObject value = new JSONObject();
-                value.put("source", entry.source);
-                value.put("target", entry.target);
-                glossaryEntries.put(value);
+        };
+        data.glossary = consumer -> {
+            for (Entry entry : glossary(book.id))
+                consumer.accept(new BackupFormat.EntryData(entry.source, entry.target));
+        };
+        data.pronunciation = consumer -> {
+            for (Entry entry : ownPronunciations(book.id))
+                consumer.accept(new BackupFormat.EntryData(entry.source, entry.target));
+        };
+        ResumeRow resume = resume(book.id);
+        if (resume != null) {
+            Integer index = chapterIndex.get(resume.chapterId);
+            if (index != null) {
+                BackupFormat.ResumeData item = new BackupFormat.ResumeData();
+                item.chapterIndex = index;
+                item.passageIndex = resume.passageIndex;
+                item.sentenceIndex = resume.sentenceIndex;
+                item.msOffset = resume.msOffset;
+                data.resume = item;
             }
-            item.put("glossary", glossaryEntries);
-            JSONArray pronunciations = new JSONArray();
-            for (Entry entry : ownPronunciations(book.id)) {
-                JSONObject value = new JSONObject();
-                value.put("source", entry.source);
-                value.put("target", entry.target);
-                pronunciations.put(value);
-            }
-            item.put("pronunciation", pronunciations);
-            ResumeRow resume = resume(book.id);
-            if (resume != null) {
-                JSONObject value = new JSONObject();
-                for (ChapterRow chapter : chapters(book.id))
-                    if (chapter.id == resume.chapterId) value.put("chapterIndex", chapter.index);
-                value.put("passageIndex", resume.passageIndex);
-                value.put("sentenceIndex", resume.sentenceIndex);
-                value.put("msOffset", resume.msOffset);
-                item.put("resume", value);
-            }
-            books.put(item);
         }
-        JSONArray global = new JSONArray();
-        for (Entry entry : ownPronunciations(0)) {
-            JSONObject value = new JSONObject();
-            value.put("source", entry.source);
-            value.put("target", entry.target);
-            global.put(value);
-        }
-        root.put("version", 1);
-        root.put("exported", System.currentTimeMillis());
-        root.put("globalPronunciation", global);
-        root.put("books", books);
-        return root.toString();
+        return data;
     }
 
-    /** Keep the newer revision when both sides contain a translation. */
-    int importJson(JSONObject root, File chapterDir) throws IOException, JSONException {
-        int imported = 0;
-        JSONArray globalPronunciation = root.optJSONArray("globalPronunciation");
-        if (globalPronunciation != null) for (int i = 0; i < globalPronunciation.length(); i++) {
-            JSONObject entry = globalPronunciation.getJSONObject(i);
-            setPronunciation(0, entry.optString("source"), entry.optString("target"));
+    BackupImport beginBackupImport() {
+        return new BackupImport();
+    }
+
+    private BookRow bookByUid(String uid) {
+        try (Cursor cursor = db.rawQuery("SELECT id FROM books WHERE uid=?",
+                new String[]{uid})) {
+            return cursor.moveToFirst() ? book(cursor.getLong(0)) : null;
         }
-        JSONArray books = root.getJSONArray("books");
-        for (int i = 0; i < books.length(); i++) {
-            JSONObject item = books.getJSONObject(i);
-            BookRow existing = null;
-            for (BookRow candidate : books())
-                if (candidate.title.equals(item.optString("title")) && candidate.kind.equals(item.optString("kind"))) {
-                    existing = candidate;
-                    break;
+    }
+
+    private static String bookmarkKey(long chapterId, int passageIndex, int sentenceIndex, int charOffset,
+                                      long created) {
+        return chapterId + ":" + passageIndex + ":" + sentenceIndex + ":" + charOffset + ":" + created;
+    }
+
+    /** Per-book transactional restore sink streamed from a backup entry. */
+    final class BackupImport implements BackupFormat.Sink {
+        private long bookId;
+        private boolean newBook;
+        private boolean active;
+        private Map<Integer, ChapterRow> chaptersByIndex = new HashMap<>();
+        private Set<String> bookmarkKeys = new HashSet<>();
+        private final List<File> createdFiles = new ArrayList<>();
+        private final Map<String, Long> pendingCovers = new HashMap<>();
+        private int imported;
+
+        int importedTranslations() { return imported; }
+
+        boolean wantsCover(String entryName) {
+            return pendingCovers.containsKey(entryName);
+        }
+
+        @Override public void beginBook(BackupFormat.BookHeader incoming) throws IOException {
+            if (active) abortBook();
+            String importedSettings;
+            try {
+                importedSettings = normalizeImportedSettings(incoming.settings);
+            } catch (JSONException e) {
+                throw new IOException("This export is damaged.", e);
+            }
+            String nextUrl = incoming.nextUrl == null ? "" : incoming.nextUrl;
+            if (nextUrl.isEmpty() && incoming.settings != null && !incoming.settings.isEmpty()) {
+                try {
+                    nextUrl = new JSONObject(incoming.settings).optString("nextUrl", "");
+                } catch (JSONException ignored) {
+                    // Settings were already validated above.
                 }
-            BookRow book = existing != null ? existing
-                    : addBook(item.optString("title"), item.optString("author"), null, item.optString("source"),
-                    item.optString("kind"));
-            if (existing != null && item.optLong("lastOpened", 0) > book.lastOpened) {
-                ContentValues values = new ContentValues();
-                values.put("last_opened", item.optLong("lastOpened", book.lastOpened));
-                values.put("settings", item.optJSONObject("settings") == null ? book.settings
-                        : item.getJSONObject("settings").toString());
-                db.update("books", values, "id=?", new String[]{Long.toString(book.id)});
             }
-            JSONArray chapters = item.optJSONArray("chapters");
-            if (chapters != null) for (int c = 0; c < chapters.length(); c++) {
-                JSONObject entry = chapters.getJSONObject(c);
-                int index = entry.getInt("index");
-                ChapterRow chapter = null;
-                for (ChapterRow candidate : chapters(book.id)) if (candidate.index == index) chapter = candidate;
-                if (chapter == null) chapter = addChapter(book.id, index, entry.optString("title"),
-                        entry.optString("sourceUrl"), entry.getString("text"));
+            BookRow existing = null;
+            if (incoming.uid != null && !incoming.uid.isEmpty()) existing = bookByUid(incoming.uid);
+            if (existing == null && (incoming.uid == null || incoming.uid.isEmpty())) {
+                for (BookRow candidate : books()) {
+                    if (candidate.title.equals(incoming.title) && candidate.kind.equals(incoming.kind)) {
+                        existing = candidate;
+                        break;
+                    }
+                }
             }
-            JSONArray translations = item.optJSONArray("translations");
-            if (translations != null) for (int t = 0; t < translations.length(); t++) {
-                JSONObject entry = translations.getJSONObject(t);
-                ChapterRow chapter = null;
-                for (ChapterRow candidate : chapters(book.id))
-                    if (candidate.index == entry.optInt("chapterIndex")) chapter = candidate;
-                if (chapter == null) continue;
-                Translation current = translation(chapter.id, entry.getInt("passageIndex"),
-                        entry.getString("sourceRevision"), entry.getString("model"), entry.getInt("promptVersion"),
-                        entry.getLong("styleRevision"), entry.getLong("glossaryRevision"));
-                if (current != null && current.revision >= entry.getLong("revision")) continue;
-                manualEdit(chapter.id, entry.getInt("passageIndex"), entry.getString("sourceRevision"),
-                        entry.getString("model"), entry.getInt("promptVersion"), entry.getLong("styleRevision"),
-                        entry.getLong("glossaryRevision"), entry.getString("text"));
-                imported++;
-            }
-            JSONArray marks = item.optJSONArray("bookmarks");
-            if (marks != null) for (int m = 0; m < marks.length(); m++) {
-                JSONObject entry = marks.getJSONObject(m);
-                ChapterRow chapter = null;
-                for (ChapterRow candidate : chapters(book.id))
-                    if (candidate.index == entry.optInt("chapterIndex")) chapter = candidate;
-                if (chapter == null) continue;
-                addBookmark(book.id, chapter.id, entry.optInt("passageIndex"), entry.optInt("sentenceIndex"),
-                        entry.optInt("charOffset"), entry.optString("note", ""));
-            }
-            JSONArray glossary = item.optJSONArray("glossary");
-            if (glossary != null) for (int g = 0; g < glossary.length(); g++) {
-                JSONObject entry = glossary.getJSONObject(g);
-                setGlossary(book.id, entry.optString("source"), entry.optString("target"));
-            }
-            JSONArray pronunciation = item.optJSONArray("pronunciation");
-            if (pronunciation != null) for (int p = 0; p < pronunciation.length(); p++) {
-                JSONObject entry = pronunciation.getJSONObject(p);
-                setPronunciation(book.id, entry.optString("source"), entry.optString("target"));
-            }
-            JSONObject resume = item.optJSONObject("resume");
-            if (resume != null) {
-                ChapterRow chapter = null;
-                for (ChapterRow candidate : chapters(book.id))
-                    if (candidate.index == resume.optInt("chapterIndex")) chapter = candidate;
-                if (chapter != null)
-                    setResume(book.id, chapter.id, resume.optInt("passageIndex"),
-                            resume.optInt("sentenceIndex"), resume.optLong("msOffset"));
+            db.beginTransaction();
+            active = true;
+            createdFiles.clear();
+            bookmarkKeys.clear();
+            chaptersByIndex.clear();
+            try {
+                boolean newer = false;
+                if (existing == null) {
+                    BookRow created = addBook(incoming.title, incoming.author, null, incoming.source, incoming.kind,
+                            importedSettings, incoming.uid);
+                    bookId = created.id;
+                    newBook = true;
+                    setNextUrl(bookId, nextUrl);
+                } else {
+                    bookId = existing.id;
+                    newBook = false;
+                    newer = incoming.lastOpened > existing.lastOpened;
+                    if (newer) {
+                        ContentValues values = new ContentValues();
+                        values.put("last_opened", incoming.lastOpened);
+                        values.put("settings", importedSettings);
+                        values.put("next_url", nextUrl);
+                        db.update("books", values, "id=?", new String[]{Long.toString(bookId)});
+                    }
+                }
+                for (ChapterRow chapter : chapters(bookId))
+                    chaptersByIndex.put(chapter.index, chapter);
+                for (Bookmark bookmark : bookmarks(bookId))
+                    bookmarkKeys.add(bookmarkKey(bookmark.chapterId, bookmark.passageIndex, bookmark.sentenceIndex,
+                            bookmark.charOffset, bookmark.created));
+                boolean coverAllowed = newBook || newer;
+                if (!coverAllowed) {
+                    BookRow current = book(bookId);
+                    coverAllowed = current != null && (current.cover == null || current.cover.isEmpty());
+                }
+                if (incoming.coverEntry != null && !incoming.coverEntry.isEmpty() && coverAllowed)
+                    pendingCovers.put(incoming.coverEntry, bookId);
+                if (newBook && (incoming.coverEntry == null || incoming.coverEntry.isEmpty())
+                        && incoming.cover != null && !incoming.cover.isEmpty())
+                    copyLegacyCover(incoming.cover, bookId);
+            } catch (RuntimeException e) {
+                abortBook();
+                throw e;
             }
         }
-        return imported;
+
+        private String normalizeImportedSettings(String raw) throws JSONException {
+            JSONObject defaults = new JSONObject(defaultSettings());
+            JSONObject imported = raw == null || raw.trim().isEmpty() ? new JSONObject() : new JSONObject(raw);
+            imported.remove("nextUrl");
+            JSONObject merged = SettingsMerge.merge(defaults, imported);
+            merged.put("sourceLang", validSource(merged.optString("sourceLang", Language.AUTO)));
+            merged.put("targetLang", validTarget(merged.optString("targetLang", Language.VI)));
+            return merged.toString();
+        }
+
+        private void copyLegacyCover(String relative, long destinationBook) {
+            try {
+                File root = filesDir.getCanonicalFile();
+                File source = new File(filesDir, relative).getCanonicalFile();
+                if (!source.getPath().startsWith(root.getPath() + File.separator)) return;
+                if (!source.isFile() || source.length() <= 0 || source.length() > 16 * 1024 * 1024) return;
+                File directory = new File(filesDir, "covers");
+                if (!directory.mkdirs() && !directory.isDirectory()) return;
+                File target = new File(directory, destinationBook + ".img");
+                Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                ContentValues values = new ContentValues();
+                values.put("cover", "covers/" + destinationBook + ".img");
+                db.update("books", values, "id=?", new String[]{Long.toString(destinationBook)});
+            } catch (IOException ignored) {
+                // A cover is optional.
+            }
+        }
+
+        @Override public void chapter(BackupFormat.ChapterData incoming) throws IOException {
+            if (!active) throw new IOException("Book import is not active.");
+            if (incoming == null || chaptersByIndex.containsKey(incoming.index)) return;
+            if (incoming.text == null) throw new IOException("This export is damaged.");
+            ChapterRow chapter = addChapter(bookId, incoming.index, incoming.title, incoming.sourceUrl, incoming.text);
+            chaptersByIndex.put(chapter.index, chapter);
+            createdFiles.add(new File(filesDir, chapter.textFile));
+        }
+
+        @Override public void translation(BackupFormat.TranslationData incoming) throws IOException {
+            if (!active) throw new IOException("Book import is not active.");
+            ChapterRow chapter = chaptersByIndex.get(incoming.chapterIndex);
+            if (chapter == null) return;
+            String sourceRevision = incoming.sourceRevision == null ? "" : incoming.sourceRevision;
+            String model = incoming.model == null ? "" : incoming.model;
+            Translation current = Library.this.translation(chapter.id, incoming.passageIndex, sourceRevision, model,
+                    incoming.promptVersion, incoming.styleRevision, incoming.glossaryRevision);
+            if (current != null) {
+                if (incoming.updated > 0) {
+                    if (current.updated >= incoming.updated) return;
+                } else if (current.revision >= incoming.revision) {
+                    return;
+                }
+            }
+            long revision = nextRevision();
+            ContentValues values = new ContentValues();
+            values.put("chapter_id", chapter.id);
+            values.put("passage_index", incoming.passageIndex);
+            values.put("source_revision", sourceRevision);
+            values.put("model", model);
+            values.put("prompt_version", incoming.promptVersion);
+            values.put("style_revision", incoming.styleRevision);
+            values.put("glossary_revision", incoming.glossaryRevision);
+            values.put("revision", revision);
+            values.put("state", incoming.state == null || incoming.state.isEmpty() ? "done" : incoming.state);
+            if (incoming.text == null) values.putNull("text"); else values.put("text", incoming.text);
+            if (incoming.errorCode == null || incoming.errorCode.isEmpty()) values.putNull("error_code");
+            else values.put("error_code", ErrorCodes.normalize(incoming.errorCode));
+            values.put("updated", incoming.updated > 0 ? incoming.updated : System.currentTimeMillis());
+            db.insertWithOnConflict("translations", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            imported++;
+        }
+
+        @Override public void bookmark(BackupFormat.BookmarkData incoming) throws IOException {
+            if (!active) throw new IOException("Book import is not active.");
+            ChapterRow chapter = chaptersByIndex.get(incoming.chapterIndex);
+            if (chapter == null) return;
+            long created = incoming.created > 0 ? incoming.created : System.currentTimeMillis();
+            String key = bookmarkKey(chapter.id, incoming.passageIndex, incoming.sentenceIndex,
+                    incoming.charOffset, created);
+            if (!bookmarkKeys.add(key)) return;
+            ContentValues values = new ContentValues();
+            values.put("book_id", bookId);
+            values.put("chapter_id", chapter.id);
+            values.put("passage_index", incoming.passageIndex);
+            values.put("sentence_index", incoming.sentenceIndex);
+            values.put("char_offset", incoming.charOffset);
+            values.put("note", incoming.note == null ? "" : incoming.note);
+            values.put("created", created);
+            db.insertOrThrow("bookmarks", null, values);
+        }
+
+        @Override public void glossary(BackupFormat.EntryData entry) throws IOException {
+            if (!active) throw new IOException("Book import is not active.");
+            setGlossary(bookId, entry.source, entry.target);
+        }
+
+        @Override public void pronunciation(BackupFormat.EntryData entry) throws IOException {
+            if (!active) throw new IOException("Book import is not active.");
+            setPronunciation(bookId, entry.source, entry.target);
+        }
+
+        @Override public void resume(BackupFormat.ResumeData incoming) throws IOException {
+            if (!active) throw new IOException("Book import is not active.");
+            ChapterRow chapter = chaptersByIndex.get(incoming.chapterIndex);
+            if (chapter == null) return;
+            setResume(bookId, chapter.id, incoming.passageIndex, incoming.sentenceIndex, incoming.msOffset);
+        }
+
+        @Override public void endBook() {
+            if (!active) return;
+            try {
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+                active = false;
+            }
+            createdFiles.clear();
+        }
+
+        @Override public void abortBook() {
+            if (!active) return;
+            try {
+                db.endTransaction();
+            } catch (RuntimeException ignored) {
+                // The transaction may already be closed by SQLite.
+            }
+            active = false;
+            for (File file : createdFiles)
+                if (file.isFile() && !file.delete()) file.deleteOnExit();
+            createdFiles.clear();
+            if (newBook) {
+                deleteTree(new File(new File(filesDir, "books"), Long.toString(bookId)));
+                File cover = new File(new File(filesDir, "covers"), bookId + ".img");
+                if (cover.isFile() && !cover.delete()) cover.deleteOnExit();
+                File artwork = new File(new File(filesDir, "artwork"), bookId + ".img");
+                if (artwork.isFile() && !artwork.delete()) artwork.deleteOnExit();
+            }
+            for (String entry : new ArrayList<>(pendingCovers.keySet()))
+                if (pendingCovers.get(entry) == bookId) pendingCovers.remove(entry);
+            chaptersByIndex.clear();
+            bookmarkKeys.clear();
+            synchronized (textCache) { textCache.clear(); }
+        }
+
+        void saveCover(String entryName, byte[] data) {
+            Long destination = pendingCovers.remove(entryName);
+            if (destination == null || data == null || data.length == 0 || book(destination) == null) return;
+            try {
+                File directory = new File(filesDir, "covers");
+                if (!directory.mkdirs() && !directory.isDirectory()) return;
+                File target = new File(directory, destination + ".img");
+                File temporary = new File(directory, destination + ".img.tmp");
+                try (FileOutputStream out = new FileOutputStream(temporary)) {
+                    out.write(data);
+                }
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                ContentValues values = new ContentValues();
+                values.put("cover", "covers/" + destination + ".img");
+                db.update("books", values, "id=?", new String[]{Long.toString(destination)});
+            } catch (IOException ignored) {
+                // A cover is optional.
+            }
+        }
     }
 }
