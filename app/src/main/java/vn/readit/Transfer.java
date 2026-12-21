@@ -103,6 +103,9 @@ final class Transfer {
             BackupFormat.Manifest manifest = null;
             boolean manifestSeen = false;
             int booksRead = 0;
+            File tempDir = context.getCacheDir();
+            if (tempDir == null || !tempDir.isDirectory()) tempDir = context.getFilesDir();
+            final File spoolDir = tempDir;
             try (ZipInputStream zip = new ZipInputStream(in)) {
                 try {
                     for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
@@ -116,7 +119,8 @@ final class Transfer {
                             JsonReader reader = new JsonReader(
                                     new InputStreamReader(bounded, StandardCharsets.UTF_8));
                             manifest = BackupFormat.readManifest(reader,
-                                    item -> library.setPronunciation(0, item.source, item.target), session);
+                                    item -> library.setPronunciation(0, item.source, item.target), session,
+                                    spoolDir);
                             manifestSeen = true;
                             if (manifest.version == 1) {
                                 zip.closeEntry();
@@ -127,7 +131,7 @@ final class Transfer {
                             BoundedInputStream bounded = new BoundedInputStream(zip, MAX_ENTRY);
                             JsonReader reader = new JsonReader(
                                     new InputStreamReader(bounded, StandardCharsets.UTF_8));
-                            BackupFormat.readBookObject(reader, session);
+                            BackupFormat.readBookObject(reader, session, spoolDir, null);
                             booksRead++;
                         } else if (manifest != null && manifest.version == 2 && session.wantsCover(name)) {
                             BoundedInputStream bounded = new BoundedInputStream(zip, MAX_COVER);

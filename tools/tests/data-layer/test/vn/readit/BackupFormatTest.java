@@ -4,9 +4,11 @@ import android.util.JsonReader;
 import android.util.JsonWriter;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -141,6 +143,7 @@ public final class BackupFormatTest {
         equals("https://example.test/next", sink.header.nextUrl, "nextUrl");
         equals(1000L, sink.header.created, "created");
         equals(2000L, sink.header.lastOpened, "lastOpened");
+        check(sink.header.settingsPresent, "standard settings present");
         JSONObject settings = new JSONObject(sink.header.settings);
         equals("v1", settings.optString("voiceId"), "settings round trip");
         equals("formal", settings.optJSONObject("style").optString("register"), "nested settings round trip");
@@ -250,6 +253,63 @@ public final class BackupFormatTest {
         equals(0, reorderedLegacySink.translations.get(0).chapterIndex, "legacy translation key");
         equals(List.of("begin", "chapter", "translation", "resume", "end"), reorderedLegacySink.events,
                 "legacy reordered collections applied canonically");
+
+        // Damaged settings survive the backup verbatim instead of being replaced with defaults.
+        BackupFormat.BookData damaged = sampleBook();
+        damaged.settings = "{broken settings";
+        StringWriter damagedRaw = new StringWriter();
+        JsonWriter damagedWriter = new JsonWriter(damagedRaw);
+        BackupFormat.writeBook(damagedWriter, damaged);
+        damagedWriter.flush();
+        String damagedJson = damagedRaw.toString();
+        check(damagedJson.contains("\"settings\":\"{broken settings\""),
+                "damaged settings must be exported verbatim as a JSON string");
+        RecordingSink damagedSink = new RecordingSink();
+        BackupFormat.readBookObject(new JsonReader(new StringReader(damagedJson)), damagedSink);
+        equals("{broken settings", damagedSink.header.settings, "damaged settings preserved on read");
+        check(damagedSink.header.settingsPresent, "damaged settings marked present");
+
+        // Reordered book with many chapters: collection items are staged on disk one at a time.
+        int many = 300;
+        StringBuilder manyJson = new StringBuilder();
+        manyJson.append("{\"translations\":[{\"chapterIndex\":0,\"passageIndex\":0,")
+                .append("\"sourceRevision\":\"r\",\"model\":\"gemini\",\"promptVersion\":1,")
+                .append("\"styleRevision\":0,\"glossaryRevision\":0,\"revision\":1,\"state\":\"done\",")
+                .append("\"text\":\"T\",\"updated\":5}],\"chapters\":[");
+        for (int i = 0; i < many; i++) {
+            if (i > 0) manyJson.append(',');
+            manyJson.append("{\"index\":").append(i)
+                    .append(",\"title\":\"C").append(i)
+                    .append("\",\"text\":\"Text ").append(i).append("\"}");
+        }
+        manyJson.append("],\"title\":\"Many\",\"author\":\"\",\"cover\":\"\",\"source\":\"\",")
+                .append("\"kind\":\"text\",\"created\":1,\"lastOpened\":2,\"settings\":{}}");
+        File spoolDir = Files.createTempDirectory("readit-spool-test").toFile();
+        try {
+            BackupFormat.StagingStats stats = new BackupFormat.StagingStats();
+            RecordingSink manySink = new RecordingSink();
+            BackupFormat.readBookObject(new JsonReader(new StringReader(manyJson.toString())),
+                    manySink, spoolDir, stats);
+            equals(1, manySink.begin, "many-chapter begin once");
+            equals(1, manySink.end, "many-chapter end once");
+            equals(0, manySink.aborted, "many-chapter no abort");
+            equals("Many", manySink.header.title, "header field after many collections");
+            equals(many, manySink.chapters.size(), "all many chapters replayed");
+            equals("C0", manySink.chapters.get(0).title, "first staged chapter");
+            equals("C" + (many - 1), manySink.chapters.get(many - 1).title, "last staged chapter");
+            equals(1, manySink.translations.size(), "translation replayed after chapters");
+            check(stats.stagedItems == many + 1L, "staged items counted via staging API: " + stats.stagedItems);
+            check(stats.spooledFiles == 2, "two collection spool files expected: " + stats.spooledFiles);
+            check(stats.openSpoolFiles == 0, "spool files cleaned up: " + stats.openSpoolFiles);
+            check(stats.peakBufferedItems <= 1, "at most one collection item buffered in memory: "
+                    + stats.peakBufferedItems);
+            File[] leftovers = spoolDir.listFiles();
+            check(leftovers != null && leftovers.length == 0, "spool temp directory left clean");
+        } finally {
+            File[] leftovers = spoolDir.listFiles();
+            if (leftovers != null) for (File file : leftovers) file.delete();
+            spoolDir.delete();
+        }
 
         // A malformed item after beginBook aborts the per-book import.
         RecordingSink broken = new RecordingSink();

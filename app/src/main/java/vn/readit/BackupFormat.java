@@ -8,7 +8,14 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -26,6 +33,7 @@ final class BackupFormat {
     static final class BookHeader {
         String uid = "", title = "", author = "", cover = "", coverEntry = "", source = "", kind = "";
         String settings = "", nextUrl = "";
+        boolean settingsPresent;
         long created, lastOpened;
     }
 
@@ -134,49 +142,15 @@ final class BackupFormat {
         writeSettings(writer, book.settings);
         writer.name("chapters");
         writer.beginArray();
-        book.chapters.forEach(chapter -> {
-            writer.beginObject();
-            writer.name("index").value(chapter.index);
-            writer.name("title").value(nonNull(chapter.title));
-            writer.name("sourceUrl").value(nonNull(chapter.sourceUrl));
-            writer.name("sourceRevision").value(nonNull(chapter.sourceRevision));
-            writer.name("text").value(nonNull(chapter.text));
-            writer.endObject();
-        });
+        book.chapters.forEach(chapter -> writeChapter(writer, chapter));
         writer.endArray();
         writer.name("translations");
         writer.beginArray();
-        book.translations.forEach(translation -> {
-            writer.beginObject();
-            writer.name("chapterIndex").value(translation.chapterIndex);
-            writer.name("passageIndex").value(translation.passageIndex);
-            writer.name("sourceRevision").value(nonNull(translation.sourceRevision));
-            writer.name("model").value(nonNull(translation.model));
-            writer.name("promptVersion").value(translation.promptVersion);
-            writer.name("styleRevision").value(translation.styleRevision);
-            writer.name("glossaryRevision").value(translation.glossaryRevision);
-            writer.name("revision").value(translation.revision);
-            writer.name("state").value(nonNull(translation.state));
-            writer.name("text").value(nonNull(translation.text));
-            writer.name("updated").value(translation.updated);
-            writer.name("errorCode");
-            if (translation.errorCode == null) writer.nullValue();
-            else writer.value(translation.errorCode);
-            writer.endObject();
-        });
+        book.translations.forEach(translation -> writeTranslation(writer, translation));
         writer.endArray();
         writer.name("bookmarks");
         writer.beginArray();
-        book.bookmarks.forEach(bookmark -> {
-            writer.beginObject();
-            writer.name("chapterIndex").value(bookmark.chapterIndex);
-            writer.name("passageIndex").value(bookmark.passageIndex);
-            writer.name("sentenceIndex").value(bookmark.sentenceIndex);
-            writer.name("charOffset").value(bookmark.charOffset);
-            writer.name("note").value(nonNull(bookmark.note));
-            writer.name("created").value(bookmark.created);
-            writer.endObject();
-        });
+        book.bookmarks.forEach(bookmark -> writeBookmark(writer, bookmark));
         writer.endArray();
         writer.name("glossary");
         writer.beginArray();
@@ -188,13 +162,57 @@ final class BackupFormat {
         writer.endArray();
         if (book.resume != null) {
             writer.name("resume");
-            writer.beginObject();
-            writer.name("chapterIndex").value(book.resume.chapterIndex);
-            writer.name("passageIndex").value(book.resume.passageIndex);
-            writer.name("sentenceIndex").value(book.resume.sentenceIndex);
-            writer.name("msOffset").value(book.resume.msOffset);
-            writer.endObject();
+            writeResume(writer, book.resume);
         }
+        writer.endObject();
+    }
+
+    private static void writeChapter(JsonWriter writer, ChapterData chapter) throws IOException {
+        writer.beginObject();
+        writer.name("index").value(chapter.index);
+        writer.name("title").value(nonNull(chapter.title));
+        writer.name("sourceUrl").value(nonNull(chapter.sourceUrl));
+        writer.name("sourceRevision").value(nonNull(chapter.sourceRevision));
+        writer.name("text").value(nonNull(chapter.text));
+        writer.endObject();
+    }
+
+    private static void writeTranslation(JsonWriter writer, TranslationData translation) throws IOException {
+        writer.beginObject();
+        writer.name("chapterIndex").value(translation.chapterIndex);
+        writer.name("passageIndex").value(translation.passageIndex);
+        writer.name("sourceRevision").value(nonNull(translation.sourceRevision));
+        writer.name("model").value(nonNull(translation.model));
+        writer.name("promptVersion").value(translation.promptVersion);
+        writer.name("styleRevision").value(translation.styleRevision);
+        writer.name("glossaryRevision").value(translation.glossaryRevision);
+        writer.name("revision").value(translation.revision);
+        writer.name("state").value(nonNull(translation.state));
+        writer.name("text").value(nonNull(translation.text));
+        writer.name("updated").value(translation.updated);
+        writer.name("errorCode");
+        if (translation.errorCode == null) writer.nullValue();
+        else writer.value(translation.errorCode);
+        writer.endObject();
+    }
+
+    private static void writeBookmark(JsonWriter writer, BookmarkData bookmark) throws IOException {
+        writer.beginObject();
+        writer.name("chapterIndex").value(bookmark.chapterIndex);
+        writer.name("passageIndex").value(bookmark.passageIndex);
+        writer.name("sentenceIndex").value(bookmark.sentenceIndex);
+        writer.name("charOffset").value(bookmark.charOffset);
+        writer.name("note").value(nonNull(bookmark.note));
+        writer.name("created").value(bookmark.created);
+        writer.endObject();
+    }
+
+    private static void writeResume(JsonWriter writer, ResumeData resume) throws IOException {
+        writer.beginObject();
+        writer.name("chapterIndex").value(resume.chapterIndex);
+        writer.name("passageIndex").value(resume.passageIndex);
+        writer.name("sentenceIndex").value(resume.sentenceIndex);
+        writer.name("msOffset").value(resume.msOffset);
         writer.endObject();
     }
 
@@ -210,11 +228,17 @@ final class BackupFormat {
     }
 
     private static void writeSettings(JsonWriter writer, String settings) throws IOException {
+        if (settings == null) {
+            writer.nullValue();
+            return;
+        }
         JSONObject object;
         try {
-            object = new JSONObject(settings == null || settings.trim().isEmpty() ? "{}" : settings);
+            object = new JSONObject(settings);
         } catch (JSONException damaged) {
-            object = new JSONObject();
+            // Preserve damaged settings verbatim instead of silently substituting defaults.
+            writer.value(settings);
+            return;
         }
         writeJsonValue(writer, object);
     }
@@ -253,6 +277,11 @@ final class BackupFormat {
     // ----------------------------------------------------------------------- reading
 
     static Manifest readManifest(JsonReader reader, GlobalSink global, Sink version1Books) throws IOException {
+        return readManifest(reader, global, version1Books, null);
+    }
+
+    static Manifest readManifest(JsonReader reader, GlobalSink global, Sink version1Books, File tempDir)
+            throws IOException {
         Manifest manifest = new Manifest();
         manifest.version = -1;
         int inferredVersion = -1;
@@ -295,7 +324,7 @@ final class BackupFormat {
                             throw new IOException("This export is damaged.");
                         inferredVersion = kind;
                         do {
-                            if (kind == 1) readBookObject(reader, version1Books);
+                            if (kind == 1) readBookObject(reader, version1Books, tempDir, null);
                             else manifest.bookEntries.add(reader.nextString());
                         } while (reader.hasNext());
                     }
@@ -328,26 +357,169 @@ final class BackupFormat {
     private static final int HEADER_SETTINGS = 1 << 10;
     private static final int ALL_HEADER_FIELDS = (1 << 11) - 1;
 
+    /** Staging counters exposed for desktop tests to prove reordered books do not buffer collections. */
+    static final class StagingStats {
+        int peakBufferedItems;
+        long stagedItems;
+        int spooledFiles;
+        int openSpoolFiles;
+    }
+
+    private static final int K_CHAPTERS = 0, K_TRANSLATIONS = 1, K_BOOKMARKS = 2,
+            K_GLOSSARY = 3, K_PRONUNCIATION = 4, K_RESUME = 5;
+
+    /** Spills out-of-order collection entries to temp files one item at a time (bounded memory). */
+    private static final class Spool implements Closeable {
+        private final File tempDir;
+        private final StagingStats stats;
+        private final File[] files = new File[6];
+        private final JsonWriter[] writers = new JsonWriter[6];
+
+        Spool(File tempDir, StagingStats stats) {
+            this.tempDir = tempDir;
+            this.stats = stats;
+        }
+
+        private JsonWriter writer(int kind) throws IOException {
+            if (writers[kind] == null) {
+                File file = tempDir == null
+                        ? File.createTempFile("readit-backup-", ".json")
+                        : File.createTempFile("readit-backup-", ".json", tempDir);
+                files[kind] = file;
+                if (stats != null) {
+                    stats.spooledFiles++;
+                    stats.openSpoolFiles++;
+                }
+                JsonWriter writer = new JsonWriter(
+                        new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
+                writer.beginArray();
+                writers[kind] = writer;
+            }
+            return writers[kind];
+        }
+
+        private void staged() {
+            if (stats == null) return;
+            stats.stagedItems++;
+            if (stats.peakBufferedItems < 1) stats.peakBufferedItems = 1;
+        }
+
+        void addChapter(ChapterData chapter) throws IOException {
+            writeChapter(writer(K_CHAPTERS), chapter);
+            staged();
+        }
+
+        void addTranslation(TranslationData translation) throws IOException {
+            writeTranslation(writer(K_TRANSLATIONS), translation);
+            staged();
+        }
+
+        void addBookmark(BookmarkData bookmark) throws IOException {
+            writeBookmark(writer(K_BOOKMARKS), bookmark);
+            staged();
+        }
+
+        void addGlossary(EntryData entry) throws IOException {
+            writeEntry(writer(K_GLOSSARY), entry);
+            staged();
+        }
+
+        void addPronunciation(EntryData entry) throws IOException {
+            writeEntry(writer(K_PRONUNCIATION), entry);
+            staged();
+        }
+
+        void addResume(ResumeData resume) throws IOException {
+            writeResume(writer(K_RESUME), resume);
+            staged();
+        }
+
+        private void finish() throws IOException {
+            for (int i = 0; i < writers.length; i++) {
+                if (writers[i] != null) {
+                    writers[i].endArray();
+                    writers[i].flush();
+                    writers[i].close();
+                    writers[i] = null;
+                }
+            }
+        }
+
+        void replay(Sink sink) throws IOException {
+            finish();
+            replayKind(K_CHAPTERS, sink);
+            replayKind(K_TRANSLATIONS, sink);
+            replayKind(K_BOOKMARKS, sink);
+            replayKind(K_GLOSSARY, sink);
+            replayKind(K_PRONUNCIATION, sink);
+            replayKind(K_RESUME, sink);
+        }
+
+        private void replayKind(int kind, Sink sink) throws IOException {
+            File file = files[kind];
+            if (file == null) return;
+            try (InputStreamReader source = new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8)) {
+                JsonReader reader = new JsonReader(source);
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    switch (kind) {
+                        case K_CHAPTERS: sink.chapter(readChapterObject(reader)); break;
+                        case K_TRANSLATIONS: sink.translation(readTranslationObject(reader)); break;
+                        case K_BOOKMARKS: sink.bookmark(readBookmarkObject(reader)); break;
+                        case K_GLOSSARY: sink.glossary(readEntryObject(reader)); break;
+                        case K_PRONUNCIATION: sink.pronunciation(readEntryObject(reader)); break;
+                        case K_RESUME: sink.resume(readResumeObject(reader)); break;
+                        default: reader.skipValue(); break;
+                    }
+                }
+                reader.endArray();
+            } finally {
+                deleteFile(kind);
+            }
+        }
+
+        private void deleteFile(int kind) {
+            File file = files[kind];
+            if (file == null) return;
+            files[kind] = null;
+            writers[kind] = null;
+            if (file.exists() && !file.delete()) file.deleteOnExit();
+            if (stats != null) stats.openSpoolFiles--;
+        }
+
+        @Override public void close() {
+            for (int i = 0; i < writers.length; i++) {
+                if (writers[i] != null) {
+                    try {
+                        writers[i].close();
+                    } catch (IOException ignored) {
+                        // The temporary file is discarded below.
+                    }
+                    writers[i] = null;
+                }
+            }
+            for (int i = 0; i < files.length; i++) deleteFile(i);
+        }
+    }
+
     /**
      * Reads one book object independently of JSON member order. Header fields are buffered in the
-     * bounded {@link BookHeader}; collections are staged per book and applied after the object ends
-     * in canonical order (chapters before translations/bookmarks/resume), unless the object is in
-     * the canonical streaming order, in which case chapters and the remaining collections stream
-     * straight to the sink.
+     * bounded {@link BookHeader}; out-of-order collections are spilled to temp files one item at a
+     * time and replayed after the object ends in dependency order (chapters before translations,
+     * bookmarks and resume). Canonical-order books stream straight to the sink.
      */
     static void readBookObject(JsonReader reader, Sink sink) throws IOException {
+        readBookObject(reader, sink, null, null);
+    }
+
+    static void readBookObject(JsonReader reader, Sink sink, File tempDir, StagingStats stats) throws IOException {
         if (sink == null) throw new IOException("This export is damaged.");
         BookHeader header = new BookHeader();
         int seenHeader = 0;
         boolean started = false;
         boolean buffering = false;
         boolean ok = false;
-        List<ChapterData> chapters = null;
-        List<TranslationData> translations = null;
-        List<BookmarkData> bookmarks = null;
-        List<EntryData> glossary = null;
-        List<EntryData> pronunciation = null;
-        ResumeData resume = null;
+        Spool spool = null;
         try {
             reader.beginObject();
             while (reader.hasNext()) {
@@ -394,7 +566,11 @@ final class BackupFormat {
                         seenHeader |= HEADER_NEXT_URL;
                         break;
                     case "settings":
-                        header.settings = readJsonObject(reader).toString();
+                        if (reader.peek() == JsonToken.STRING || reader.peek() == JsonToken.NULL)
+                            header.settings = nonNull(readString(reader));
+                        else
+                            header.settings = readJsonObject(reader).toString();
+                        header.settingsPresent = true;
                         seenHeader |= HEADER_SETTINGS;
                         break;
                     case "chapters":
@@ -410,36 +586,32 @@ final class BackupFormat {
                                 sink.beginBook(header);
                             } else {
                                 buffering = true;
+                                spool = new Spool(tempDir, stats);
                             }
                         }
                         if (!started) {
                             if ("chapters".equals(name)) {
-                                if (chapters == null) chapters = new ArrayList<>();
                                 reader.beginArray();
-                                while (reader.hasNext()) chapters.add(readChapterObject(reader));
+                                while (reader.hasNext()) spool.addChapter(readChapterObject(reader));
                                 reader.endArray();
                             } else if ("translations".equals(name)) {
-                                if (translations == null) translations = new ArrayList<>();
                                 reader.beginArray();
-                                while (reader.hasNext()) translations.add(readTranslationObject(reader));
+                                while (reader.hasNext()) spool.addTranslation(readTranslationObject(reader));
                                 reader.endArray();
                             } else if ("bookmarks".equals(name)) {
-                                if (bookmarks == null) bookmarks = new ArrayList<>();
                                 reader.beginArray();
-                                while (reader.hasNext()) bookmarks.add(readBookmarkObject(reader));
+                                while (reader.hasNext()) spool.addBookmark(readBookmarkObject(reader));
                                 reader.endArray();
                             } else if ("glossary".equals(name)) {
-                                if (glossary == null) glossary = new ArrayList<>();
                                 reader.beginArray();
-                                while (reader.hasNext()) glossary.add(readEntryObject(reader));
+                                while (reader.hasNext()) spool.addGlossary(readEntryObject(reader));
                                 reader.endArray();
                             } else if ("pronunciation".equals(name)) {
-                                if (pronunciation == null) pronunciation = new ArrayList<>();
                                 reader.beginArray();
-                                while (reader.hasNext()) pronunciation.add(readEntryObject(reader));
+                                while (reader.hasNext()) spool.addPronunciation(readEntryObject(reader));
                                 reader.endArray();
                             } else {
-                                resume = readResumeObject(reader);
+                                spool.addResume(readResumeObject(reader));
                             }
                         } else {
                             readCollection(name, reader, sink);
@@ -454,21 +626,12 @@ final class BackupFormat {
             if (!started) {
                 started = true;
                 sink.beginBook(header);
-                if (chapters != null)
-                    for (ChapterData chapter : chapters) sink.chapter(chapter);
-                if (translations != null)
-                    for (TranslationData translation : translations) sink.translation(translation);
-                if (bookmarks != null)
-                    for (BookmarkData bookmark : bookmarks) sink.bookmark(bookmark);
-                if (glossary != null)
-                    for (EntryData entry : glossary) sink.glossary(entry);
-                if (pronunciation != null)
-                    for (EntryData entry : pronunciation) sink.pronunciation(entry);
-                if (resume != null) sink.resume(resume);
+                if (spool != null) spool.replay(sink);
             }
             sink.endBook();
             ok = true;
         } finally {
+            if (spool != null) spool.close();
             if (!ok) sink.abortBook();
         }
     }
