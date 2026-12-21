@@ -17,12 +17,15 @@ import org.xmlpull.v1.XmlPullParser;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +38,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 /** Imports books (web, EPUB, TXT, HTML) into the lib and migrates the prototype book. */
 final class Importer {
@@ -55,6 +58,9 @@ final class Importer {
 
     private static final int MAX_FILE = 32 * 1024 * 1024;
     private static final int MAX_ENTRY = 8 * 1024 * 1024;
+    private static final int MAX_HTML = 8 * 1024 * 1024;
+    private static final int MAX_ARCHIVE = 128 * 1024 * 1024;
+    private static final int MAX_COVER = 16 * 1024 * 1024;
     private static final int MAX_ENTRIES = 2048;
     private static final int MAX_TEXT = 8 * 1024 * 1024;
     private static final Pattern HEADING = Pattern.compile(
@@ -78,25 +84,30 @@ final class Importer {
             }
         }
         List<Slice> slices = split(normalized, page.title);
-        Library.BookRow book;
+        Library.BookRow book = null;
         int added = 0;
-        if (slices.size() > 1) {
-            book = lib.addBook(page.title, "", null, url, "web");
-            for (int i = 0; i < slices.size(); i++) {
-                check(cancelled);
-                Slice slice = slices.get(i);
-                lib.addChapter(book.id, i, slice.title, i == 0 ? url : null, slice.text);
-                added++;
-                if (progress != null) progress.update(i + 1, slices.size(), slice.title);
+        try {
+            if (slices.size() > 1) {
+                book = lib.addBook(page.title, "", null, url, "web");
+                for (int i = 0; i < slices.size(); i++) {
+                    check(cancelled);
+                    Slice slice = slices.get(i);
+                    lib.addChapter(book.id, i, slice.title, i == 0 ? url : null, slice.text);
+                    added++;
+                    if (progress != null) progress.update(i + 1, slices.size(), slice.title);
+                }
+            } else {
+                String title = page.title == null || page.title.trim().isEmpty() ? "Web chapter" : page.title;
+                book = lib.addBook(title, "", null, url, "web");
+                lib.addChapter(book.id, 0, title, url, normalized);
+                added = 1;
+                if (progress != null) progress.update(1, 1, title);
             }
-        } else {
-            String title = page.title == null || page.title.trim().isEmpty() ? "Web chapter" : page.title;
-            book = lib.addBook(title, "", null, url, "web");
-            lib.addChapter(book.id, 0, title, url, normalized);
-            added = 1;
-            if (progress != null) progress.update(1, 1, title);
+            lib.setNextUrl(book.id, page.next == null ? "" : page.next);
+        } catch (IOException | RuntimeException e) {
+            if (book != null) lib.deleteBook(book.id);
+            throw e;
         }
-        lib.setNextUrl(book.id, page.next == null ? "" : page.next);
         try {
             Artwork.fetch(lib.context(), lib, book);
         } catch (IOException | RuntimeException ignored) {
@@ -127,8 +138,13 @@ final class Importer {
         if (normalized.isEmpty()) throw new IOException("Paste some text to start reading.");
         List<Slice> slices = split(normalized, title);
         Library.BookRow book = lib.addBook(title, "", null, null, "text");
-        for (int i = 0; i < slices.size(); i++)
-            lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+        try {
+            for (int i = 0; i < slices.size(); i++)
+                lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+        } catch (IOException | RuntimeException e) {
+            lib.deleteBook(book.id);
+            throw e;
+        }
         return new Result(book, slices.size());
     }
 
@@ -147,7 +163,7 @@ final class Importer {
                 throw new IOException("PDF is not supported. Choose a TXT, HTML or EPUB file.");
             if (lower.endsWith(".html") || lower.endsWith(".htm")
                     || "text/html".equals(mime) || "application/xhtml+xml".equals(mime)) {
-                byte[] data = readLimited(in, MAX_FILE);
+                byte[] data = readLimited(in, MAX_HTML);
                 Document doc = Jsoup.parse(new ByteArrayInputStream(data), null, "");
                 String title = documentTitle(doc);
                 String text = readableText(doc);
@@ -156,7 +172,7 @@ final class Importer {
                         text, name, "html", progress);
             }
             if (lower.endsWith(".txt") || (mime != null && mime.startsWith("text/plain"))) {
-                String value = decode(readLimited(in, MAX_FILE)).trim();
+                String value = readText(in, MAX_TEXT).trim();
                 if (value.isEmpty()) throw new IOException("This file is empty.");
                 return addTextBook(lib, withoutExtension(name), value, name, "text", progress);
             }
@@ -172,9 +188,14 @@ final class Importer {
         if (normalized.length() > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
         List<Slice> slices = split(normalized, title);
         Library.BookRow book = lib.addBook(title, "", null, source, kind);
-        for (int i = 0; i < slices.size(); i++) {
-            if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
-            lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+        try {
+            for (int i = 0; i < slices.size(); i++) {
+                if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
+                lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+            }
+        } catch (IOException | RuntimeException e) {
+            lib.deleteBook(book.id);
+            throw e;
         }
         return new Result(book, slices.size());
     }
@@ -196,114 +217,168 @@ final class Importer {
         return title.isEmpty() ? "Untitled" : title;
     }
 
-    private static String decode(byte[] bytes) {
-        int offset = 0;
+    private static String readText(InputStream in, int limit) throws IOException {
+        BufferedInputStream buffered = new BufferedInputStream(in);
+        buffered.mark(4);
+        int b0 = buffered.read(), b1 = buffered.read(), b2 = buffered.read();
+        buffered.reset();
+        int skip = 0;
         Charset charset = StandardCharsets.UTF_8;
-        if (bytes.length >= 3 && (bytes[0] & 255) == 0xef && (bytes[1] & 255) == 0xbb && (bytes[2] & 255) == 0xbf) {
-            offset = 3;
-        } else if (bytes.length >= 2 && (bytes[0] & 255) == 0xff && (bytes[1] & 255) == 0xfe) {
-            charset = StandardCharsets.UTF_16LE;
-            offset = 2;
-        } else if (bytes.length >= 2 && (bytes[0] & 255) == 0xfe && (bytes[1] & 255) == 0xff) {
-            charset = StandardCharsets.UTF_16BE;
-            offset = 2;
+        if (b0 == 0xef && b1 == 0xbb && b2 == 0xbf) skip = 3;
+        else if (b0 == 0xff && b1 == 0xfe) { charset = StandardCharsets.UTF_16LE; skip = 2; }
+        else if (b0 == 0xfe && b1 == 0xff) { charset = StandardCharsets.UTF_16BE; skip = 2; }
+        for (int i = 0; i < skip; i++) buffered.read();
+        StringBuilder out = new StringBuilder();
+        char[] buffer = new char[8192];
+        try (Reader reader = new InputStreamReader(buffered, charset)) {
+            for (int n; (n = reader.read(buffer)) != -1; ) {
+                if (out.length() + n > limit) throw new IOException("This book is too long. Try a shorter section.");
+                out.append(buffer, 0, n);
+            }
         }
-        return new String(bytes, offset, bytes.length - offset, charset);
+        return out.toString();
     }
 
     // ------------------------------------------------------------------------- EPUB
 
     private static Result epub(Library lib, Context context, InputStream source, String name, Progress progress)
             throws IOException {
-        Map<String, byte[]> files = new HashMap<>();
-        int total = 0, count = 0;
-        try (ZipInputStream zip = new ZipInputStream(source)) {
-            for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                if (++count > MAX_ENTRIES) throw new IOException("Too many files in this EPUB.");
-                if (!entry.isDirectory()) {
-                    byte[] data = readLimited(zip, Math.min(MAX_ENTRY, MAX_FILE - total));
-                    total += data.length;
-                    files.put(entry.getName(), data);
+        File cacheDir = context.getCacheDir();
+        if (cacheDir == null || !cacheDir.isDirectory()) cacheDir = context.getFilesDir();
+        File temporary = File.createTempFile("readit-epub-", ".zip", cacheDir);
+        try {
+            copyLimited(source, temporary, MAX_ARCHIVE);
+            try (ZipFile zip = new ZipFile(temporary)) {
+                if (zip.size() > MAX_ENTRIES) throw new IOException("Too many files in this EPUB.");
+                ZipEntry containerEntry = zip.getEntry("META-INF/container.xml");
+                if (containerEntry == null) throw new IOException("Missing EPUB container.");
+                byte[] container = readZipEntry(zip, containerEntry, MAX_ENTRY);
+                try {
+                    XmlPullParser parser = xml(container);
+                    String packagePath = null;
+                    for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
+                         event = parser.next()) {
+                        if (event == XmlPullParser.DOCDECL)
+                            throw new IOException("XML entity declarations are not allowed in EPUB.");
+                        if (event == XmlPullParser.START_TAG && "rootfile".equals(parser.getName())) {
+                            packagePath = parser.getAttributeValue(null, "full-path");
+                            if (packagePath != null) break;
+                        }
+                    }
+                    ZipEntry opfEntry = packagePath == null ? null : zip.getEntry(packagePath);
+                    if (opfEntry == null || opfEntry.isDirectory()) throw new IOException("Missing EPUB package.");
+                    parser = xml(readZipEntry(zip, opfEntry, MAX_ENTRY));
+                    Map<String, String> manifest = new HashMap<>();
+                    Map<String, String> mediaTypes = new HashMap<>();
+                    Map<String, String> properties = new HashMap<>();
+                    List<String> spine = new ArrayList<>();
+                    String title = "", author = "", coverId = null;
+                    for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
+                         event = parser.next()) {
+                        if (event == XmlPullParser.DOCDECL)
+                            throw new IOException("XML entity declarations are not allowed in EPUB.");
+                        if (event != XmlPullParser.START_TAG) continue;
+                        String tag = parser.getName();
+                        if ("title".equals(tag) && title.isEmpty()) title = parser.nextText().trim();
+                        else if ("creator".equals(tag) && author.isEmpty()) author = parser.nextText().trim();
+                        else if ("meta".equals(tag)) {
+                            if ("cover".equals(parser.getAttributeValue(null, "name")))
+                                coverId = parser.getAttributeValue(null, "content");
+                        } else if ("item".equals(tag)) {
+                            String id = parser.getAttributeValue(null, "id");
+                            String href = parser.getAttributeValue(null, "href");
+                            if (id != null && href != null) {
+                                manifest.put(id, href);
+                                mediaTypes.put(id, parser.getAttributeValue(null, "media-type"));
+                                properties.put(id, parser.getAttributeValue(null, "properties"));
+                            }
+                        } else if ("itemref".equals(tag)) {
+                            String idref = parser.getAttributeValue(null, "idref");
+                            if (idref != null) spine.add(idref);
+                        }
+                    }
+                    String coverPath = null;
+                    for (Map.Entry<String, String> entry : manifest.entrySet()) {
+                        String id = entry.getKey();
+                        String prop = properties.get(id);
+                        if ((coverId != null && coverId.equals(id))
+                                || (prop != null && (" " + prop + " ").contains(" cover-image "))) {
+                            coverPath = resolve(packagePath, entry.getValue());
+                            break;
+                        }
+                    }
+                    byte[] cover = null;
+                    if (coverPath != null) {
+                        ZipEntry coverEntry = zip.getEntry(coverPath);
+                        if (coverEntry != null && !coverEntry.isDirectory()) {
+                            try {
+                                cover = readZipEntry(zip, coverEntry, MAX_COVER);
+                            } catch (IOException ignored) {
+                                // A cover is optional; illustrations never fail the import.
+                            }
+                        }
+                    }
+                    List<Slice> slices = new ArrayList<>();
+                    int totalText = 0;
+                    for (String id : spine) {
+                        String href = manifest.get(id);
+                        if (href == null) continue;
+                        String type = mediaTypes.get(id);
+                        if (type != null && !type.contains("html") && !type.contains("xml")) continue;
+                        String path = resolve(packagePath, href);
+                        ZipEntry chapterEntry = zip.getEntry(path);
+                        if (chapterEntry == null || chapterEntry.isDirectory()) continue;
+                        byte[] chapter = readZipEntry(zip, chapterEntry, MAX_ENTRY);
+                        totalText += chapter.length;
+                        if (totalText > MAX_FILE) throw new IOException("This EPUB is too large.");
+                        Document doc = Jsoup.parse(new ByteArrayInputStream(chapter), null, "");
+                        String text = Passages.normalize(readableText(doc));
+                        if (text.isEmpty()) continue;
+                        String chapterTitle = headingTitle(doc);
+                        if (chapterTitle.isEmpty()) chapterTitle = "Chapter " + (slices.size() + 1);
+                        slices.add(new Slice(chapterTitle, text));
+                    }
+                    if (slices.isEmpty()) throw new IOException("No readable text in this EPUB.");
+                    Library.BookRow book = null;
+                    try {
+                        book = lib.addBook(title.isEmpty() ? withoutExtension(name) : title, author,
+                                null, name, "epub");
+                        if (cover != null && cover.length > 0) saveCover(lib, context, book, cover);
+                        for (int i = 0; i < slices.size(); i++) {
+                            if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
+                            lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+                        }
+                    } catch (IOException | RuntimeException e) {
+                        if (book != null) lib.deleteBook(book.id);
+                        throw e;
+                    }
+                    return new Result(book, slices.size());
+                } catch (org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
+                    throw new IOException("Invalid EPUB structure.", e);
                 }
-                zip.closeEntry();
+            }
+        } finally {
+            temporary.delete();
+        }
+    }
+
+    private static void copyLimited(InputStream in, File target, int limit) throws IOException {
+        byte[] buffer = new byte[16384];
+        int total = 0;
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            for (int n; (n = in.read(buffer)) != -1; ) {
+                total += n;
+                if (total > limit) throw new IOException("This EPUB is too large.");
+                out.write(buffer, 0, n);
             }
         }
-        byte[] container = files.get("META-INF/container.xml");
-        if (container == null) throw new IOException("Missing EPUB container.");
-        try {
-            XmlPullParser parser = xml(container);
-            String packagePath = null;
-            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
-                if (event == XmlPullParser.START_TAG && "rootfile".equals(parser.getName())) {
-                    packagePath = parser.getAttributeValue(null, "full-path");
-                    if (packagePath != null) break;
-                }
-            }
-            byte[] opf = packagePath == null ? null : files.get(packagePath);
-            if (opf == null) throw new IOException("Missing EPUB package.");
-            parser = xml(opf);
-            Map<String, String> manifest = new HashMap<>();
-            Map<String, String> mediaTypes = new HashMap<>();
-            Map<String, String> properties = new HashMap<>();
-            List<String> spine = new ArrayList<>();
-            String title = "", author = "", coverId = null;
-            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
-                if (event != XmlPullParser.START_TAG) continue;
-                String tag = parser.getName();
-                if ("title".equals(tag) && title.isEmpty()) title = parser.nextText().trim();
-                else if ("creator".equals(tag) && author.isEmpty()) author = parser.nextText().trim();
-                else if ("meta".equals(tag)) {
-                    if ("cover".equals(parser.getAttributeValue(null, "name"))) coverId = parser.getAttributeValue(null, "content");
-                } else if ("item".equals(tag)) {
-                    String id = parser.getAttributeValue(null, "id");
-                    String href = parser.getAttributeValue(null, "href");
-                    if (id != null && href != null) {
-                        manifest.put(id, href);
-                        mediaTypes.put(id, parser.getAttributeValue(null, "media-type"));
-                        properties.put(id, parser.getAttributeValue(null, "properties"));
-                    }
-                } else if ("itemref".equals(tag)) {
-                    String idref = parser.getAttributeValue(null, "idref");
-                    if (idref != null) spine.add(idref);
-                }
-            }
-            String coverPath = null;
-            for (Map.Entry<String, String> entry : manifest.entrySet()) {
-                String id = entry.getKey();
-                String prop = properties.get(id);
-                if ((coverId != null && coverId.equals(id))
-                        || (prop != null && (" " + prop + " ").contains(" cover-image "))) {
-                    coverPath = resolve(packagePath, entry.getValue());
-                    break;
-                }
-            }
-            List<Slice> slices = new ArrayList<>();
-            for (String id : spine) {
-                String href = manifest.get(id);
-                if (href == null) continue;
-                String type = mediaTypes.get(id);
-                if (type != null && !type.contains("html") && !type.contains("xml")) continue;
-                String path = resolve(packagePath, href);
-                byte[] chapter = files.get(path);
-                if (chapter == null) continue;
-                Document doc = Jsoup.parse(new ByteArrayInputStream(chapter), null, "");
-                String text = Passages.normalize(readableText(doc));
-                if (text.isEmpty()) continue;
-                String chapterTitle = headingTitle(doc);
-                if (chapterTitle.isEmpty()) chapterTitle = "Chapter " + (slices.size() + 1);
-                slices.add(new Slice(chapterTitle, text));
-            }
-            if (slices.isEmpty()) throw new IOException("No readable text in this EPUB.");
-            Library.BookRow book = lib.addBook(title.isEmpty() ? withoutExtension(name) : title, author,
-                    null, name, "epub");
-            if (coverPath != null && files.containsKey(coverPath)) saveCover(lib, context, book, files.get(coverPath));
-            for (int i = 0; i < slices.size(); i++) {
-                if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
-                lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
-            }
-            return new Result(book, slices.size());
-        } catch (org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
-            throw new IOException("Invalid EPUB structure.", e);
+    }
+
+    private static byte[] readZipEntry(ZipFile zip, ZipEntry entry, int limit) throws IOException {
+        long declared = entry.getSize();
+        if (declared > limit) throw new IOException("This file is too large.");
+        try (InputStream in = zip.getInputStream(entry)) {
+            return readLimited(in, limit);
         }
     }
 
@@ -325,6 +400,9 @@ final class Importer {
     }
 
     private static XmlPullParser xml(byte[] data) throws org.xmlpull.v1.XmlPullParserException {
+        String xml = new String(data, StandardCharsets.UTF_8);
+        if (xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY"))
+            throw new org.xmlpull.v1.XmlPullParserException("XML entity declarations are not allowed in EPUB.");
         XmlPullParser parser = Xml.newPullParser();
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
         parser.setInput(new ByteArrayInputStream(data), null);
@@ -474,6 +552,7 @@ final class Importer {
             lib.setMeta("legacy_book_migrated", "none");
             return;
         }
+        Library.BookRow book = null;
         try (DataInputStream in = new DataInputStream(new FileInputStream(legacy))) {
             String title = in.readUTF();
             String next = in.readUTF();
@@ -487,7 +566,7 @@ final class Importer {
             int oldOffset = context.getSharedPreferences("reader", 0).getInt("offset", 0);
             String normalized = Passages.normalize(text);
             List<Slice> slices = split(normalized, title);
-            Library.BookRow book = lib.addBook(title, "", null, "legacy", "text");
+            book = lib.addBook(title, "", null, "legacy", "text");
             for (int i = 0; i < slices.size(); i++)
                 lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
             String voice = context.getSharedPreferences("reader", 0).getString("voice", "");
@@ -534,6 +613,7 @@ final class Importer {
                 }
             }
         } catch (IOException | JSONException e) {
+            if (book != null) lib.deleteBook(book.id);
             lib.setMeta("legacy_book_migrated", "failed");
         }
     }

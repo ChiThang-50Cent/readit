@@ -20,8 +20,13 @@ import org.xmlpull.v1.XmlPullParser;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -31,7 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipFile;
 
 /** A single imported story, or one web chapter and its optional successor. */
 public final class Book {
@@ -49,6 +54,8 @@ public final class Book {
 
     private static final int MAX_FILE = 32 * 1024 * 1024;
     private static final int MAX_ENTRY = 8 * 1024 * 1024;
+    private static final int MAX_HTML = 8 * 1024 * 1024;
+    private static final int MAX_ARCHIVE = 128 * 1024 * 1024;
     private static final int MAX_ENTRIES = 2048;
     private static final int MAX_TEXT = 8 * 1024 * 1024;
 
@@ -229,8 +236,9 @@ public final class Book {
         String cover = null, hero = null;
         for (Element meta : doc.select("meta[property=og:image], meta[name=twitter:image], link[rel=image_src]")) {
             String value = meta.hasAttr("content") ? meta.attr("content") : meta.attr("href");
+            if (value == null || value.trim().isEmpty()) continue;
             try {
-                cover = URI.create(base).resolve(value).toString();
+                cover = URI.create(base).resolve(value.trim()).toString();
             } catch (RuntimeException ignored) {
                 // Try the next candidate.
             }
@@ -260,14 +268,16 @@ public final class Book {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IOException("Could not open the file.");
             if (lower.endsWith(".epub") || "application/epub+zip".equals(mime)) {
-                return epub(in, name);
+                File cacheDir = c.getCacheDir();
+                if (cacheDir == null || !cacheDir.isDirectory()) cacheDir = c.getFilesDir();
+                return epub(in, name, cacheDir);
             }
             if (lower.endsWith(".pdf") || "application/pdf".equals(mime)) {
                 throw new IOException("PDF is not supported. Choose a TXT, HTML or EPUB file.");
             }
             if (lower.endsWith(".html") || lower.endsWith(".htm")
                     || "text/html".equals(mime) || "application/xhtml+xml".equals(mime)) {
-                byte[] data = readLimited(in, MAX_FILE);
+                byte[] data = readLimited(in, MAX_HTML);
                 Document doc = Jsoup.parse(new ByteArrayInputStream(data), null, "");
                 String value = plainText(readableContent(doc));
                 if (value.isEmpty()) throw new IOException("No readable text in this HTML file.");
@@ -275,9 +285,8 @@ public final class Book {
                 return new Book(title.equals("Untitled") ? withoutExtension(name) : title, value, "");
             }
             if (lower.endsWith(".txt") || (mime != null && mime.startsWith("text/plain"))) {
-                String value = decodeText(readLimited(in, MAX_FILE)).trim();
+                String value = readText(in, MAX_TEXT).trim();
                 if (value.isEmpty()) throw new IOException("This file is empty.");
-                if (value.length() > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
                 return new Book(withoutExtension(name), value, "");
             }
             throw new IOException("Choose a TXT, HTML or EPUB file.");
@@ -304,83 +313,127 @@ public final class Book {
         return title.isEmpty() ? "Untitled" : title;
     }
 
-    private static String decodeText(byte[] bytes) {
-        int offset = 0;
+    private static String readText(InputStream in, int limit) throws IOException {
+        BufferedInputStream buffered = new BufferedInputStream(in);
+        buffered.mark(4);
+        int b0 = buffered.read(), b1 = buffered.read(), b2 = buffered.read();
+        buffered.reset();
+        int skip = 0;
         Charset charset = StandardCharsets.UTF_8;
-        if (bytes.length >= 3 && (bytes[0] & 255) == 0xef && (bytes[1] & 255) == 0xbb && (bytes[2] & 255) == 0xbf) offset = 3;
-        else if (bytes.length >= 2 && (bytes[0] & 255) == 0xff && (bytes[1] & 255) == 0xfe) { charset = StandardCharsets.UTF_16LE; offset = 2; }
-        else if (bytes.length >= 2 && (bytes[0] & 255) == 0xfe && (bytes[1] & 255) == 0xff) { charset = StandardCharsets.UTF_16BE; offset = 2; }
-        return new String(bytes, offset, bytes.length - offset, charset);
-    }
-
-    private static Book epub(InputStream source, String name) throws IOException {
-        Map<String, byte[]> files = new HashMap<>();
-        int total = 0, count = 0;
-        try (ZipInputStream zip = new ZipInputStream(source)) {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                if (++count > MAX_ENTRIES) throw new IOException("Too many files in this EPUB.");
-                if (!entry.isDirectory()) {
-                    byte[] data = readLimited(zip, Math.min(MAX_ENTRY, MAX_FILE - total));
-                    total += data.length;
-                    files.put(entry.getName(), data);
-                }
-                zip.closeEntry();
+        if (b0 == 0xef && b1 == 0xbb && b2 == 0xbf) skip = 3;
+        else if (b0 == 0xff && b1 == 0xfe) { charset = StandardCharsets.UTF_16LE; skip = 2; }
+        else if (b0 == 0xfe && b1 == 0xff) { charset = StandardCharsets.UTF_16BE; skip = 2; }
+        for (int i = 0; i < skip; i++) buffered.read();
+        StringBuilder out = new StringBuilder();
+        char[] buffer = new char[8192];
+        try (Reader reader = new InputStreamReader(buffered, charset)) {
+            for (int n; (n = reader.read(buffer)) != -1; ) {
+                if (out.length() + n > limit) throw new IOException("This book is too long. Try a shorter section.");
+                out.append(buffer, 0, n);
             }
         }
-        byte[] container = files.get("META-INF/container.xml");
-        if (container == null) throw new IOException("Missing EPUB container.");
+        return out.toString();
+    }
+
+    private static Book epub(InputStream source, String name, File cacheDir) throws IOException {
+        File temporary = File.createTempFile("readit-epub-", ".zip", cacheDir);
         try {
-            XmlPullParser parser = xml(container);
-            String packagePath = null;
-            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
-                if (event == XmlPullParser.START_TAG && "rootfile".equals(parser.getName())) {
-                    packagePath = parser.getAttributeValue(null, "full-path");
-                    if (packagePath != null) break;
+            copyLimited(source, temporary, MAX_ARCHIVE);
+            try (ZipFile zip = new ZipFile(temporary)) {
+                if (zip.size() > MAX_ENTRIES) throw new IOException("Too many files in this EPUB.");
+                ZipEntry containerEntry = zip.getEntry("META-INF/container.xml");
+                if (containerEntry == null) throw new IOException("Missing EPUB container.");
+                byte[] container = readZipEntry(zip, containerEntry, MAX_ENTRY);
+                try {
+                    XmlPullParser parser = xml(container);
+                    String packagePath = null;
+                    for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
+                         event = parser.next()) {
+                        if (event == XmlPullParser.DOCDECL)
+                            throw new IOException("XML entity declarations are not allowed in EPUB.");
+                        if (event == XmlPullParser.START_TAG && "rootfile".equals(parser.getName())) {
+                            packagePath = parser.getAttributeValue(null, "full-path");
+                            if (packagePath != null) break;
+                        }
+                    }
+                    ZipEntry opfEntry = packagePath == null ? null : zip.getEntry(packagePath);
+                    if (opfEntry == null || opfEntry.isDirectory()) throw new IOException("Missing EPUB package.");
+                    parser = xml(readZipEntry(zip, opfEntry, MAX_ENTRY));
+                    Map<String, String> manifest = new HashMap<>();
+                    List<String> spine = new ArrayList<>();
+                    String title = "";
+                    for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
+                         event = parser.next()) {
+                        if (event == XmlPullParser.DOCDECL)
+                            throw new IOException("XML entity declarations are not allowed in EPUB.");
+                        if (event != XmlPullParser.START_TAG) continue;
+                        String tag = parser.getName();
+                        if ("title".equals(tag) && title.isEmpty()) title = parser.nextText().trim();
+                        else if ("item".equals(tag)) {
+                            String id = parser.getAttributeValue(null, "id");
+                            String href = parser.getAttributeValue(null, "href");
+                            if (id != null && href != null) manifest.put(id, href);
+                        } else if ("itemref".equals(tag)) {
+                            String idref = parser.getAttributeValue(null, "idref");
+                            if (idref != null) spine.add(idref);
+                        }
+                    }
+                    StringBuilder body = new StringBuilder();
+                    int totalText = 0;
+                    for (String id : spine) {
+                        String href = manifest.get(id);
+                        if (href == null) throw new IOException("Invalid EPUB chapter list.");
+                        String path = resolveEpubPath(packagePath, href);
+                        ZipEntry chapterEntry = zip.getEntry(path);
+                        if (chapterEntry == null || chapterEntry.isDirectory())
+                            throw new IOException("Missing EPUB chapter: " + path);
+                        byte[] chapter = readZipEntry(zip, chapterEntry, MAX_ENTRY);
+                        totalText += chapter.length;
+                        if (totalText > MAX_FILE) throw new IOException("This book is too long. Try a shorter section.");
+                        Document doc = Jsoup.parse(new ByteArrayInputStream(chapter), null, "");
+                        String part = plainText(readableContent(doc));
+                        if (!part.isEmpty()) {
+                            if (body.length() + part.length() + 2 > MAX_TEXT)
+                                throw new IOException("This book is too long. Try a shorter section.");
+                            if (body.length() != 0) body.append("\n\n");
+                            body.append(part);
+                        }
+                    }
+                    if (body.length() == 0) throw new IOException("No readable text in this EPUB.");
+                    return new Book(title.isEmpty() ? withoutExtension(name) : title, body.toString(), "");
+                } catch (org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
+                    throw new IOException("Invalid EPUB structure.", e);
                 }
             }
-            byte[] opf = files.get(packagePath);
-            if (opf == null) throw new IOException("Missing EPUB package.");
-            parser = xml(opf);
-            Map<String, String> manifest = new HashMap<>();
-            List<String> spine = new ArrayList<>();
-            String title = "";
-            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
-                if (event != XmlPullParser.START_TAG) continue;
-                String tag = parser.getName();
-                if ("title".equals(tag) && title.isEmpty()) title = parser.nextText().trim();
-                else if ("item".equals(tag)) {
-                    String id = parser.getAttributeValue(null, "id");
-                    String href = parser.getAttributeValue(null, "href");
-                    if (id != null && href != null) manifest.put(id, href);
-                } else if ("itemref".equals(tag)) {
-                    String id = parser.getAttributeValue(null, "idref");
-                    if (id != null) spine.add(id);
-                }
+        } finally {
+            temporary.delete();
+        }
+    }
+
+    private static void copyLimited(InputStream in, File target, int limit) throws IOException {
+        byte[] buffer = new byte[16384];
+        int total = 0;
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            for (int n; (n = in.read(buffer)) != -1; ) {
+                total += n;
+                if (total > limit) throw new IOException("This EPUB is too large.");
+                out.write(buffer, 0, n);
             }
-            StringBuilder body = new StringBuilder();
-            for (String id : spine) {
-                String href = manifest.get(id);
-                if (href == null) throw new IOException("Invalid EPUB chapter list.");
-                String path = resolveEpubPath(packagePath, href);
-                byte[] chapter = files.get(path);
-                if (chapter == null) throw new IOException("Missing EPUB chapter: " + path);
-                Document doc = Jsoup.parse(new ByteArrayInputStream(chapter), null, "");
-                String part = plainText(readableContent(doc));
-                if (!part.isEmpty()) {
-                    if (body.length() + part.length() + 2 > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
-                    if (body.length() != 0) body.append("\n\n");
-                    body.append(part);
-                }
-            }
-            if (body.length() == 0) throw new IOException("No readable text in this EPUB.");
-            return new Book(title.isEmpty() ? withoutExtension(name) : title, body.toString(), "");
-        } catch (org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
-            throw new IOException("Invalid EPUB structure.", e);
+        }
+    }
+
+    private static byte[] readZipEntry(ZipFile zip, ZipEntry entry, int limit) throws IOException {
+        long declared = entry.getSize();
+        if (declared > limit) throw new IOException("This file is too large.");
+        try (InputStream in = zip.getInputStream(entry)) {
+            return readLimited(in, limit);
         }
     }
 
     private static XmlPullParser xml(byte[] data) throws org.xmlpull.v1.XmlPullParserException {
+        String xml = new String(data, StandardCharsets.UTF_8);
+        if (xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY"))
+            throw new org.xmlpull.v1.XmlPullParserException("XML entity declarations are not allowed in EPUB.");
         XmlPullParser parser = Xml.newPullParser();
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
         parser.setInput(new ByteArrayInputStream(data), null);
