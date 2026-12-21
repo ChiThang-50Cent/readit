@@ -300,17 +300,19 @@ final class Sheets extends ScreenBase {
     }
 
     void saveBookSettings(final Library.BookRow book, JSONObject style, String key, Object value) {
-        JSONObject changes = new JSONObject();
+        final String payload;
         try {
+            JSONObject changes = new JSONObject();
             if (style != null) changes.put("style", style);
             if (key != null) changes.put(key, value);
+            payload = changes.toString();
         } catch (JSONException e) {
             Ui.toast(host, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.");
             return;
         }
         final long bookId = book.id;
         repo().write("saveBookSettings", lib -> {
-            lib.updateSettings(bookId, changes);
+            lib.updateSettings(bookId, new JSONObject(payload));
             return lib.settings(lib.book(bookId));
         }, fresh -> {
             if (!alive()) return;

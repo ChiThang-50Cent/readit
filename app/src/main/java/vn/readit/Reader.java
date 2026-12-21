@@ -129,8 +129,6 @@ public final class Reader extends Activity {
     /** True while the highlighted sentence is followed automatically. */
     /** Invalidates pending follow layout callbacks when the target or follow state changes. */
     /** Invalidates frames of the current bounded follow scroll animation. */
-    long sampleCacheBook = -1, sampleCacheChapter = -1;
-    String sampleCacheText = "";
 
     // Player
 
@@ -491,21 +489,21 @@ public final class Reader extends Activity {
     static void installModel(Activity activity, Playback player, ModelStore.Pack pack) {
         if (!(activity instanceof Reader)) return;
         Reader reader = (Reader) activity;
-        if (pack == null || player == null || player.models() == null || reader.player == null) return;
+        if (pack == null || player == null || player.models() == null || reader.playback() == null) return;
         reader.startModelInstall(pack);
     }
 
     static void inspectModelUrl(Activity activity, Playback player, String url) {
         if (!(activity instanceof Reader)) return;
         Reader reader = (Reader) activity;
-        if (url == null || player == null || player.models() == null || reader.player == null) return;
+        if (url == null || player == null || player.models() == null || reader.playback() == null) return;
         reader.startModelInspectUrl(url);
     }
 
     static void inspectModelZip(Activity activity, Playback player, Uri uri) {
         if (!(activity instanceof Reader)) return;
         Reader reader = (Reader) activity;
-        if (uri == null || player == null || player.models() == null || reader.player == null) return;
+        if (uri == null || player == null || player.models() == null || reader.playback() == null) return;
         reader.startModelInspectZip(uri);
     }
 
@@ -571,7 +569,8 @@ public final class Reader extends Activity {
                     return null;
                 },
                 (activity, result, op) -> {
-                    if (activity.player != null) activity.player.update();
+                    Playback updated = activity.playback();
+                    if (updated != null) updated.update();
                     activity.refreshSheet();
                     return false;
                 },
