@@ -617,6 +617,27 @@ public final class Playback extends Service {
         if (listener != null) listeners.remove(listener);
     }
 
+    // Narrow read API for screens and dialogs; they never read or write Playback fields directly.
+    Library library() { return library; }
+    ModelStore models() { return models; }
+    Gemini gemini() { return gemini; }
+    Translator translator() { return translator; }
+    BookRow book() { return book; }
+    List<ChapterRow> chapters() { return chapters; }
+    ChapterRow chapter() { return chapter; }
+    int chapterIndex() { return chapterIndex; }
+    List<String> passages() { return passages; }
+    int passageIndex() { return passageIndex; }
+    int sentenceIndex() { return sentenceIndex; }
+    String status() { return status; }
+    String mode() { return mode; }
+    String voiceId() { return voiceId; }
+    List<Voice> voiceList() { return voiceList; }
+    boolean playing() { return playing; }
+    boolean paused() { return paused; }
+    boolean loading() { return loading; }
+    float speed() { return speed; }
+
     private final Runnable idleRelease = new Runnable() {
         @Override public void run() {
             if (playing && paused) releaseIdle();

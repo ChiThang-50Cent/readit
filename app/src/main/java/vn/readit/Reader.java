@@ -90,6 +90,7 @@ public final class Reader extends Activity {
     private static final List<BackgroundOperation> OPERATIONS = new ArrayList<>();
 
     private Playback player;
+    private ReaderRepository repository;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout content;
     private LinearLayout shell, mini, nav;
@@ -296,9 +297,10 @@ public final class Reader extends Activity {
     private final android.content.ServiceConnection connection = new android.content.ServiceConnection() {
         @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder binder) {
             player = ((Playback.Binding) binder).get();
+            if (player.library() != null) repository = new ReaderRepository(Reader.this, player.library());
             if (started) player.addListener(playerChanged);
-            if (restoreSheetBookId >= 0 && player.library != null) {
-                sheetBook = player.library.book(restoreSheetBookId);
+            if (restoreSheetBookId >= 0 && player.library() != null) {
+                sheetBook = player.library().book(restoreSheetBookId);
             }
             restoreSheetBookId = -1;
             player.refreshVoices();
@@ -384,12 +386,12 @@ public final class Reader extends Activity {
         else pendingWithPlayer.add(action);
     }
 
-    private boolean alive() {
+    boolean alive() {
         return !isFinishing() && !isDestroyed();
     }
 
     /** Runs Reader background work on the single shared IO executor. */
-    private void io(Runnable work) {
+    void io(Runnable work) {
         if (ioExecutor.isShutdown()) return;
         try {
             ioExecutor.execute(work);
@@ -399,7 +401,7 @@ public final class Reader extends Activity {
     }
 
     /** Posts a background result to the UI, dropping it when the Activity is no longer alive. */
-    private void post(Runnable result) {
+    void post(Runnable result) {
         post(this, result);
     }
 
@@ -777,7 +779,11 @@ public final class Reader extends Activity {
         }
     }
 
-    private Library library() { return player == null ? null : player.library; }
+    private Library library() { return player == null ? null : player.library(); }
+
+    Playback playback() { return player; }
+
+    ReaderRepository repository() { return repository; }
 
     private String errorText(Throwable error) {
         String code = ErrorCodes.code(error);
