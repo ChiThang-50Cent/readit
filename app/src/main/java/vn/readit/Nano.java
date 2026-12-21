@@ -40,7 +40,7 @@ public final class Nano implements Engine {
     private final OrtEnvironment env;
     private OrtSession text, duration, vector, decoder;
     private final JSONObject vocab, emotions;
-    private final Map<String, JSONObject> presets = new HashMap<>();
+    private final Map<String, Preset> presets = new HashMap<>();
     private final List<Voice> voices = new ArrayList<>();
     private final String modelId;
     private final int bos, eos, pad, channels;
@@ -50,6 +50,15 @@ public final class Nano implements Engine {
     private OnnxTensor nullContext, nullMask, nullSpeakerTensor, nullStyleTensor;
     private final Random random = new Random();
     private boolean closed;
+
+    private static final class Preset {
+        final float[] speaker, style;
+
+        Preset(float[] speaker, float[] style) {
+            this.speaker = speaker;
+            this.style = style;
+        }
+    }
 
     public Nano(File dir, String modelId, Map<String, File> voiceFiles) {
         this.modelId = modelId;
@@ -62,6 +71,16 @@ public final class Nano implements Engine {
             pad = config.getInt("pad_id");
             fps = config.optDouble("flow_fps", 24000.0 / 256 / 6);
             channels = config.optInt("latent_dim", 24) * config.optInt("group", 6);
+            Map<String, TurboNpz.Array> constants = readConstants(new File(dir, "constants.npz"));
+            TurboNpz.Array speakerConst = required(constants, "null_spk");
+            TurboNpz.Array styleConst = required(constants, "null_style");
+            if (speakerConst.shape.length != 1 || styleConst.shape.length != 2) {
+                throw new IOException("Unexpected null conditioning shapes in constants.npz");
+            }
+            nullSpeaker = speakerConst.data;
+            nullStyle = styleConst.data;
+            styleRows = styleConst.shape[0];
+            styleCols = styleConst.shape[1];
             String engineId = modelId.indexOf('@') > 0 ? modelId.substring(0, modelId.indexOf('@')) : modelId;
             for (Map.Entry<String, File> pack : voiceFiles.entrySet()) {
                 JSONObject entries = json(pack.getValue()).getJSONObject("presets");
@@ -70,19 +89,18 @@ public final class Nano implements Engine {
                     String key = keys.next();
                     String id = pack.getKey() + "/" + key;
                     JSONObject preset = entries.getJSONObject(key);
-                    presets.put(id, preset);
+                    float[] speaker = vector(preset.getJSONArray("speaker_emb"), nullSpeaker.length);
+                    JSONArray rows = preset.getJSONArray("style");
+                    if (rows.length() != styleRows) throw new JSONException("Invalid style row count");
+                    float[] style = new float[styleRows * styleCols];
+                    for (int i = 0; i < styleRows; i++) {
+                        float[] row = vector(rows.getJSONArray(i), styleCols);
+                        System.arraycopy(row, 0, style, i * styleCols, styleCols);
+                    }
+                    presets.put(id, new Preset(speaker, style));
                     voices.add(new Voice(id, key, preset.optString("description", ""), engineId));
                 }
             }
-            Map<String, Npy> constants = readConstants(new File(dir, "constants.npz"));
-            Npy speaker = required(constants, "null_spk"), style = required(constants, "null_style");
-            if (speaker.shape.length != 1 || style.shape.length != 2) {
-                throw new IOException("Unexpected null conditioning shapes in constants.npz");
-            }
-            nullSpeaker = speaker.data;
-            nullStyle = style.data;
-            styleRows = style.shape[0];
-            styleCols = style.shape[1];
             env = OrtEnvironment.getEnvironment();
             try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
                 options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
@@ -118,26 +136,16 @@ public final class Nano implements Engine {
 
     @Override public synchronized float[] speak(String text, String voiceId, BooleanSupplier cancelled) throws IOException {
         if (closed) throw new IllegalStateException("Nano is closed");
-        JSONObject preset = presets.get(voiceId);
+        Preset preset = presets.get(voiceId);
         if (preset == null) throw new IOException("Voice not installed: " + voiceId);
-        if (text.isEmpty()) return new float[0];
+        if (text == null || text.trim().isEmpty()) return new float[0];
         List<float[]> chunks = new ArrayList<>();
-        int total = 0, start = 0;
-        while (start < text.length()) {
+        int total = 0;
+        for (Turbo.Chunk chunk : Turbo.chunkText(text, 140)) {
             if (cancelled.getAsBoolean()) throw new CancellationException();
-            int end = Math.min(start + 140, text.length());
-            if (end < text.length()) {
-                int split = text.lastIndexOf(' ', end);
-                if (split > start) end = split;
-            }
-            String part = text.substring(start, end).trim();
-            if (!part.isEmpty()) {
-                float[] audio = synthesize(Phonemes.convert(part), preset, cancelled);
-                chunks.add(audio);
-                total += audio.length;
-            }
-            start = end;
-            while (start < text.length() && Character.isWhitespace(text.charAt(start))) start++;
+            float[] audio = synthesize(Phonemes.convert(chunk.text), preset, cancelled);
+            chunks.add(audio);
+            total += audio.length;
         }
         float[] audio = new float[total];
         int offset = 0;
@@ -148,16 +156,10 @@ public final class Nano implements Engine {
         return audio;
     }
 
-    private float[] synthesize(String phonemes, JSONObject preset, BooleanSupplier cancelled) throws IOException {
+    private float[] synthesize(String phonemes, Preset preset, BooleanSupplier cancelled) throws IOException {
         try {
-            float[] spk = vector(preset.getJSONArray("speaker_emb"), nullSpeaker.length);
-            JSONArray rows = preset.getJSONArray("style");
-            if (rows.length() != styleRows) throw new JSONException("Invalid style row count");
-            float[] style = new float[styleRows * styleCols];
-            for (int i = 0; i < styleRows; i++) {
-                float[] row = vector(rows.getJSONArray(i), styleCols);
-                System.arraycopy(row, 0, style, i * styleCols, styleCols);
-            }
+            float[] spk = preset.speaker;
+            float[] style = preset.style;
             long[] encoded = encode(phonemes);
             try (OnnxTensor ids = longs(encoded, 1, encoded.length);
                  OnnxTensor mask = mask(encoded);
@@ -301,60 +303,17 @@ public final class Nano implements Engine {
         return out.toByteArray();
     }
 
-    private static final class Npy {
-        final int[] shape;
-        final float[] data;
-        Npy(int[] shape, float[] data) { this.shape = shape; this.data = data; }
-    }
-
-    private static Npy required(Map<String, Npy> arrays, String key) throws IOException {
-        Npy value = arrays.get(key);
+    private static TurboNpz.Array required(Map<String, TurboNpz.Array> arrays, String key) throws IOException {
+        TurboNpz.Array value = arrays.get(key);
         if (value == null) throw new IOException("Missing " + key + " in constants.npz");
         return value;
     }
 
-    private static Map<String, Npy> readConstants(File file) throws IOException {
-        Map<String, Npy> arrays = new HashMap<>();
-        try (ZipInputStream zip = new ZipInputStream(new FileInputStream(file))) {
-            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
-                String name = entry.getName();
-                if (!name.equals("null_spk.npy") && !name.equals("null_style.npy")) continue;
-                byte[] bytes = readAll(zip);
-                if (bytes.length < 10 || bytes[0] != (byte) 0x93 || !new String(bytes, 1, 5, StandardCharsets.US_ASCII).equals("NUMPY"))
-                    throw new IOException("Invalid NPY: " + name);
-                int version = bytes[6] & 255;
-                int offset = version == 1 ? 10 : 12;
-                if (bytes.length < offset || (version != 1 && version != 2 && version != 3)) throw new IOException("Unsupported NPY version");
-                ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-                int headerSize = version == 1 ? Short.toUnsignedInt(buffer.getShort(8)) : buffer.getInt(8);
-                if (headerSize < 0 || headerSize > bytes.length - offset) throw new IOException("Invalid NPY header");
-                String header = new String(bytes, offset, headerSize, StandardCharsets.US_ASCII);
-                if (!(header.contains("'<f4'") || header.contains("'|f4'")) || !header.contains("False"))
-                    throw new IOException("Expected C-order little-endian float32 in " + name);
-                int shapeStart = header.indexOf('(', header.indexOf("'shape'"));
-                int shapeEnd = header.indexOf(')', shapeStart);
-                if (shapeStart < 0 || shapeEnd < 0) throw new IOException("Invalid NPY shape");
-                String[] dimensions = header.substring(shapeStart + 1, shapeEnd).split(",");
-                List<Integer> shape = new ArrayList<>();
-                int size = 1;
-                try {
-                    for (String dim : dimensions) if (!dim.trim().isEmpty()) {
-                        int n = Integer.parseInt(dim.trim());
-                        if (n <= 0) throw new NumberFormatException();
-                        size = Math.multiplyExact(size, n);
-                        shape.add(n);
-                    }
-                } catch (ArithmeticException | NumberFormatException e) { throw new IOException("Invalid NPY dimensions", e); }
-                if ((long) size * Float.BYTES != bytes.length - offset - headerSize) throw new IOException("Invalid NPY data length");
-                buffer.position(offset + headerSize);
-                float[] data = new float[size];
-                buffer.asFloatBuffer().get(data);
-                int[] dims = new int[shape.size()];
-                for (int i = 0; i < dims.length; i++) dims[i] = shape.get(i);
-                arrays.put(name.substring(0, name.length() - 4), new Npy(dims, data));
-            }
-        }
-        return arrays;
+    private static Map<String, TurboNpz.Array> readConstants(File file) throws IOException {
+        Map<String, int[]> expected = new HashMap<>();
+        expected.put("null_spk", null);
+        expected.put("null_style", null);
+        return TurboNpz.readAll(file, expected);
     }
 
     @Override public synchronized void close() {

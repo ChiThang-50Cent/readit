@@ -73,7 +73,10 @@ final class Turbo implements Engine {
     private final Map<String, Preset> presets = new LinkedHashMap<>();
 
     private final int nVq, hidden, layers, textVocab, styleId, tps, tpe, sgs, eosSpeech, refSlot;
-    private final float[] textEmb, audioEmb, xvecW, xvecB, xvecLnW, xvecLnB;
+    private final float[] textEmb, xvecW, xvecB, xvecLnW, xvecLnB;
+    /** Memory-mapped (or direct) audio_emb [nVq, AUDIO_VOCAB, hidden] little-endian floats. */
+    private final ByteBuffer audioEmbMap;
+    private final FloatBuffer audioEmbFloats;
     private final float xvecLnEps;
 
     // Sampling knobs; the defaults mirror onnx_runtime_lite.py. Zero temperature = greedy.
@@ -82,10 +85,7 @@ final class Turbo implements Engine {
     private float topP = 0.95f;
     private float repetitionPenalty = 1.2f;
 
-    private final float[] sampleScratch = new float[AUDIO_VOCAB];
-    private final int[] candidate = new int[AUDIO_VOCAB];
-    private final float[] probability = new float[AUDIO_VOCAB];
-    private boolean closed;
+    private volatile boolean closed;
 
     Turbo(File modelDir, File codecDir, String modelId, Map<String, File> voiceFiles) throws IOException {
         this.modelId = modelId;
@@ -96,12 +96,20 @@ final class Turbo implements Engine {
             hidden = config.getInt("hidden_size");
             layers = config.getInt("num_hidden_layers");
             textVocab = config.getInt("text_vocab_size");
+            if (nVq <= 0 || hidden <= 0 || layers <= 0 || textVocab <= 0) {
+                throw new IOException("Unsupported Turbo config dimensions");
+            }
             styleId = config.optInt("default_style_token_id", 16);
             tps = config.getInt("text_prompt_start_token_id");
             tpe = config.getInt("text_prompt_end_token_id");
             sgs = config.getInt("speech_generation_start_token_id");
             eosSpeech = config.getInt("speech_generation_end_token_id");
             refSlot = config.getInt("audio_ref_slot_token_id");
+            for (int id : new int[]{styleId, tps, tpe, sgs, eosSpeech, refSlot}) {
+                if (id < 0 || id >= textVocab) {
+                    throw new IOException("Turbo token id " + id + " is outside text vocabulary " + textVocab);
+                }
+            }
             int speakerDim = config.optInt("speaker_embedding_dim", 192);
             if (nVq != 16 || hidden != 768 || layers != 12) {
                 throw new IOException("Unsupported Turbo config: n_vq=" + nVq + " hidden=" + hidden
@@ -110,10 +118,19 @@ final class Turbo implements Engine {
             int audioPad = config.optInt("audio_pad_token_id", AUDIO_PAD);
             if (audioPad != AUDIO_PAD) throw new IOException("Unsupported audio pad id " + audioPad);
 
-            tokenizer = TurboBpe.load(require(modelDir, "tokenizer.json"));
-            Map<String, TurboNpz.Array> heads = TurboNpz.readAll(require(modelDir, "vieneu_v3_heads.npz"));
+            tokenizer = TurboBpe.load(require(modelDir, "tokenizer.json"), textVocab);
+            File headsFile = require(modelDir, "vieneu_v3_heads.npz");
+            Map<String, int[]> expected = new LinkedHashMap<>();
+            expected.put("text_emb", new int[]{textVocab, hidden});
+            expected.put("xvec_w", new int[]{hidden, speakerDim});
+            expected.put("xvec_b", new int[]{hidden});
+            expected.put("xvec_ln_w", new int[]{hidden});
+            expected.put("xvec_ln_b", new int[]{hidden});
+            expected.put("xvec_ln_eps", null);
+            Map<String, TurboNpz.Array> heads = TurboNpz.readAll(headsFile, expected);
             textEmb = array(heads, "text_emb", textVocab, hidden);
-            audioEmb = array(heads, "audio_emb", nVq, AUDIO_VOCAB, hidden);
+            audioEmbMap = TurboNpz.map(headsFile, "audio_emb", new int[]{nVq, AUDIO_VOCAB, hidden});
+            audioEmbFloats = audioEmbMap.asFloatBuffer();
             xvecW = array(heads, "xvec_w", hidden, speakerDim);
             xvecB = array(heads, "xvec_b", hidden);
             xvecLnW = array(heads, "xvec_ln_w", hidden);
@@ -121,6 +138,8 @@ final class Turbo implements Engine {
             TurboNpz.Array eps = heads.get("xvec_ln_eps");
             if (eps == null || eps.size() != 1) throw new IOException("Missing xvec_ln_eps in heads.npz");
             xvecLnEps = eps.data[0];
+
+            loadProjection();
 
             if (voiceFiles != null) {
                 for (Map.Entry<String, File> pack : voiceFiles.entrySet()) {
@@ -139,6 +158,10 @@ final class Turbo implements Engine {
             env = OrtEnvironment.getEnvironment();
             try {
                 int threads = Math.min(2, Runtime.getRuntime().availableProcessors());
+                // Prefill and decode_step both reference vieneu_backbone_shared.data. Whether ORT
+                // loads or prepacks the shared weights twice in native memory is unverified here:
+                // measuring PSS on a device (or disabling prepacking / sharing an initializer)
+                // would be needed before changing session options.
                 CompletableFuture<Void> backbone = CompletableFuture.runAsync(() ->
                         decodeStep = loadSession(new File(modelDir, "vieneu_decode_step.onnx"), 1));
                 CompletableFuture<Void> decoderLoad = CompletableFuture.runAsync(() ->
@@ -184,8 +207,8 @@ final class Turbo implements Engine {
         return speakWithPhones(text, Collections.emptyMap(), voiceId, cancelled);
     }
 
-    @Override public synchronized float[] speakWithPhones(String text, Map<String, String> phones,
-                                                          String voiceId, BooleanSupplier cancelled) throws IOException {
+    @Override public float[] speakWithPhones(String text, Map<String, String> phones,
+                                             String voiceId, BooleanSupplier cancelled) throws IOException {
         if (closed) throw new IllegalStateException("Turbo is closed");
         Preset preset = presets.get(voiceId);
         if (preset == null) throw new IOException("Voice not installed: " + voiceId);
@@ -214,20 +237,27 @@ final class Turbo implements Engine {
         streamWithPhones(text, Collections.emptyMap(), voiceId, cancelled, output);
     }
 
-    @Override public synchronized void streamWithPhones(String text, Map<String, String> foreignPhones,
-                                                        String voiceId, BooleanSupplier cancelled,
-                                                        Output output) throws IOException {
+    @Override public void streamWithPhones(String text, Map<String, String> foreignPhones,
+                                           String voiceId, BooleanSupplier cancelled,
+                                           Output output) throws IOException {
         if (closed) throw new IllegalStateException("Turbo is closed");
         Preset preset = presets.get(voiceId);
         if (preset == null) throw new IOException("Voice not installed: " + voiceId);
         List<Chunk> chunks = chunkText(text);
+        String[] phones = new String[chunks.size()];
+        int lastAudible = -1;
         for (int i = 0; i < chunks.size(); i++) {
             if (cancelled.getAsBoolean()) throw new CancellationException();
+            phones[i] = Phonemes.convert(chunks.get(i).text, foreignPhones);
+            if (hasLetter(phones[i])) lastAudible = i;
+        }
+        if (lastAudible < 0) return;
+        for (int i = 0; i < chunks.size(); i++) {
+            if (cancelled.getAsBoolean()) throw new CancellationException();
+            if (!hasLetter(phones[i])) continue;
             Chunk chunk = chunks.get(i);
-            String phones = Phonemes.convert(chunk.text, foreignPhones);
-            if (!hasLetter(phones)) continue;
-            boolean end = i == chunks.size() - 1;
-            generate(phones, preset, cancelled, new Output() {
+            boolean end = i == lastAudible;
+            generate(phones[i], preset, cancelled, new Output() {
                 boolean first = true;
                 @Override public int bufferedMs() { return output.bufferedMs(); }
                 @Override public void write(float[] wave, boolean last) {
@@ -246,7 +276,9 @@ final class Turbo implements Engine {
 
     // ------------------------------------------------------------------ chunking
 
-    private static final class Chunk {
+    static final int MAX_CHUNK_CHARS = 256;
+
+    static final class Chunk {
         final String text;
         final String gap; // pause type after this chunk: para / sentence / minor
 
@@ -257,14 +289,21 @@ final class Turbo implements Engine {
     }
 
     /** Splits plain Vietnamese text into <=256-char chunks at sentence/clause boundaries. */
-    private static List<Chunk> chunkText(String text) {
+    static List<Chunk> chunkText(String text) {
+        return chunkText(text, MAX_CHUNK_CHARS);
+    }
+
+    /** Sentence-aware chunking with a caller-selected character cap (used by Nano too). */
+    static List<Chunk> chunkText(String text, int maxChars) {
+        if (maxChars < 2) throw new IllegalArgumentException("maxChars must be at least 2");
+        if (text == null) return Collections.emptyList();
         List<String> chunks = new ArrayList<>();
         List<Integer> paragraphOf = new ArrayList<>();
         String[] paragraphs = text.split("\\r\\n|\\n|\\r");
         for (int p = 0; p < paragraphs.length; p++) {
             String paragraph = paragraphs[p].trim();
             if (paragraph.isEmpty()) continue;
-            for (String chunk : packSentences(splitSentences(paragraph))) {
+            for (String chunk : packSentences(splitSentences(paragraph), maxChars)) {
                 chunks.add(terminal(chunk));
                 paragraphOf.add(p);
             }
@@ -344,13 +383,13 @@ final class Turbo implements Engine {
                 || c == ')' || c == ']' || c == '»' || c == '」';
     }
 
-    private static List<String> packSentences(List<String> sentences) {
+    private static List<String> packSentences(List<String> sentences, int maxChars) {
         List<String> chunks = new ArrayList<>();
         StringBuilder buffer = new StringBuilder();
         for (String sentence : sentences) {
             String s = sentence.trim();
             if (s.isEmpty()) continue;
-            if (s.length() > 256) {
+            if (s.length() > maxChars) {
                 if (buffer.length() > 0) {
                     chunks.add(buffer.toString());
                     buffer.setLength(0);
@@ -358,15 +397,15 @@ final class Turbo implements Engine {
                 for (String part : splitMinor(s)) {
                     part = part.trim();
                     if (part.isEmpty()) continue;
-                    if (fits(buffer.length(), part.length())) {
+                    if (fits(buffer.length(), part.length(), maxChars)) {
                         append(buffer, part);
                     } else {
                         if (buffer.length() > 0) {
                             chunks.add(buffer.toString());
                             buffer.setLength(0);
                         }
-                        if (part.length() > 256) {
-                            List<String> pieces = splitWords(part);
+                        if (part.length() > maxChars) {
+                            List<String> pieces = splitWords(part, maxChars);
                             for (int i = 0; i < pieces.size() - 1; i++) chunks.add(pieces.get(i));
                             buffer.append(pieces.get(pieces.size() - 1));
                         } else {
@@ -375,7 +414,7 @@ final class Turbo implements Engine {
                     }
                 }
             } else {
-                if (buffer.length() > 0 && !fits(buffer.length(), s.length())) {
+                if (buffer.length() > 0 && !fits(buffer.length(), s.length(), maxChars)) {
                     chunks.add(buffer.toString());
                     buffer.setLength(0);
                 }
@@ -386,9 +425,9 @@ final class Turbo implements Engine {
         return chunks;
     }
 
-    private static boolean fits(int current, int addition) {
+    private static boolean fits(int current, int addition, int maxChars) {
         int total = current == 0 ? addition : current + 1 + addition;
-        return total <= 256;
+        return total <= maxChars;
     }
 
     private static void append(StringBuilder buffer, String text) {
@@ -415,21 +454,22 @@ final class Turbo implements Engine {
     }
 
     /** Last-resort split of an over-long piece at word boundaries, <=256 chars. */
-    private static List<String> splitWords(String text) {
+    private static List<String> splitWords(String text, int maxChars) {
         List<String> pieces = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         for (String word : text.split("\\s+")) {
             if (word.isEmpty()) continue;
-            while (word.length() > 256) {
+            while (word.length() > maxChars) {
                 if (current.length() > 0) {
                     pieces.add(current.toString());
                     current.setLength(0);
                 }
-                pieces.add(word.substring(0, 256));
-                word = word.substring(256);
+                int cut = safeCut(word, maxChars);
+                pieces.add(word.substring(0, cut));
+                word = word.substring(cut);
             }
             if (current.length() == 0) current.append(word);
-            else if (current.length() + 1 + word.length() <= 256) current.append(' ').append(word);
+            else if (current.length() + 1 + word.length() <= maxChars) current.append(' ').append(word);
             else {
                 pieces.add(current.toString());
                 current.setLength(0);
@@ -438,6 +478,17 @@ final class Turbo implements Engine {
         }
         if (current.length() > 0) pieces.add(current.toString());
         return pieces.isEmpty() ? Collections.singletonList(text) : pieces;
+    }
+
+    /** Cuts at most {@code maxChars} without splitting a UTF-16 surrogate pair. */
+    static int safeCut(String value, int maxChars) {
+        int cut = Math.min(maxChars, value.length());
+        if (cut > 0 && cut < value.length()
+                && Character.isHighSurrogate(value.charAt(cut - 1))
+                && Character.isLowSurrogate(value.charAt(cut))) {
+            return cut == 1 ? 2 : cut - 1;
+        }
+        return cut;
     }
 
     private static String terminal(String chunk) {
@@ -479,7 +530,7 @@ final class Turbo implements Engine {
             int[] codes = preset.codes[r];
             for (int ch = 0; ch < nVq; ch++) {
                 int offset = (ch * AUDIO_VOCAB + codes[ch]) * hidden;
-                for (int i = 0; i < hidden; i++) embeds[base + i] += audioEmb[offset + i];
+                for (int i = 0; i < hidden; i++) embeds[base + i] += audioEmbFloats.get(offset + i);
             }
             for (int i = 0; i < hidden; i++) embeds[base + i] += preset.anchor[i];
             row++;
@@ -503,6 +554,7 @@ final class Turbo implements Engine {
         int made = 0;
         int target = live ? 4 : cap;
         RepHistory history = repetitionPenalty != 1f ? new RepHistory(REP_WINDOW, nVq) : null;
+        Sampler sampler = new Sampler();
         float[] h = new float[hidden];
         float[] pair = new float[2 * hidden];
         float[] single = new float[hidden];
@@ -525,6 +577,7 @@ final class Turbo implements Engine {
 
             for (int t = 0; t < cap; t++) {
                 if (cancelled.getAsBoolean()) throw new CancellationException();
+                decoder.poll();
                 int[] codes = new int[nVq];
 
                 // ---- acoustic frame: slot 0 -> EOS head, slot 1 -> code 0, then 15 cached steps
@@ -539,11 +592,13 @@ final class Turbo implements Engine {
                     }
                     float[] out = floats(acousticPast.get(0));
                     slot0 = Arrays.copyOf(out, hidden);
-                    codes[0] = sample(0, Arrays.copyOfRange(out, hidden, 2 * hidden), history);
+                    codes[0] = sample(0, Arrays.copyOfRange(out, hidden, 2 * hidden), history, sampler);
                     for (int ch = 1; ch < nVq; ch++) {
                         if (cancelled.getAsBoolean()) throw new CancellationException();
                         tokenBuffer.rewind();
-                        tokenBuffer.put(audioEmb, ((ch - 1) * AUDIO_VOCAB + codes[ch - 1]) * hidden, hidden);
+                        int embOffset = ((ch - 1) * AUDIO_VOCAB + codes[ch - 1]) * hidden;
+                        for (int i = 0; i < hidden; i++) single[i] = audioEmbFloats.get(embOffset + i);
+                        tokenBuffer.put(single);
                         positionBuffer.put(0, ch + 1);
                         acousticFeed.put("past_k_0", (OnnxTensor) acousticPast.get(1));
                         acousticFeed.put("past_v_0", (OnnxTensor) acousticPast.get(2));
@@ -551,7 +606,7 @@ final class Turbo implements Engine {
                         acousticPast.close();
                         acousticPast = next;
                         ((OnnxTensor) acousticPast.get(0)).getFloatBuffer().get(single);
-                        codes[ch] = sample(ch, single, history);
+                        codes[ch] = sample(ch, single, history, sampler);
                     }
                 } finally {
                     if (acousticPast != null) acousticPast.close();
@@ -572,7 +627,7 @@ final class Turbo implements Engine {
                 System.arraycopy(textEmb, sgs * hidden, single, 0, hidden);
                 for (int ch = 0; ch < nVq; ch++) {
                     int offset = (ch * AUDIO_VOCAB + codes[ch]) * hidden;
-                    for (int i = 0; i < hidden; i++) single[i] += audioEmb[offset + i];
+                    for (int i = 0; i < hidden; i++) single[i] += audioEmbFloats.get(offset + i);
                 }
                 for (int i = 0; i < hidden; i++) single[i] += preset.anchor[i];
                 tokenBuffer.rewind();
@@ -613,13 +668,27 @@ final class Turbo implements Engine {
 
     // ------------------------------------------------------------------ sampling
 
-    static { System.loadLibrary("projection"); }
+    private static void loadProjection() throws IOException {
+        try {
+            System.loadLibrary("projection");
+        } catch (UnsatisfiedLinkError e) {
+            throw new IOException("Cannot load native projection library", e);
+        }
+    }
 
-    private static native void project(float[] weights, int channel, float[] input, float[] output);
+    private static native void project(ByteBuffer weights, int channel, float[] input, float[] output);
 
-    private int sample(int channel, float[] vector, RepHistory history) {
-        float[] logits = sampleScratch;
-        project(audioEmb, channel, vector, logits);
+    private static final class Sampler {
+        final float[] logits = new float[AUDIO_VOCAB];
+        final int[] candidate = new int[AUDIO_VOCAB];
+        final float[] probability = new float[AUDIO_VOCAB];
+    }
+
+    private int sample(int channel, float[] vector, RepHistory history, Sampler sampler) {
+        float[] logits = sampler.logits;
+        int[] candidate = sampler.candidate;
+        float[] probability = sampler.probability;
+        project(audioEmbMap, channel, vector, logits);
         if (history != null) history.penalize(channel, logits, repetitionPenalty);
         if (!(temperature > 0f)) {
             int code = argmax(logits, AUDIO_VOCAB);
@@ -814,7 +883,8 @@ final class Turbo implements Engine {
     private final class Decoder implements AutoCloseable {
         final Output output;
         final BooleanSupplier cancelled;
-        CompletableFuture<Void> pending;
+        CompletableFuture<float[]> pending;
+        boolean pendingLast;
         OrtSession.Result state;
 
         Decoder(Output output, BooleanSupplier cancelled) {
@@ -823,37 +893,49 @@ final class Turbo implements Engine {
         }
 
         void submit(int[][] frames, int count, boolean last) throws IOException {
-            await();
+            flush(true);
+            if (cancelled.getAsBoolean()) throw new CancellationException();
             int[] codes = new int[count * nVq];
             for (int t = 0; t < count; t++) System.arraycopy(frames[t], 0, codes, t * nVq, nVq);
-            pending = CompletableFuture.runAsync(() -> {
+            pendingLast = last;
+            pending = CompletableFuture.supplyAsync(() -> {
                 if (cancelled.getAsBoolean()) throw new CancellationException();
                 try {
                     OrtSession.Result previous = state;
                     state = decode(codes, count, previous);
                     if (previous != null) previous.close();
-                    output.write(mono(state, count), last);
+                    return mono(state, count);
                 } catch (OrtException e) {
                     throw new CompletionException(e);
                 }
             }, codecWorker);
         }
 
-        void await() throws IOException {
-            if (pending == null) return;
+        /** Delivers a finished block from the generation thread without blocking. */
+        void poll() throws IOException {
+            if (pending != null && pending.isDone()) flush(true);
+        }
+
+        void flush(boolean wait) throws IOException {
+            CompletableFuture<float[]> task = pending;
+            if (task == null) return;
+            if (!wait && !task.isDone()) return;
+            boolean last = pendingLast;
+            pending = null;
+            float[] audio;
             try {
-                pending.join();
+                audio = task.join();
             } catch (CompletionException e) {
                 if (e.getCause() instanceof CancellationException) throw new CancellationException();
                 throw new IOException("Turbo codec decode failed", e.getCause());
-            } finally {
-                pending = null;
             }
+            if (cancelled.getAsBoolean()) throw new CancellationException();
+            output.write(audio, last);
         }
 
         @Override public void close() throws IOException {
             try {
-                await();
+                flush(true);
             } finally {
                 if (state != null) state.close();
             }
