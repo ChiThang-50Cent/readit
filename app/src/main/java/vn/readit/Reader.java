@@ -97,6 +97,7 @@ public final class Reader extends Activity {
     BookScreen bookScreen;
     ReaderScreen readerScreen;
     PlayerScreen playerScreen;
+    DownloadsScreen downloadsScreen;
     final Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout content;
     LinearLayout shell, mini, nav;
@@ -127,7 +128,6 @@ public final class Reader extends Activity {
     final List<Runnable> pendingWithPlayer = new ArrayList<>();
     final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
             runnable -> new Thread(runnable, "readit-io"));
-    int downloadsMetaToken;
 
     // Reader
     String narratorPick, previewingVoice;
@@ -144,14 +144,6 @@ public final class Reader extends Activity {
     // Player
 
     // Downloads
-    LinearLayout downloadsJobs;
-    int downloadsFilter = DOWNLOAD_FILTER_ALL;
-    String downloadsSignature = "";
-    final Map<Long, DownloadCardHolder> downloadCardHolders = new HashMap<>();
-    final Map<Long, OfflineCardHolder> offlineCardHolders = new HashMap<>();
-    TextView downloadsStorageValue, downloadsStorageSub;
-    Ui.Meter downloadsStorageMeter;
-    long downloadsStorageUsed, downloadsStorageTotal, downloadsStorageFree;
 
     Dialog soundDialog;
     final Set<Long> artworkAttempted = Collections.newSetFromMap(new ConcurrentHashMap<>());
@@ -159,13 +151,6 @@ public final class Reader extends Activity {
         @Override public void run() { onPlayerChanged(); }
     };
 
-    final Runnable downloadsTicker = new Runnable() {
-        @Override public void run() {
-            if (!started || screen != DOWNLOADS || player == null) return;
-            refreshDownloads();
-            handler.postDelayed(this, 1500);
-        }
-    };
 
 
 
@@ -176,6 +161,7 @@ public final class Reader extends Activity {
         bookScreen = new BookScreen(this);
         readerScreen = new ReaderScreen(this);
         playerScreen = new PlayerScreen(this);
+        downloadsScreen = new DownloadsScreen(this);
         if (state != null) restoreState(state);
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
@@ -266,8 +252,7 @@ public final class Reader extends Activity {
             return;
         }
         if (screen == DOWNLOADS) {
-            refreshDownloads();
-            startDownloadsTicker();
+            downloadsScreen.onStart();
         } else if (screen == PLAYER) {
             playerScreen.onStart();
         } else if (screen == READER) {
@@ -280,22 +265,14 @@ public final class Reader extends Activity {
 
     @Override protected void onStop() {
         started = false;
-        handler.removeCallbacks(downloadsTicker);
         playerScreen.onStop();
         readerScreen.onStop();
         if (screen == BOOK) bookScreen.invalidate();
-        if (screen == DOWNLOADS) {
-            downloadsMetaToken++;
-            downloadsSignature = "";
-        }
+        downloadsScreen.onStop();
         if (player != null) player.removeListener(playerChanged);
         super.onStop();
     }
 
-    void startDownloadsTicker() {
-        handler.removeCallbacks(downloadsTicker);
-        if (started && screen == DOWNLOADS && player != null) handler.postDelayed(downloadsTicker, 1500);
-    }
 
 
     void runPendingWithPlayer() {
@@ -627,7 +604,7 @@ public final class Reader extends Activity {
         out.putInt("playerOrigin", playerOrigin);
         out.putInt("readerOrigin", readerOrigin);
         out.putLong("downloadBook", downloadBook);
-        out.putInt("downloadsFilter", downloadsFilter);
+        out.putInt("downloadsFilter", downloadsScreen.filter());
         out.putInt("downloadLevel", downloadLevel);
         out.putInt("downloadScope", downloadScope);
         out.putBoolean("downloadWifi", downloadWifi);
@@ -650,7 +627,7 @@ public final class Reader extends Activity {
         playerOrigin = state.getInt("playerOrigin", READER);
         readerOrigin = state.getInt("readerOrigin", BOOK);
         downloadBook = state.getLong("downloadBook", 0);
-        downloadsFilter = state.getInt("downloadsFilter", DOWNLOAD_FILTER_ALL);
+        downloadsScreen.setFilter(state.getInt("downloadsFilter", DOWNLOAD_FILTER_ALL));
         downloadLevel = state.getInt("downloadLevel", 1);
         downloadScope = state.getInt("downloadScope", 0);
         downloadWifi = state.getBoolean("downloadWifi", true);
@@ -766,11 +743,11 @@ public final class Reader extends Activity {
 
     void show(int target) {
         if (player == null) return;
-        if (screen == DOWNLOADS) handler.removeCallbacks(downloadsTicker);
+        if (screen == DOWNLOADS) downloadsScreen.stopTicker();
         if (screen == PLAYER) playerScreen.stopTicker();
         if (screen == LIBRARY && target != LIBRARY) libraryScreen.stop();
         if (screen == BOOK && target != BOOK) bookScreen.invalidate();
-        if (screen == DOWNLOADS && target != DOWNLOADS) downloadsMetaToken++;
+        if (screen == DOWNLOADS && target != DOWNLOADS) downloadsScreen.invalidate();
         readerScreen.beforeShow(target);
         // Back returns to where each screen was opened from, not a fixed parent.
         boolean fromTop = screen == LIBRARY || screen == DOWNLOADS || screen == BOOK;
@@ -782,7 +759,7 @@ public final class Reader extends Activity {
         content.removeAllViews();
         switch (target) {
             case LIBRARY: libraryScreen.build(); break;
-            case DOWNLOADS: buildDownloads(); break;
+            case DOWNLOADS: downloadsScreen.buildDownloads(); break;
             case SETTINGS: buildSettings(); break;
             case BOOK: bookScreen.buildBook(); break;
             case READER: readerScreen.buildReader(); readerScreen.updateReader(); break;
@@ -793,7 +770,7 @@ public final class Reader extends Activity {
         updateNav();
         updateMini();
         updateChrome();
-        if (target == DOWNLOADS) startDownloadsTicker();
+        if (target == DOWNLOADS) downloadsScreen.startTicker();
         else if (target == PLAYER) playerScreen.startTicker();
     }
 
@@ -1433,592 +1410,21 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------- downloads
 
-    void buildDownloads() {
-        Library lib = library();
-        if (lib == null) {
-            addRoot(messagePage("Đang khởi động…"));
-            return;
-        }
-        LinearLayout page = Ui.column(this);
-        page.setBackgroundColor(Ui.BG);
-        addRoot(page);
 
-        LinearLayout head = Ui.row(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(Ui.dp(this, 10), insetTop + Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
-        head.setMinimumHeight(insetTop + Ui.dp(this, 58));
-        head.addView(Ui.spacer(this, 1), new LinearLayout.LayoutParams(Ui.dp(this, 48), 1));
-        TextView title = Ui.sans(this, "Tải xuống", 16, Ui.TEXT, 740);
-        title.setGravity(Gravity.CENTER);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
-        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        head.addView(Ui.icon(this, R.drawable.add, "Tạo bản tải", Ui.TEXT, 48, v -> newDownload(null)));
-        page.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout top = Ui.column(this);
-        top.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), 0);
-        TextView heading = Ui.sans(this, "Ngoại tuyến", 26, Ui.TEXT, 760);
-        heading.setLetterSpacing(-0.03f);
-        top.addView(heading);
 
-        LinearLayout tabs = Ui.row(this);
-        tabs.setBackground(Ui.background(this, Ui.PANEL, 15));
-        tabs.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        String[] labels = {"Tất cả", "Đang tải"};
-        for (int i = 0; i < labels.length; i++) {
-            final int filter = i;
-            TextView tab = Ui.text(this, labels[i], 12.5f, downloadsFilter == i ? Ui.PEACH : Ui.MUTED);
-            tab.setTypeface(Ui.sans(this, 650));
-            tab.setGravity(Gravity.CENTER);
-            tab.setMinHeight(Ui.dp(this, 48));
-            tab.setSingleLine(true);
-            tab.setEllipsize(TextUtils.TruncateAt.END);
-            tab.setBackground(downloadsFilter == i
-                    ? Ui.ripple(this, Ui.SOFT, 12)
-                    : Ui.ripple(this, Color.TRANSPARENT, 12));
-            Ui.radioSemantics(tab, downloadsFilter == i);
-            tab.setOnClickListener(v -> {
-                downloadsFilter = filter;
-                show(DOWNLOADS);
-            });
-            tabs.addView(tab, new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
-        }
-        LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        tabParams.topMargin = Ui.dp(this, 12);
-        top.addView(tabs, tabParams);
-        page.addView(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        downloadsJobs = Ui.column(this);
-        downloadsJobs.setPadding(Ui.dp(this, 20), Ui.dp(this, 2), Ui.dp(this, 20), Ui.dp(this, 24));
-        ScrollView scroll = Ui.scroll(this, downloadsJobs);
-        scroll.setFillViewport(false);
-        page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        downloadsSignature = "";
-        downloadCardHolders.clear();
-        offlineCardHolders.clear();
-        refreshDownloads();
-    }
 
-    void refreshDownloads() {
-        if (downloadsJobs == null || player == null || screen != DOWNLOADS) return;
-        Library lib = player.library();
-        if (lib == null) return;
-        List<Library.JobRow> jobs = lib.jobs();
-        List<Library.JobRow> active = new ArrayList<>();
-        Set<Long> busyBooks = new HashSet<>();
-        for (Library.JobRow job : jobs) {
-            if (!"done".equals(job.state)) {
-                active.add(job);
-                busyBooks.add(job.bookId);
-            }
-        }
-        List<Library.BookRow> allBooks = lib.books();
-        List<Library.BookRow> offline = new ArrayList<>();
-        if (downloadsFilter == DOWNLOAD_FILTER_ALL) {
-            for (Library.BookRow book : allBooks) if (!busyBooks.contains(book.id)) offline.add(book);
-        }
-        StringBuilder signature = new StringBuilder();
-        signature.append(downloadsFilter).append('|');
-        for (Library.JobRow job : active) signature.append(job.id).append(':').append(job.state).append(',');
-        signature.append('|');
-        for (Library.BookRow book : offline) signature.append(book.id).append(',');
-        signature.append('|').append(active.isEmpty()).append('|').append(offline.isEmpty());
-        String key = signature.toString();
-        if (key.equals(downloadsSignature) && downloadsJobs.getChildCount() > 0) {
-            for (Library.JobRow job : active) {
-                DownloadCardHolder holder = downloadCardHolders.get(job.id);
-                if (holder != null) bindDownloadCard(holder, job);
-            }
-            return;
-        }
-        downloadsSignature = key;
-        final int token = ++downloadsMetaToken;
-        downloadsJobs.removeAllViews();
-        downloadCardHolders.clear();
-        offlineCardHolders.clear();
-        downloadsStorageValue = null;
-        downloadsStorageSub = null;
-        downloadsStorageMeter = null;
-        boolean any = false;
-        if (!active.isEmpty()) {
-            any = true;
-            downloadsJobs.addView(downloadHeading("Đang tải"));
-            for (Library.JobRow job : active) downloadsJobs.addView(downloadCard(lib, job));
-        } else if (downloadsFilter == DOWNLOAD_FILTER_ACTIVE) {
-            downloadsJobs.addView(downloadEmpty("Không có bản tải nào đang chạy."));
-            return;
-        }
-        if (downloadsFilter == DOWNLOAD_FILTER_ALL) {
-            downloadsJobs.addView(downloadHeading("Trên thiết bị"));
-            if (!offline.isEmpty()) {
-                any = true;
-                for (Library.BookRow book : offline) downloadsJobs.addView(offlineCard(lib, book));
-            }
-            if (!any) {
-                downloadsJobs.addView(downloadEmpty("Chưa có bản tải nào. Tạo bản tải để đọc ngoại tuyến."));
-            }
-            LinearLayout storageRow = (LinearLayout) downloadsRow(R.drawable.folder, "Dung lượng", "…",
-                    "Đang tính…", v -> storageSheet(downloadsStorageUsed, downloadsStorageTotal,
-                            downloadsStorageFree));
-            downloadsJobs.addView(storageRow);
-            try {
-                StatFs stats = new StatFs(Environment.getDataDirectory().getPath());
-                downloadsStorageUsed = 0;
-                downloadsStorageTotal = stats.getBlockCountLong() * stats.getBlockSizeLong();
-                downloadsStorageFree = stats.getAvailableBlocksLong() * stats.getBlockSizeLong();
-            } catch (IllegalArgumentException ignored) {
-                downloadsStorageTotal = 0;
-                downloadsStorageFree = 0;
-            }
-            if (storageRow.getTag() instanceof RowViews) {
-                RowViews views = (RowViews) storageRow.getTag();
-                downloadsStorageValue = views.value;
-                downloadsStorageSub = views.sub;
-            }
-            Ui.Meter meter = Ui.meter(this, 4);
-            downloadsStorageMeter = meter;
-            meter.colors(Ui.LINE, Ui.PEACH);
-            LinearLayout.LayoutParams meterParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    Ui.dp(this, 4));
-            meterParams.topMargin = Ui.dp(this, 2);
-            meterParams.bottomMargin = Ui.dp(this, 6);
-            downloadsJobs.addView(meter, meterParams);
-            View divider = new View(this);
-            divider.setBackgroundColor(Ui.LINE);
-            downloadsJobs.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-            boolean wifi = getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
-            boolean charging = getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
-            String network = (wifi ? "Wi-Fi" : "Mạng bất kỳ") + (charging ? " · khi sạc" : "");
-            downloadsJobs.addView(downloadsRow(R.drawable.tune, "Tùy chọn tải", network,
-                    "Mạng và sạc", v -> openSheet("downloads", DOWNLOADS)));
 
-            if (!any) {
-                TextView create = Ui.button(this, "Tạo bản tải", R.drawable.download, true,
-                        v -> newDownload(null));
-                LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
-                createParams.topMargin = Ui.dp(this, 14);
-                downloadsJobs.addView(create, createParams);
-            }
-            final List<Library.BookRow> offlineSnapshot = new ArrayList<>(offline);
-            final List<Library.BookRow> allSnapshot = new ArrayList<>(allBooks);
-            io(() -> loadDownloadsMetadata(lib, offlineSnapshot, allSnapshot, token));
-        }
-    }
 
-    void loadDownloadsMetadata(Library lib, List<Library.BookRow> offline,
-                                       List<Library.BookRow> allBooks, int token) {
-        for (Library.BookRow book : offline) {
-            if (token != downloadsMetaToken) return;
-            List<Library.ChapterRow> chapters;
-            try {
-                chapters = lib.chapters(book.id);
-            } catch (RuntimeException e) {
-                chapters = Collections.emptyList();
-            }
-            String level = lib.audioCount(book.id) > 0 ? "Sách nói"
-                    : lib.translationCount(book.id) > 0 ? "Bản dịch" : "Bản gốc";
-            String secondText;
-            try {
-                secondText = level + " · " + Ui.size(lib.bookSize(book.id)) + " · " + chapters.size() + " chương";
-            } catch (RuntimeException e) {
-                secondText = level + " · " + chapters.size() + " chương";
-            }
-            long total = 0;
-            for (Library.ChapterRow chapter : chapters) {
-                if (token != downloadsMetaToken) return;
-                total += Durations.chapter(lib, chapter);
-            }
-            final String secondValue = secondText;
-            final long totalDuration = total;
-            post(() -> {
-                if (token != downloadsMetaToken || screen != DOWNLOADS) return;
-                OfflineCardHolder holder = offlineCardHolders.get(book.id);
-                if (holder == null) return;
-                holder.first.setText(holder.baseMeta + spanText(totalDuration));
-                holder.second.setText(secondValue);
-            });
-        }
-        if (token != downloadsMetaToken) return;
-        long used = 0;
-        for (Library.BookRow book : allBooks) {
-            if (token != downloadsMetaToken) return;
-            try {
-                used += lib.bookSize(book.id);
-            } catch (RuntimeException ignored) {
-                // A broken book entry should not block the storage summary.
-            }
-        }
-        StatFs stats = new StatFs(Environment.getDataDirectory().getPath());
-        final long finalUsed = used;
-        final long totalBytes = stats.getBlockCountLong() * stats.getBlockSizeLong();
-        final long freeBytes = stats.getAvailableBlocksLong() * stats.getBlockSizeLong();
-        post(() -> {
-            if (token != downloadsMetaToken || screen != DOWNLOADS) return;
-            downloadsStorageUsed = finalUsed;
-            downloadsStorageTotal = totalBytes;
-            downloadsStorageFree = freeBytes;
-            if (downloadsStorageValue != null) downloadsStorageValue.setText(Ui.size(finalUsed));
-            if (downloadsStorageSub != null) downloadsStorageSub.setText("Còn trống " + Ui.size(freeBytes));
-            if (downloadsStorageMeter != null) downloadsStorageMeter.setFraction(totalBytes <= 0 ? 0f
-                    : Math.max(0f, Math.min(1f, (totalBytes - freeBytes) / (float) totalBytes)));
-        });
-    }
 
-    View downloadHeading(String label) {
-        TextView heading = Ui.text(this, label, 13.5f, Ui.PEACH);
-        heading.setTypeface(Ui.sans(this, 720));
-        heading.setLetterSpacing(0.01f);
-        heading.setPadding(0, Ui.dp(this, 20), 0, Ui.dp(this, 6));
-        return heading;
-    }
 
-    View downloadEmpty(String message) {
-        TextView empty = Ui.text(this, message, 14, Ui.MUTED);
-        empty.setLineSpacing(0, 1.15f);
-        empty.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 14));
-        return empty;
-    }
 
-    View downloadsRow(int icon, String label, String value, String sub, View.OnClickListener click) {
-        LinearLayout row = Ui.row(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(Ui.dp(this, 59));
-        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-        row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
-        ImageView image = new ImageView(this);
-        image.setImageResource(icon);
-        image.setColorFilter(Ui.PEACH);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(image, new LinearLayout.LayoutParams(Ui.dp(this, 21), Ui.dp(this, 21)));
-        LinearLayout text = Ui.column(this);
-        text.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
-        TextView name = Ui.sans(this, label, 15, Ui.TEXT, 600);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        text.addView(name);
-        TextView small = null;
-        if (sub != null && !sub.isEmpty()) {
-            small = Ui.text(this, sub, 12, Ui.MUTED);
-            small.setSingleLine(true);
-            small.setEllipsize(TextUtils.TruncateAt.END);
-            small.setPadding(0, Ui.dp(this, 2), 0, 0);
-            text.addView(small);
-        }
-        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView val = null;
-        if (value != null && !value.isEmpty()) {
-            val = Ui.text(this, value, 12, Ui.MUTED);
-            val.setSingleLine(true);
-            val.setEllipsize(TextUtils.TruncateAt.END);
-            val.setGravity(Gravity.END);
-            val.setMaxWidth(Ui.dp(this, 120));
-            row.addView(val, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        ImageView chevron = new ImageView(this);
-        chevron.setImageResource(R.drawable.chevron_right);
-        chevron.setColorFilter(Ui.MUTED);
-        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16));
-        chevronParams.leftMargin = Ui.dp(this, 8);
-        row.addView(chevron, chevronParams);
-        if (click != null) row.setOnClickListener(click);
-        RowViews views = new RowViews();
-        views.sub = small;
-        views.value = val;
-        row.setTag(views);
-        return row;
-    }
 
-    private static final class RowViews {
-        TextView sub, value;
-    }
-
-    private static final class DownloadCardHolder {
-        long jobId;
-        TextView status, meta, pct;
-        Ui.Meter meter;
-        ImageButton action;
-    }
-
-    private static final class OfflineCardHolder {
-        long bookId;
-        TextView first, second;
-        String baseMeta;
-    }
-
-    void storageSheet(long used, long total, long free) {
-        final AlertDialog[] sheet = new AlertDialog[1];
-        LinearLayout body = Ui.column(this);
-        TextView summary = Ui.text(this, "Thư viện đang dùng " + Ui.size(used) + " · Còn trống " + Ui.size(free),
-                13, Ui.MUTED);
-        summary.setLineSpacing(0, 1.15f);
-        summary.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
-        body.addView(summary);
-        Ui.Meter meter = Ui.meter(this, 6);
-        meter.colors(Ui.LINE, Ui.PEACH);
-        meter.setFraction(total <= 0 ? 0f : Math.max(0f, Math.min(1f, (total - free) / (float) total)));
-        body.addView(meter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 6)));
-        body.addView(Ui.spacer(this, 12));
-        body.addView(downloadsRow(R.drawable.folder, "Xuất thư viện", "", "Tạo tệp ZIP sao lưu toàn bộ thư viện",
-                v -> {
-                    if (sheet[0] != null) sheet[0].dismiss();
-                    exportArchive();
-                }));
-        View divider = new View(this);
-        divider.setBackgroundColor(Ui.SHEET_LINE);
-        body.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        body.addView(downloadsRow(R.drawable.book_open, "Nhập bản sao lưu", "", "Gộp nội dung mới hơn từ tệp ZIP",
-                v -> {
-                    if (sheet[0] != null) sheet[0].dismiss();
-                    importArchive();
-                }));
-        View divider2 = new View(this);
-        divider2.setBackgroundColor(Ui.SHEET_LINE);
-        body.addView(divider2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        body.addView(downloadsRow(R.drawable.tune, "Tùy chọn tải", "", "Mạng, sạc và tạo bản tải mới",
-                v -> {
-                    if (sheet[0] != null) sheet[0].dismiss();
-                    openSheet("downloads", DOWNLOADS);
-                }));
-        sheet[0] = Ui.sheet(this, "Bộ nhớ và sao lưu", body);
-    }
-
-    View downloadCard(Library lib, Library.JobRow job) {
-        Library.BookRow book = lib.book(job.bookId);
-        final String state = job.state == null ? "" : job.state;
-        boolean resumable = "paused".equals(state) || "failed".equals(state);
-        int total = Math.max(1, job.total);
-        int percent = job.total <= 0 ? 0
-                : Math.max(0, Math.min(100, (int) Math.round(job.progress * 100.0 / job.total)));
-        LinearLayout card = Ui.column(this);
-        card.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
-        card.setBackground(Ui.ripple(this, Color.TRANSPARENT, 14));
-        LinearLayout line = Ui.row(this);
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setMinimumHeight(Ui.dp(this, 48));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.download);
-        mark.setColorFilter(Ui.PEACH);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        line.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 21), Ui.dp(this, 21)));
-        LinearLayout info = Ui.column(this);
-        info.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
-        TextView title = Ui.sans(this, book == null ? "Sách đã xóa" : shortBookTitle(book), 15, Ui.TEXT, 700);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(title);
-        String detail = job.detail == null ? "" : job.detail.trim();
-        String stateText;
-        if ("paused".equals(state)) stateText = "Đã tạm dừng";
-        else if ("failed".equals(state)) stateText = detail.isEmpty() ? "Đã dừng" : detail;
-        else stateText = detail.isEmpty() ? "Đang tải" : detail;
-        TextView status = Ui.text(this, stateText, 12, "failed".equals(state) ? Ui.RED : Ui.MUTED);
-        status.setSingleLine(true);
-        status.setEllipsize(TextUtils.TruncateAt.END);
-        status.setPadding(0, Ui.dp(this, 2), 0, 0);
-        info.addView(status);
-        String unit = Downloads.ORIGINAL.equals(job.level) ? " chương" : " đoạn";
-        TextView meta = Ui.text(this, Downloads.levelLabel(job.level) + " · " + Downloads.scopeLabel(job.scope)
-                + " · " + job.progress + "/" + total + unit, 12, Ui.MUTED);
-        meta.setSingleLine(true);
-        meta.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(meta);
-        line.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        int icon = resumable ? R.drawable.play : R.drawable.pause;
-        String description = resumable ? "Tiếp tục tải" : "Tạm dừng tải";
-        ImageButton action = Ui.icon(this, icon, description, Ui.PEACH, 48, v -> {
-            if (resumable) {
-                Downloads.resume(this, lib, job.id);
-                Downloads.schedule(this, lib);
-            } else {
-                Downloads.pause(this, lib, job.id);
-            }
-            refreshDownloads();
-        });
-        line.addView(action);
-        card.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout progressLine = Ui.row(this);
-        progressLine.setGravity(Gravity.CENTER_VERTICAL);
-        Ui.Meter meter = Ui.meter(this, 4);
-        meter.colors(Ui.LINE, Ui.PEACH);
-        meter.setFraction(job.total <= 0 ? 0f : Math.max(0f, Math.min(1f, job.progress / (float) job.total)));
-        LinearLayout.LayoutParams meterParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 4), 1);
-        progressLine.addView(meter, meterParams);
-        TextView pct = Ui.text(this, percent + "%", 12, Ui.MUTED);
-        LinearLayout.LayoutParams pctParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        pctParams.leftMargin = Ui.dp(this, 10);
-        progressLine.addView(pct, pctParams);
-        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        progressParams.topMargin = Ui.dp(this, 2);
-        progressParams.bottomMargin = Ui.dp(this, 4);
-        card.addView(progressLine, progressParams);
-        card.setOnClickListener(v -> {
-            screenBook = job.bookId;
-            show(BOOK);
-        });
-        card.setOnLongClickListener(v -> {
-            Ui.choose(this, book == null ? "Bản tải" : shortBookTitle(book),
-                    List.of("Hủy bản tải", "Mở sách", "Tùy chọn tải"), which -> {
-                        if (which == 0) {
-                            Ui.confirm(this, "Hủy bản tải?", "Nội dung đã tải vẫn được giữ lại.",
-                                    "Hủy tải", () -> {
-                                        Downloads.cancel(this, lib, job.id);
-                                        refreshDownloads();
-                                    });
-                        } else if (which == 1) {
-                            screenBook = job.bookId;
-                            show(BOOK);
-                        } else {
-                            openSheet("downloads", DOWNLOADS);
-                        }
-                    });
-            return true;
-        });
-        DownloadCardHolder holder = new DownloadCardHolder();
-        holder.jobId = job.id;
-        holder.status = status;
-        holder.meta = meta;
-        holder.pct = pct;
-        holder.meter = meter;
-        holder.action = action;
-        card.setTag(holder);
-        downloadCardHolders.put(job.id, holder);
-        bindDownloadCard(holder, job);
-        return card;
-    }
-
-    void bindDownloadCard(DownloadCardHolder holder, Library.JobRow job) {
-        String state = job.state == null ? "" : job.state;
-        boolean resumable = "paused".equals(state) || "failed".equals(state);
-        int total = Math.max(1, job.total);
-        int percent = job.total <= 0 ? 0
-                : Math.max(0, Math.min(100, (int) Math.round(job.progress * 100.0 / job.total)));
-        String detail = job.detail == null ? "" : job.detail.trim();
-        String stateText;
-        if ("paused".equals(state)) stateText = "Đã tạm dừng";
-        else if ("failed".equals(state)) stateText = detail.isEmpty() ? "Đã dừng" : detail;
-        else stateText = detail.isEmpty() ? "Đang tải" : detail;
-        holder.status.setText(stateText);
-        holder.status.setTextColor("failed".equals(state) ? Ui.RED : Ui.MUTED);
-        String unit = Downloads.ORIGINAL.equals(job.level) ? " chương" : " đoạn";
-        holder.meta.setText(Downloads.levelLabel(job.level) + " · " + Downloads.scopeLabel(job.scope)
-                + " · " + job.progress + "/" + total + unit);
-        holder.meter.setFraction(job.total <= 0 ? 0f : Math.max(0f, Math.min(1f, job.progress / (float) job.total)));
-        holder.pct.setText(percent + "%");
-        holder.action.setImageResource(resumable ? R.drawable.play : R.drawable.pause);
-        holder.action.setContentDescription(resumable ? "Tiếp tục tải" : "Tạm dừng tải");
-    }
-
-    View offlineCard(Library lib, Library.BookRow book) {
-        int contentW = Math.max(Ui.dp(this, 200), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40));
-        int coverW = Math.max(Ui.dp(this, 76), Math.min(Ui.dp(this, 112), Math.round(contentW * 0.32f)));
-        int coverH = Math.round(coverW / 0.695f);
-        LinearLayout card = Ui.row(this);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        card.setBackground(Ui.ripple(this, Color.TRANSPARENT, 14));
-        card.addView(Ui.cover(this, book, toDp(coverW), toDp(coverH), 8),
-                new LinearLayout.LayoutParams(coverW, coverH));
-        LinearLayout info = Ui.column(this);
-        info.setPadding(Ui.dp(this, 16), 0, 0, 0);
-        TextView title = Ui.sans(this, shortBookTitle(book), 16, Ui.TEXT, 720);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setLineSpacing(Ui.dp(this, 1), 1.12f);
-        info.addView(title);
-        String byline = bookAuthorLine(book);
-        String baseMeta = byline.isEmpty() ? "" : byline + " · ";
-        TextView first = Ui.text(this, baseMeta + "…", 12, Ui.MUTED);
-        first.setSingleLine(true);
-        first.setEllipsize(TextUtils.TruncateAt.END);
-        first.setPadding(0, Ui.dp(this, 4), 0, 0);
-        info.addView(first);
-        TextView second = Ui.text(this, "Đang tính dung lượng…", 12, Ui.MUTED);
-        second.setSingleLine(true);
-        second.setEllipsize(TextUtils.TruncateAt.END);
-        second.setPadding(0, Ui.dp(this, 2), 0, 0);
-        info.addView(second);
-        TextView listen = Ui.text(this, "Nghe", 13, Ui.PEACH);
-        listen.setTypeface(Ui.sans(this, 720));
-        android.graphics.drawable.Drawable head = getDrawable(R.drawable.headphone).mutate();
-        head.setTint(Ui.PEACH);
-        head.setBounds(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
-        listen.setCompoundDrawables(head, null, null, null);
-        listen.setCompoundDrawablePadding(Ui.dp(this, 7));
-        listen.setGravity(Gravity.CENTER_VERTICAL);
-        listen.setMinHeight(Ui.dp(this, 48));
-        listen.setMinWidth(Ui.dp(this, 48));
-        listen.setPadding(0, 0, Ui.dp(this, 8), 0);
-        listen.setContentDescription("Nghe " + shortBookTitle(book));
-        listen.setOnClickListener(v -> listenTo(book.id, 0));
-        info.addView(listen, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 48)));
-        card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        card.setOnClickListener(v -> {
-            screenBook = book.id;
-            show(BOOK);
-        });
-        card.setOnLongClickListener(v -> {
-            List<String> items = new ArrayList<>(List.of("Mở sách", "Tải sách này"));
-            if (lib.audioCount(book.id) > 0) items.add("Xóa âm thanh");
-            if (lib.translationCount(book.id) > 0) items.add("Xóa bản dịch");
-            Ui.choose(this, shortBookTitle(book), items, which -> {
-                switch (items.get(which)) {
-                    case "Mở sách":
-                        screenBook = book.id;
-                        show(BOOK);
-                        break;
-                    case "Tải sách này": newDownload(book.id); break;
-                    case "Xóa âm thanh": deleteDownloaded(book, true); break;
-                    default: deleteDownloaded(book, false); break;
-                }
-            });
-            return true;
-        });
-        OfflineCardHolder holder = new OfflineCardHolder();
-        holder.bookId = book.id;
-        holder.first = first;
-        holder.second = second;
-        holder.baseMeta = baseMeta;
-        card.setTag(holder);
-        offlineCardHolders.put(book.id, holder);
-        return card;
-    }
 
     /** Frees a book's audio, or its translations plus the audio made from them; text stays. */
-    void deleteDownloaded(Library.BookRow book, boolean audioOnly) {
-        if (player.book() != null && player.book().id == book.id && player.playing() && !player.paused()) {
-            Ui.toast(this, "Tạm dừng phát trước khi xóa.");
-            return;
-        }
-        Ui.confirm(this, (audioOnly ? "Xóa âm thanh của " : "Xóa bản dịch của ") + shortBookTitle(book) + "?",
-                audioOnly ? "Văn bản và bản dịch vẫn giữ. Âm thanh được tạo lại khi nghe."
-                        : "Bản dịch, kể cả bản đã sửa, và âm thanh đọc từ đó sẽ bị xóa. Bản gốc vẫn giữ.",
-                audioOnly ? "Xóa âm thanh" : "Xóa bản dịch", () -> {
-                    if (audioOnly) player.library().deleteBookAudio(book.id);
-                    else player.library().deleteBookTranslations(book.id);
-                    if (player.book() != null && player.book().id == book.id) invalidateReaderContent();
-                    downloadsSignature = "";
-                    refreshDownloads();
-                    Ui.toast(this, audioOnly ? "Đã xóa âm thanh." : "Đã xóa bản dịch.");
-                });
-    }
 
-    void newDownload(Long preselect) {
-        if (player == null) return;
-        if (preselect != null) downloadBook = preselect;
-        openSheet("newdownload", screen);
-    }
 
 
     // -------------------------------------------------------------------- settings
@@ -4551,7 +3957,7 @@ public final class Reader extends Activity {
 
     @Override protected void onDestroy() {
         bookScreen.invalidate();
-        downloadsMetaToken++;
+        downloadsScreen.invalidate();
         handler.removeCallbacksAndMessages(null);
         detachOperations(this);
         for (AlertDialog dialog : new ArrayList<>(progressDialogs)) dismissProgress(dialog);
@@ -4581,6 +3987,12 @@ public final class Reader extends Activity {
 
     void openReadAlong() { readerScreen.openReadAlong(); }
     void updatePlayer() { playerScreen.updatePlayer(); }
+    void newDownload(Long preselect) { downloadsScreen.newDownload(preselect); }
+
+    void storageSheet(long used, long total, long free) {
+        downloadsScreen.storageSheet(used, total, free);
+    }
+
 
     void readerMenu() { readerScreen.readerMenu(); }
     void modeDialog() { readerScreen.modeDialog(); }
