@@ -454,6 +454,7 @@ public final class Playback extends Service {
         Core core = Core.get(this);
         library = core.library;
         models = core.models;
+        models.setVoicesInvalidatedListener(() -> refreshVoices());
         gemini = core.gemini;
         translator = core.translator;
         audio = core.audio;
@@ -816,7 +817,6 @@ public final class Playback extends Service {
                 ResolvedSettings resolved = resolveBookSettings(loadedSettings, fallbackVoice,
                         fallbackVoices, fallbackMode, fallbackSpeed, fallbackNarrationVolume,
                         fallbackMusicDucking);
-                bookSettings = loadedSettings;
                 ResumeRow resume = library.resume(bookId);
                 int chapter = 0, passage = 0, sentence = 0;
                 long offset = 0;
@@ -853,6 +853,7 @@ public final class Playback extends Service {
                     if (!applyIfCurrentGeneration(id, generation, () -> {
                         applyResolvedBookSettings(resolved);
                         book = opened;
+                        bookSettings = loadedSettings;
                         chapters = list;
                         chapterIndex = targetChapter;
                         applyLoadedChapter(loaded);
@@ -2037,6 +2038,17 @@ public final class Playback extends Service {
         String language = narrationLanguage();
         if (!Language.VI.equals(language)) return "Android TTS · " + Language.label(language);
         return voiceName(voiceId);
+    }
+
+    /** Reloads latest settings on the service main thread after a background write, regardless of host. */
+    void reloadBookSettingsFor(long expectedBookId) {
+        if (destroyed) return;
+        if (!isMainThread()) {
+            ui.post(() -> reloadBookSettingsFor(expectedBookId));
+            return;
+        }
+        if (book == null || book.id != expectedBookId) return;
+        reloadBookSettings();
     }
 
     /** Applies a language, mode or translation-profile change and restarts narration if needed. */

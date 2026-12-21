@@ -3,14 +3,17 @@ package vn.readit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
-/** Desktop regression for the ModelStore voice cache invalidation semantics. */
+/** Desktop regression for the ModelStore voice cache concurrency/invalidation semantics. */
 public final class VoiceCacheTest {
     private static void check(boolean value, String message) {
         if (!value) throw new AssertionError(message);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         VoiceCache<String> cache = new VoiceCache<>();
         final int[] loads = {0};
         List<String> first = cache.get(() -> {
@@ -37,6 +40,57 @@ public final class VoiceCacheTest {
         check(none.isEmpty(), "empty loader result is cached as empty list");
         none.add("x");
         check(empty.get(() -> Arrays.asList("unexpected")).isEmpty(), "empty cache stays isolated");
+
+        // Invalidate while another thread's load is parsing: stale data must not be published.
+        VoiceCache<String> stale = new VoiceCache<>();
+        final CountDownLatch staleStarted = new CountDownLatch(1);
+        final CountDownLatch staleRelease = new CountDownLatch(1);
+        final AtomicReference<List<String>> staleResult = new AtomicReference<>();
+        Thread staleLoader = new Thread(() -> staleResult.set(stale.get(() -> {
+            staleStarted.countDown();
+            try {
+                staleRelease.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Arrays.asList("stale");
+        })), "voice-cache-test-invalidate");
+        staleLoader.start();
+        check(staleStarted.await(2, TimeUnit.SECONDS), "stale loader started");
+        stale.invalidate();
+        staleRelease.countDown();
+        staleLoader.join(5000);
+        check(!staleLoader.isAlive(), "stale loader finished");
+        check(stale.peek().isEmpty(), "load invalidated during parse must not publish stale data");
+        check(staleResult.get() != null && staleResult.get().isEmpty(), "invalidated load returns current empty cache");
+        check(stale.get(() -> Arrays.asList("fresh")).equals(Arrays.asList("fresh")),
+                "next load after invalidation publishes fresh data");
+
+        // A main-thread reader must not wait for an in-flight background load.
+        VoiceCache<String> slow = new VoiceCache<>();
+        final CountDownLatch started = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        Thread loader = new Thread(() -> slow.get(() -> {
+            started.countDown();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Arrays.asList("loaded");
+        }), "voice-cache-test-loader");
+        loader.start();
+        check(started.await(2, TimeUnit.SECONDS), "background loader started");
+        long begin = System.nanoTime();
+        List<String> visible = slow.peek();
+        long elapsedMs = (System.nanoTime() - begin) / 1_000_000L;
+        check(elapsedMs < 500, "reader must not block while another thread loads");
+        check(visible.isEmpty(), "cold reader sees empty snapshot while loading");
+        release.countDown();
+        loader.join(5000);
+        check(!loader.isAlive(), "background loader finished");
+        check(slow.peek().equals(Arrays.asList("loaded")), "background load publishes after completion");
+
         System.out.println("VoiceCacheTest: ALL PASS");
     }
 }

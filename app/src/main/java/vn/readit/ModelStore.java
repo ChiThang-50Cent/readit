@@ -2,6 +2,7 @@ package vn.readit;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -162,6 +163,7 @@ final class ModelStore {
     /** Users (playback or an explicit download) that are currently using {@link #active}. */
     private int leases;
     private final VoiceCache<Voice> voiceCache = new VoiceCache<>();
+    private volatile Runnable voicesInvalidated;
 
     ModelStore(Context context) {
         this.context = context.getApplicationContext();
@@ -482,7 +484,7 @@ final class ModelStore {
             throw new ErrorCodes.Failure(ErrorCodes.E303, ErrorCodes.message(ErrorCodes.E303), e);
         }
         target.setLastModified(System.currentTimeMillis());
-        voiceCache.invalidate();
+        invalidateVoices();
     }
 
     /** Third-party packs may not reuse an id from the bundled official catalog. */
@@ -714,7 +716,24 @@ final class ModelStore {
         try {
             remove(new File(root, packId));
         } finally {
-            voiceCache.invalidate();
+            invalidateVoices();
+        }
+    }
+
+    /** Wires a service-level background refresh that runs whenever installed packs change. */
+    void setVoicesInvalidatedListener(Runnable listener) {
+        voicesInvalidated = listener;
+    }
+
+    private void invalidateVoices() {
+        voiceCache.invalidate();
+        Runnable listener = voicesInvalidated;
+        if (listener != null) {
+            try {
+                listener.run();
+            } catch (RuntimeException ignored) {
+                // Warming is best-effort; the next background lookup will load it.
+            }
         }
     }
 
@@ -754,6 +773,7 @@ final class ModelStore {
     }
 
     List<Voice> voices() {
+        if (Looper.myLooper() == Looper.getMainLooper()) return voiceCache.peek();
         return voiceCache.get(this::loadVoices);
     }
 

@@ -247,11 +247,12 @@ final class ReaderScreen extends ScreenBase {
         statesChapterId = chapterId;
         statesLoading = true;
         repo().passageStates(translator, book, chapter, passageSnapshot, states -> {
-            if (!alive() || host.screen != host.READER || token != statesToken) return;
+            if (token != statesToken) return;
+            statesLoading = false;
+            if (!alive() || host.screen != host.READER) return;
             Playback current = p();
             if (current == null || current.book() == null || current.chapter() == null
                     || current.book().id != bookId || current.chapter().id != chapterId) return;
-            statesLoading = false;
             boolean changed = !statesLoaded || states.revision != readerViewRevision
                     || !translations.equals(states.translations)
                     || !passageErrors.equals(states.errors)

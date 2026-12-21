@@ -18,4 +18,5 @@ final class ModelStore {
     void awaitIdle(long timeoutMs) throws InterruptedException { }
     List<Voice> voices() { return Collections.emptyList(); }
     void importLegacyNano() { }
+    void setVoicesInvalidatedListener(Runnable listener) { }
 }
