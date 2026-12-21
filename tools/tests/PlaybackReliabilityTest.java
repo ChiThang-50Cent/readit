@@ -40,6 +40,7 @@ public final class PlaybackReliabilityTest {
         autoStartOnlyWhenForegroundOrUiVisible();
         blockedResumeCarriesAcrossErrorGeneration();
         speechStreamDrainWaitsForAudioOrStall();
+        asyncApplyOnlyWhenGenerationCurrent();
         System.out.println("PlaybackReliabilityTest: ALL PASS");
     }
 
@@ -293,6 +294,16 @@ public final class PlaybackReliabilityTest {
                 "audio still progressing within the 2s grace is not drained");
         check(SpeechStream.audioDrained(50, 100, 2001),
                 "stalled playback head ends the stream after the 2s grace");
+    }
+
+    private static void asyncApplyOnlyWhenGenerationCurrent() {
+        int[] applied = {0};
+        check(!Playback.applyIfCurrentGeneration(3, 4, () -> applied[0]++),
+                "a stale worker result must not apply after a newer generation starts");
+        check(applied[0] == 0, "the stale apply callback must not run");
+        check(Playback.applyIfCurrentGeneration(4, 4, () -> applied[0]++),
+                "the current generation applies in its main-thread step");
+        check(applied[0] == 1, "the current apply callback runs exactly once");
     }
 
     private static void check(boolean condition, String message) {
