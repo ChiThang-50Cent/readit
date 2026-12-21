@@ -93,6 +93,19 @@ public final class SyncService extends JobService {
     @Override public boolean onStopJob(JobParameters params) {
         AtomicBoolean stopped = stops.get(params.getJobId());
         if (stopped != null) stopped.set(true);
+        if (android.os.Build.VERSION.SDK_INT >= 31
+                && params.getStopReason() == JobParameters.STOP_REASON_TIMEOUT) {
+            long id = params.getExtras() == null ? 0 : params.getExtras().getLong(Downloads.JOB_EXTRA, 0);
+            if (id > 0) {
+                final android.content.Context app = getApplicationContext();
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    Core core = Core.get(app);
+                    Downloads.requeueAfterStop(app, core.library, id);
+                }, 250L);
+            }
+            // Do not let JobScheduler apply its growing exponential backoff to a fresh run.
+            return false;
+        }
         return true;
     }
 }
