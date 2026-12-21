@@ -141,6 +141,10 @@ final class AudioStore {
                 : engine.speakWithPhones(spoken.text(), spoken.phones(), voiceId, cancelled);
         if (samples == null || samples.length == 0)
             throw new IOException("The narrator produced no audio for this sentence.");
+        if (cancelled != null && cancelled.getAsBoolean())
+            throw new java.util.concurrent.CancellationException();
+        if (library.chapter(chapter.id) == null)
+            throw new java.util.concurrent.CancellationException();
         String hash = Passages.sha256(engine.modelId() + "|" + voiceId + "|" + translationRevision + "|"
                 + pronunciationRevision).substring(0, 12);
         String relative = "audio/" + chapter.id + "/" + passageIndex + "-" + sentenceIndex + "-"
@@ -149,17 +153,6 @@ final class AudioStore {
         File directory = target.getParentFile();
         if (!directory.mkdirs() && !directory.isDirectory()) throw new IOException("Cannot create audio storage");
         File temporary = new File(directory, target.getName() + ".tmp");
-        try {
-            Wav.write(temporary, samples, engine.sampleRate());
-            try {
-                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException atomic) {
-                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            temporary.delete();
-        }
         int duration = (int) Math.round(samples.length * 1000.0 / engine.sampleRate());
         Library.AudioRow row = new Library.AudioRow();
         row.chapterId = chapter.id;
@@ -171,8 +164,43 @@ final class AudioStore {
         row.voiceId = voiceId;
         row.file = relative;
         row.durationMs = duration;
-        library.saveAudio(row);
-        return new Segment(sentenceIndex, sentence, target, duration, engine.sampleRate());
+        boolean published = false;
+        try {
+            Wav.write(temporary, samples, engine.sampleRate());
+            // The job may have been stopped or the book deleted while the temp file was written.
+            if (cancelled != null && cancelled.getAsBoolean()
+                    || library.chapter(chapter.id) == null)
+                throw new java.util.concurrent.CancellationException();
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomic) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            published = true;
+            if (cancelled != null && cancelled.getAsBoolean())
+                throw new java.util.concurrent.CancellationException();
+            if (!library.saveAudioIfChapterExists(row))
+                throw new java.util.concurrent.CancellationException();
+            return new Segment(sentenceIndex, sentence, target, duration, engine.sampleRate());
+        } catch (java.util.concurrent.CancellationException e) {
+            if (published) deletePublished(target);
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            if (published) deletePublished(target);
+            throw e;
+        } finally {
+            temporary.delete();
+        }
+    }
+
+    private static void deletePublished(File target) {
+        if (target.isFile() && !target.delete()) target.deleteOnExit();
+        File directory = target.getParentFile();
+        if (directory != null) {
+            String[] remaining = directory.list();
+            if (remaining != null && remaining.length == 0) directory.delete();
+        }
     }
 
     /** Removes every cached sentence file for a passage. */

@@ -2062,21 +2062,31 @@ public final class Playback extends Service {
     }
 
     private EngineHandle installHandle(EngineHandle created, int gen) {
-        EngineHandle previous;
+        EngineHandle previous = null;
+        boolean installed = false;
         synchronized (engineLock) {
-            if (gen != generation) {
-                previous = null;
-            } else {
+            if (installHandleUse(created.gate, gen, generation)) {
                 previous = engineRef.getAndSet(created);
-                created.gate.acquireUse();
+                installed = true;
             }
         }
-        if (gen != generation) {
+        if (!installed) {
             retireHandle(created);
             throw new CancellationException();
         }
         if (previous != null && previous != created) retireHandle(previous);
         return created;
+    }
+
+    /**
+     * Atomically checks the generation and acquires the producer use for a newly installed
+     * handle. A stale install acquires nothing and returns false so no use can leak.
+     */
+    static boolean installHandleUse(EngineLeaseGate gate, int expectedGeneration, int currentGeneration) {
+        synchronized (gate) {
+            if (expectedGeneration != currentGeneration) return false;
+            return gate.acquireUse();
+        }
     }
 
     private long positionBeforeSentence() {
