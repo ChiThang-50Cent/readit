@@ -377,6 +377,20 @@ final class Library {
         }
     }
 
+    /** Returns the stored settings string verbatim; damaged JSON is reported, never replaced. */
+    private String settingsForExport(BookRow book) {
+        String raw = settingsRaw(book.id);
+        if (raw == null) raw = book.settings;
+        if (raw == null) raw = DEFAULT_SETTINGS;
+        try {
+            new JSONObject(raw);
+            return raw;
+        } catch (JSONException damaged) {
+            Log.e("ReadIt", "Damaged settings for book " + book.id + " exported unchanged", damaged);
+            return raw;
+        }
+    }
+
     /** Applies only the supplied keys to the latest stored settings under a lock. */
     synchronized void updateSettings(long bookId, JSONObject changes) throws JSONException {
         String current = settingsRaw(bookId);
@@ -1360,7 +1374,7 @@ final class Library {
         data.created = book.created;
         data.lastOpened = book.lastOpened;
         data.nextUrl = nextUrl(book.id);
-        data.settings = settings(book).toString();
+        data.settings = settingsForExport(book);
         List<ChapterRow> chapters = chapters(book.id);
         Map<Long, Integer> chapterIndex = new HashMap<>();
         for (ChapterRow chapter : chapters) chapterIndex.put(chapter.id, chapter.index);
@@ -1477,12 +1491,7 @@ final class Library {
 
         @Override public void beginBook(BackupFormat.BookHeader incoming) throws IOException {
             if (active) abortBook();
-            String importedSettings;
-            try {
-                importedSettings = normalizeImportedSettings(incoming.settings);
-            } catch (JSONException e) {
-                throw new IOException("This export is damaged.", e);
-            }
+            String importedSettings = normalizeImportedSettings(incoming);
             String nextUrl = incoming.nextUrl == null ? "" : incoming.nextUrl;
             if (nextUrl.isEmpty() && incoming.settings != null && !incoming.settings.isEmpty()) {
                 try {
@@ -1553,14 +1562,28 @@ final class Library {
             }
         }
 
-        private String normalizeImportedSettings(String raw) throws JSONException {
-            JSONObject defaults = new JSONObject(defaultSettings());
-            JSONObject imported = raw == null || raw.trim().isEmpty() ? new JSONObject() : new JSONObject(raw);
-            imported.remove("nextUrl");
-            JSONObject merged = SettingsMerge.merge(defaults, imported);
-            merged.put("sourceLang", validSource(merged.optString("sourceLang", Language.AUTO)));
-            merged.put("targetLang", validTarget(merged.optString("targetLang", Language.VI)));
-            return merged.toString();
+        private String normalizeImportedSettings(BackupFormat.BookHeader incoming) {
+            String raw = incoming.settings;
+            if (!incoming.settingsPresent && (raw == null || raw.isEmpty())) raw = "{}";
+            if (raw == null) raw = "";
+            JSONObject imported;
+            try {
+                imported = new JSONObject(raw);
+            } catch (JSONException damaged) {
+                Log.e("ReadIt", "Imported damaged book settings preserved unchanged", damaged);
+                return raw;
+            }
+            try {
+                imported.remove("nextUrl");
+                JSONObject defaults = new JSONObject(defaultSettings());
+                JSONObject merged = SettingsMerge.merge(defaults, imported);
+                merged.put("sourceLang", validSource(merged.optString("sourceLang", Language.AUTO)));
+                merged.put("targetLang", validTarget(merged.optString("targetLang", Language.VI)));
+                return merged.toString();
+            } catch (JSONException damaged) {
+                Log.e("ReadIt", "Imported damaged book settings preserved unchanged", damaged);
+                return raw;
+            }
         }
 
         private void copyLegacyCover(String relative, long destinationBook) {
