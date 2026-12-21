@@ -1,16 +1,32 @@
 package vn.readit;
 
 import java.io.IOException;
-import java.util.HashMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /** Narration-length estimates shared by the shelf, details, reader and player. */
 final class Durations {
-    private static final Map<Long, Long> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final Map<Long, Long> POSITION_CACHE = new HashMap<>();
+    private static final Map<String, Long> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, Long> POSITION_CACHE =
+            Collections.synchronizedMap(new LinkedHashMap<String, Long>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                    return size() > 64;
+                }
+            });
 
     private Durations() {}
+
+    /** Drops cached durations for a deleted or changed chapter. */
+    static void invalidate(long chapterId) {
+        String prefix = chapterId + ":";
+        for (String key : CACHE.keySet())
+            if (key.startsWith(prefix)) CACHE.remove(key);
+        synchronized (POSITION_CACHE) {
+            POSITION_CACHE.keySet().removeIf(key -> key.startsWith(prefix));
+        }
+    }
 
     static long estimate(String text) {
         return Math.max(700, text == null ? 0 : text.length() * 55L);
@@ -18,7 +34,8 @@ final class Durations {
 
     static long chapter(Library library, Library.ChapterRow chapter) {
         if (chapter == null) return 0;
-        Long cached = CACHE.get(chapter.id);
+        String key = chapterKey(chapter);
+        Long cached = CACHE.get(key);
         if (cached != null) return cached;
         long total = 0;
         try {
@@ -27,8 +44,12 @@ final class Durations {
             total = 0;
         }
         if (total <= 0) total = 3_600_000L;
-        CACHE.put(chapter.id, total);
+        CACHE.put(key, total);
         return total;
+    }
+
+    private static String chapterKey(Library.ChapterRow chapter) {
+        return chapter.id + ":" + (chapter.sourceRevision == null ? "" : chapter.sourceRevision);
     }
 
     /** Chapter timeline: one estimate per passage, the same clock Playback shows while playing. */
@@ -61,9 +82,9 @@ final class Durations {
 
     static long position(Library library, Library.ChapterRow chapter, Library.ResumeRow resume) {
         if (chapter == null || resume == null || resume.chapterId != chapter.id) return 0;
-        String key = chapter.id + ":" + resume.passageIndex + ":" + resume.sentenceIndex + ":" + resume.msOffset;
-        long hash = key.hashCode();
-        Long cached = POSITION_CACHE.get(hash);
+        String key = chapterKey(chapter) + ":" + resume.passageIndex + ":" + resume.sentenceIndex + ":"
+                + resume.msOffset;
+        Long cached = POSITION_CACHE.get(key);
         if (cached != null) return cached;
         long position = 0;
         try {
@@ -73,8 +94,7 @@ final class Durations {
             // Position falls back to zero.
         }
         position = Math.max(0, Math.min(chapter(library, chapter), position));
-        if (POSITION_CACHE.size() > 64) POSITION_CACHE.clear();
-        POSITION_CACHE.put(hash, position);
+        POSITION_CACHE.put(key, position);
         return position;
     }
 

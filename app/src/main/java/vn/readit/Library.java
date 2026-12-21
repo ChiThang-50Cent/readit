@@ -395,8 +395,10 @@ final class Library {
             db.endTransaction();
         }
         deleteTree(new File(new File(filesDir, "books"), Long.toString(id)));
-        for (ChapterRow chapter : chapters)
+        for (ChapterRow chapter : chapters) {
             deleteTree(new File(new File(filesDir, "audio"), Long.toString(chapter.id)));
+            Durations.invalidate(chapter.id);
+        }
         File cover = new File(new File(filesDir, "covers"), id + ".img");
         if (cover.isFile() && !cover.delete()) cover.deleteOnExit();
         File artwork = new File(new File(filesDir, "artwork"), id + ".img");
