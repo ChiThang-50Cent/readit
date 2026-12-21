@@ -239,9 +239,8 @@ final class Translator {
             reserved = true;
             String user = userPrompt(paragraphs, sourceLang, targetLang, style, glossary.toString(), context, "");
             Gemini.Reply reply = gemini.generate(SYSTEM, user, schema(paragraphs.size()), cancelled);
-            if (reply.inputTokens > 0 || reply.outputTokens > 0)
-                library.recordUsage(chapter.id, "translation", reply.inputTokens, reply.outputTokens,
-                        reply.thinkingTokens, reply.cachedTokens, reply.cost());
+            recordUsage(chapter.id, reply.inputTokens, reply.outputTokens, reply.thinkingTokens,
+                    reply.cachedTokens, reply.cost());
             String[] validated = validate(reply.text, paragraphs.size());
             if (validated == null) {
                 String code = ErrorCodes.E105;
@@ -276,6 +275,9 @@ final class Translator {
             throw e;
         } catch (Gemini.Failure failure) {
             String code = ErrorCodes.code(failure);
+            if (failure.hasUsage())
+                recordUsage(chapter.id, failure.inputTokens, failure.outputTokens, failure.thinkingTokens,
+                        failure.cachedTokens, failure.usageCost());
             if (revision >= 0) {
                 library.failTranslation(chapter.id, passageIndex, chapter.sourceRevision, model,
                         PROMPT_VERSION, styleRevision, glossaryRevision, revision, code);
@@ -300,6 +302,11 @@ final class Translator {
         } finally {
             if (reserved) settle(estimate);
         }
+    }
+
+    private void recordUsage(long chapterId, int input, int output, int thinking, int cached, double cost) {
+        if (input > 0 || output > 0)
+            library.recordUsage(chapterId, "translation", input, output, thinking, cached, cost);
     }
 
     private static JSONObject schema(int count) throws JSONException {
@@ -621,6 +628,10 @@ final class Translator {
         } catch (IOException ignored) {
             // The source itself is still charged.
         }
+        for (Library.Entry entry : library.glossary(book.id)) {
+            if (entry.target.isEmpty()) continue;
+            characters += entry.source.length() + entry.target.length() + 4;
+        }
         return estimateCost(characters);
     }
 
@@ -647,8 +658,11 @@ final class Translator {
         }
     }
 
+    /** Conservative default monthly cap so a first-time setup cannot spend without bound. */
+    static final double DEFAULT_BUDGET = 1.0;
+
     double budget() {
-        return BudgetInput.readStored(prefs.getString("budget", "0"));
+        return BudgetInput.readStored(prefs.getString("budget", Double.toString(DEFAULT_BUDGET)));
     }
 
     void budget(double value) {
