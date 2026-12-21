@@ -40,6 +40,8 @@ public final class PlaybackReliabilityTest {
         autoStartOnlyWhenForegroundOrUiVisible();
         blockedResumeCarriesAcrossErrorGeneration();
         speechStreamDrainWaitsForAudioOrStall();
+        asyncApplyOnlyWhenGenerationCurrent();
+        destroyCancelsPendingMainApply();
         System.out.println("PlaybackReliabilityTest: ALL PASS");
     }
 
@@ -293,6 +295,29 @@ public final class PlaybackReliabilityTest {
                 "audio still progressing within the 2s grace is not drained");
         check(SpeechStream.audioDrained(50, 100, 2001),
                 "stalled playback head ends the stream after the 2s grace");
+    }
+
+    private static void asyncApplyOnlyWhenGenerationCurrent() {
+        int[] applied = {0};
+        check(!Playback.applyIfCurrentGeneration(3, 4, () -> applied[0]++),
+                "a stale worker result must not apply after a newer generation starts");
+        check(applied[0] == 0, "the stale apply callback must not run");
+        check(Playback.applyIfCurrentGeneration(4, 4, () -> applied[0]++),
+                "the current generation applies in its main-thread step");
+        check(applied[0] == 1, "the current apply callback runs exactly once");
+    }
+
+    private static void destroyCancelsPendingMainApply() {
+        int[] applied = {0};
+        int generation = 12;
+        check(Playback.applyIfCurrentGeneration(12, generation, () -> applied[0]++),
+                "a pending chapter apply runs while its generation is current");
+        check(applied[0] == 1, "current apply runs exactly once");
+        // onDestroy bumps generation before the posted main-thread apply can run.
+        int destroyedGeneration = generation + 1;
+        check(!Playback.applyIfCurrentGeneration(12, destroyedGeneration, () -> applied[0]++),
+                "onDestroy's generation bump must cancel a pending posted apply");
+        check(applied[0] == 1, "a pending apply after destroy must not touch playback state");
     }
 
     private static void check(boolean condition, String message) {

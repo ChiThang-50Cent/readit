@@ -238,6 +238,37 @@ public final class Playback extends Service {
         }
     }
 
+    private record ResolvedSettings(String voiceId, String mode, float speed, List<String> music,
+                                    float musicVolume, boolean musicLoop, boolean musicDucking,
+                                    float narrationVolume) {}
+
+    private static final class LoadedChapter {
+        final ChapterRow chapter;
+        final List<String> passages;
+        final Reading.View view;
+        final int passageIndex, sentenceIndex;
+        final long sentenceOffsetMs, positionInPassageMs;
+
+        LoadedChapter(ChapterRow chapter, List<String> passages, Reading.View view,
+                      int passageIndex, int sentenceIndex, long sentenceOffsetMs,
+                      long positionInPassageMs) {
+            this.chapter = chapter;
+            this.passages = passages;
+            this.view = view;
+            this.passageIndex = passageIndex;
+            this.sentenceIndex = sentenceIndex;
+            this.sentenceOffsetMs = sentenceOffsetMs;
+            this.positionInPassageMs = positionInPassageMs;
+        }
+    }
+
+    /** Applies a worker-computed result only when its generation is still current. */
+    static boolean applyIfCurrentGeneration(int expectedGeneration, int currentGeneration, Runnable apply) {
+        if (expectedGeneration != currentGeneration) return false;
+        apply.run();
+        return true;
+    }
+
     /** A playback/session failure that already carries a safe user-facing error code. */
     private static final class CodedFailure extends IOException implements ErrorCodes.Coded {
         final String code;
@@ -605,13 +636,24 @@ public final class Playback extends Service {
         stream = null;
         for (SpeechStream current : liveStreams) {
             liveStreams.remove(current);
-            try {
-                streamCloser.execute(current::close);
-            } catch (RejectedExecutionException ignored) {
-                current.close();
-            }
+            closeStreamAsync(current);
         }
         synchronized (pauseLock) { pauseLock.notifyAll(); }
+    }
+
+    /** Closes a stream off the main thread; after executor shutdown spawn a daemon closer. */
+    private void closeStreamAsync(SpeechStream current) {
+        try {
+            streamCloser.execute(current::close);
+        } catch (RejectedExecutionException ignored) {
+            try {
+                Thread closer = new Thread(current::close, "readit-close");
+                closer.setDaemon(true);
+                closer.start();
+            } catch (RuntimeException ignoredAgain) {
+                // The process is shutting down; the writer releases its own track.
+            }
+        }
     }
 
     private void releaseEngine() {
@@ -681,13 +723,21 @@ public final class Playback extends Service {
         leaveForeground(false);
         if (session != null) session.setActive(false);
         publish();
+        final String fallbackVoice = voiceId;
+        final String fallbackMode = mode;
+        final float fallbackSpeed = speed;
+        final float fallbackNarrationVolume = narrationVolume;
+        final boolean fallbackMusicDucking = musicDucking;
+        final List<Voice> fallbackVoices = new ArrayList<>(voiceList);
         worker.execute(() -> {
             try {
                 BookRow opened = library.book(bookId);
                 if (opened == null) throw new IOException("This book is no longer in the library.");
                 List<ChapterRow> list = library.chapters(bookId);
                 if (list.isEmpty()) throw new IOException("This book has no chapters.");
-                applyBookSettings(opened);
+                ResolvedSettings resolved = resolveBookSettings(library.settings(opened), fallbackVoice,
+                        fallbackVoices, fallbackMode, fallbackSpeed, fallbackNarrationVolume,
+                        fallbackMusicDucking);
                 ResumeRow resume = library.resume(bookId);
                 int chapter = 0, passage = 0, sentence = 0;
                 long offset = 0;
@@ -713,22 +763,29 @@ public final class Playback extends Service {
                         }
                 }
                 if (id != generation) return;
-                book = opened;
-                chapters = list;
-                chapterIndex = chapter;
-                loadChapter(list.get(chapter), passage, sentence, offset);
+                final int targetChapter = chapter;
+                final int targetPassage = passage;
+                final int targetSentence = sentence;
+                final long targetOffset = offset;
+                LoadedChapter loaded = computeChapter(opened, list.get(targetChapter), targetPassage,
+                        targetSentence, targetOffset, resolved.mode());
                 if (id != generation) return;
-                passageIndex = Math.min(passage, Math.max(0, passages.size() - 1));
-                sentenceIndex = view == null || view.sentences.isEmpty() ? 0
-                        : Math.min(sentence, view.sentences.size() - 1);
-                sentenceOffsetMs = offset;
-                library.touchBook(bookId);
-                prefs.put("lastBook", Long.toString(bookId));
                 ui.post(() -> {
-                    if (id != generation) return;
-                    loading = false;
-                    status = "";
+                    if (!applyIfCurrentGeneration(id, generation, () -> {
+                        applyResolvedBookSettings(resolved);
+                        book = opened;
+                        chapters = list;
+                        chapterIndex = targetChapter;
+                        applyLoadedChapter(loaded);
+                        passageIndex = Math.min(targetPassage, Math.max(0, passages.size() - 1));
+                        sentenceIndex = view == null || view.sentences.isEmpty() ? 0
+                                : Math.min(targetSentence, view.sentences.size() - 1);
+                        sentenceOffsetMs = targetOffset;
+                        loading = false;
+                        status = "";
+                    })) return;
                     publish();
+                    rememberLastBook(bookId);
                 });
             } catch (Exception e) {
                 ui.post(() -> {
@@ -754,20 +811,28 @@ public final class Playback extends Service {
         loading = true;
         status = "Đang mở chương…";
         publish();
+        final BookRow targetBook = book;
+        final String targetMode = mode;
         worker.execute(() -> {
             try {
-                if (book == null) throw new IOException("Open a book first.");
-                List<ChapterRow> list = library.chapters(book.id);
+                if (targetBook == null) throw new IOException("Open a book first.");
+                List<ChapterRow> list = library.chapters(targetBook.id);
                 int index = -1;
                 for (int i = 0; i < list.size(); i++) if (list.get(i).id == chapterId) index = i;
                 if (index < 0) throw new IOException("This chapter is no longer available.");
-                chapters = list;
-                chapterIndex = index;
-                loadChapter(list.get(index), passage, sentence, offset);
+                if (id != generation) return;
+                final int targetIndex = index;
+                LoadedChapter loaded = computeChapter(targetBook, list.get(targetIndex), passage, sentence,
+                        offset, targetMode);
+                if (id != generation) return;
                 ui.post(() -> {
-                    if (id != generation) return;
-                    loading = false;
-                    status = "";
+                    if (!applyIfCurrentGeneration(id, generation, () -> {
+                        chapters = list;
+                        chapterIndex = targetIndex;
+                        applyLoadedChapter(loaded);
+                        loading = false;
+                        status = "";
+                    })) return;
                     if (wasPlaying && !wasPaused) startPlayback();
                     else if (wasPlaying) {
                         playing = true;
@@ -788,44 +853,72 @@ public final class Playback extends Service {
 
     /** Voice a book narrates with: its own if still installed, else the current or first installed one. */
     String bookVoice(JSONObject settings) {
-        String chosen = settings.optString("voiceId", "");
-        if (!chosen.isEmpty() && !validVoice(chosen)) chosen = "";
-        if (chosen.isEmpty() && !voiceId.isEmpty() && validVoice(voiceId)) chosen = voiceId;
-        if (chosen.isEmpty() && !voiceList.isEmpty()) chosen = voiceList.get(0).id;
-        return chosen;
+        return resolveBookSettings(settings, voiceId, new ArrayList<>(voiceList), mode, speed,
+                narrationVolume, musicDucking).voiceId();
     }
 
     private void applyBookSettings(BookRow opened) {
-        JSONObject settings = library.settings(opened);
-        metadataDirty = true;
-        String chosen = bookVoice(settings);
-        if (!chosen.isEmpty()) voiceId = chosen;
-        if (settings.has("mode")) mode = Reading.mode(settings.optString("mode", mode));
-        else mode = Reading.mode(mode);
+        ResolvedSettings resolved = resolveBookSettings(library.settings(opened), voiceId,
+                new ArrayList<>(voiceList), mode, speed, narrationVolume, musicDucking);
+        applyResolvedBookSettings(resolved);
+    }
+
+    /** Pure settings resolution; the worker calls this without touching live session fields. */
+    private ResolvedSettings resolveBookSettings(JSONObject settings, String fallbackVoice,
+                                                 List<Voice> voices, String fallbackMode,
+                                                 float fallbackSpeed, float fallbackNarrationVolume,
+                                                 boolean fallbackMusicDucking) {
+        String chosen = settings.optString("voiceId", "");
+        if (!chosen.isEmpty() && !validVoice(chosen, voices)) chosen = "";
+        if (chosen.isEmpty() && !fallbackVoice.isEmpty() && validVoice(fallbackVoice, voices))
+            chosen = fallbackVoice;
+        if (chosen.isEmpty() && !voices.isEmpty()) chosen = voices.get(0).id;
+        String resolvedMode = Reading.mode(settings.has("mode")
+                ? settings.optString("mode", fallbackMode) : fallbackMode);
+        float resolvedSpeed = fallbackSpeed;
         if (settings.has("speed")) {
-            float stored = (float) settings.optDouble("speed", speed);
-            if (Float.isFinite(stored) && stored >= 0.5f && stored <= 2.5f) speed = stored;
+            float stored = (float) settings.optDouble("speed", fallbackSpeed);
+            if (Float.isFinite(stored) && stored >= 0.5f && stored <= 2.5f) resolvedSpeed = stored;
         }
-        if (!Float.isFinite(speed)) speed = 1f;
-        speed = Math.max(0.5f, Math.min(2.5f, speed));
-        music.setPlaylist(strings(settings.optJSONArray("music")));
-        music.setVolume((float) settings.optDouble("musicVolume", 0.25));
-        music.setLoop(settings.optBoolean("musicLoop", true));
-        musicDucking = settings.optBoolean("musicDucking", musicDucking);
-        music.setDuckingEnabled(musicDucking);
+        if (!Float.isFinite(resolvedSpeed)) resolvedSpeed = 1f;
+        resolvedSpeed = Math.max(0.5f, Math.min(2.5f, resolvedSpeed));
+        float resolvedVolume = fallbackNarrationVolume;
         if (settings.has("narrationVolume")) {
-            float stored = (float) settings.optDouble("narrationVolume", narrationVolume);
-            if (Float.isFinite(stored)) narrationVolume = Math.max(0f, Math.min(1f, stored));
+            float stored = (float) settings.optDouble("narrationVolume", fallbackNarrationVolume);
+            if (Float.isFinite(stored)) resolvedVolume = Math.max(0f, Math.min(1f, stored));
         }
-        if (!Float.isFinite(narrationVolume)) narrationVolume = 1f;
-        narrationVolume = Math.max(0f, Math.min(1f, narrationVolume));
+        if (!Float.isFinite(resolvedVolume)) resolvedVolume = 1f;
+        resolvedVolume = Math.max(0f, Math.min(1f, resolvedVolume));
+        return new ResolvedSettings(chosen, resolvedMode, resolvedSpeed,
+                strings(settings.optJSONArray("music")),
+                (float) settings.optDouble("musicVolume", 0.25),
+                settings.optBoolean("musicLoop", true),
+                settings.optBoolean("musicDucking", fallbackMusicDucking),
+                resolvedVolume);
+    }
+
+    private void applyResolvedBookSettings(ResolvedSettings resolved) {
+        metadataDirty = true;
+        if (!resolved.voiceId().isEmpty()) voiceId = resolved.voiceId();
+        mode = Reading.mode(resolved.mode());
+        speed = resolved.speed();
+        music.setPlaylist(resolved.music());
+        music.setVolume(resolved.musicVolume());
+        music.setLoop(resolved.musicLoop());
+        musicDucking = resolved.musicDucking();
+        music.setDuckingEnabled(musicDucking);
+        narrationVolume = resolved.narrationVolume();
     }
 
     /** A stored voice is valid when voices are known; before the first refresh keep the setting. */
     private boolean validVoice(String id) {
+        return validVoice(id, voiceList);
+    }
+
+    private static boolean validVoice(String id, List<Voice> voices) {
         if (id == null || id.isEmpty()) return false;
-        if (voiceList.isEmpty()) return true;
-        for (Voice voice : voiceList) if (voice.id.equals(id)) return true;
+        if (voices.isEmpty()) return true;
+        for (Voice voice : voices) if (voice.id.equals(id)) return true;
         return false;
     }
 
@@ -835,22 +928,34 @@ public final class Playback extends Service {
         return values;
     }
 
-    private void loadChapter(ChapterRow value, int passage, int sentence, long offset) throws IOException {
+    private LoadedChapter computeChapter(BookRow targetBook, ChapterRow value, int passage, int sentence,
+                                         long offset, String targetMode) throws IOException {
+        List<String> loadedPassages = translator.passages(value);
+        int index = Math.max(0, Math.min(passage, loadedPassages.size() - 1));
+        int resolvedSentence = Math.max(0, sentence);
+        long resolvedOffset = Math.max(0, offset);
+        Reading.View built = passageViewFor(targetBook, value, loadedPassages, targetMode, index);
+        if (built == null) throw new CodedFailure(ErrorCodes.E302);
+        if (built.sentences.isEmpty()) resolvedSentence = 0;
+        else resolvedSentence = Math.min(resolvedSentence, built.sentences.size() - 1);
+        long position = resolvedOffset;
+        for (int i = 0; i < resolvedSentence && i < built.sentences.size(); i++)
+            position += estimate(built.sentences.get(i).text);
+        return new LoadedChapter(value, loadedPassages, built, index, resolvedSentence,
+                resolvedOffset, position);
+    }
+
+    private void applyLoadedChapter(LoadedChapter loaded) {
         clearBlockedResume();
         cancelPrefetch();
         metadataDirty = true;
-        chapter = value;
-        passages = translator.passages(value);
-        passageIndex = Math.max(0, Math.min(passage, passages.size() - 1));
-        sentenceIndex = Math.max(0, sentence);
-        sentenceOffsetMs = Math.max(0, offset);
-        positionInPassageMs = 0;
-        Reading.View built = passageView(passageIndex);
-        if (built == null) throw new CodedFailure(ErrorCodes.E302);
-        view = built;
-        if (view.sentences.isEmpty()) sentenceIndex = 0;
-        else sentenceIndex = Math.min(sentenceIndex, view.sentences.size() - 1);
-        positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
+        chapter = loaded.chapter;
+        passages = loaded.passages;
+        view = loaded.view;
+        passageIndex = loaded.passageIndex;
+        sentenceIndex = loaded.sentenceIndex;
+        sentenceOffsetMs = loaded.sentenceOffsetMs;
+        positionInPassageMs = loaded.positionInPassageMs;
         saveResume();
     }
 
@@ -863,10 +968,11 @@ public final class Playback extends Service {
 
     /** Builds a passage view from local data only (cached translation, no network, no throws). */
     Reading.View passageView(int passage) {
-        BookRow currentBook = book;
-        ChapterRow currentChapter = chapter;
-        List<String> currentPassages = passages;
-        String currentMode = mode;
+        return passageViewFor(book, chapter, passages, mode, passage);
+    }
+
+    private Reading.View passageViewFor(BookRow currentBook, ChapterRow currentChapter,
+                                        List<String> currentPassages, String currentMode, int passage) {
         if (currentBook == null || currentChapter == null || currentPassages == null
                 || passage < 0 || passage >= currentPassages.size()) return null;
         String original = currentPassages.get(passage);
@@ -993,16 +1099,21 @@ public final class Playback extends Service {
         if (cachedError != null) throw new CodedFailure(cachedError);
         if (!gemini.configured()) throw new CodedFailure(ErrorCodes.E102);
         if (!networkAvailable()) throw new CodedFailure(ErrorCodes.E101);
-        status = "Đang dịch…";
-        publish();
+        ui.post(() -> {
+            if (gen != generation) return;
+            status = "Đang dịch…";
+            publish();
+        });
         BooleanSupplier cancelled = () -> gen != generation;
         try {
             return translator.translate(book, chapter, index, cancelled);
         } finally {
-            if (gen == generation && "Đang dịch…".equals(status)) {
-                status = "";
-                publish();
-            }
+            ui.post(() -> {
+                if (gen == generation && "Đang dịch…".equals(status)) {
+                    status = "";
+                    publish();
+                }
+            });
         }
     }
 
@@ -1247,8 +1358,8 @@ public final class Playback extends Service {
             while (gen == generation && book != null) {
                 if (passages.isEmpty()) throw new CodedFailure(ErrorCodes.E302);
                 if (passageIndex >= passages.size()) {
-                    if (!advanceChapter(gen)) break;
-                    continue;
+                    advanceChapter(gen);
+                    break;
                 }
                 String language = narrationLanguage();
                 Narration narrator;
@@ -1284,7 +1395,8 @@ public final class Playback extends Service {
                 }
                 if (gen != generation) break;
                 if (stopForSleepAtChapterEnd()) return;
-                if (!advanceChapter(gen)) break;
+                advanceChapter(gen);
+                break;
             }
         } catch (CancellationException ignored) {
             // A seek, stop, mode or voice change cancelled this session.
@@ -1459,12 +1571,12 @@ public final class Playback extends Service {
         } catch (IOException ignored) {
             // Keep the previous view; the reading position still points at the missing passage.
         }
-        blockedGen = gen;
-        blockedPassage = passage;
         Reading.View targetView = rebuilt;
         ChapterRow targetChapter = chapter;
         ui.post(() -> {
             if (gen != generation || chapter != targetChapter) return;
+            blockedGen = gen;
+            blockedPassage = passage;
             passageIndex = (int) position[0];
             sentenceIndex = (int) position[1];
             sentenceOffsetMs = position[2];
@@ -1725,28 +1837,63 @@ public final class Playback extends Service {
         return true;
     }
 
-    private boolean advanceChapter(int gen) throws IOException {
-        if (stopForSleepAtChapterEnd()) return false;
-        if (chapterIndex + 1 < chapters.size()) {
-            if (stopForSleepAtChapterEnd()) return false;
-            chapterIndex++;
-            loadChapter(chapters.get(chapterIndex), 0, 0, 0);
-            publish();
-            return true;
+    /**
+     * Computes the next chapter on the worker and posts the state apply plus the continuation of
+     * playback to the main Handler. The worker loop always ends afterwards, so the producer never
+     * blocks waiting for the main thread.
+     */
+    private void advanceChapter(int gen) throws IOException {
+        if (stopForSleepAtChapterEnd()) return;
+        BookRow targetBook = book;
+        if (targetBook == null) return;
+        List<ChapterRow> currentChapters = chapters;
+        int currentIndex = chapterIndex;
+        ChapterRow next;
+        List<ChapterRow> nextChapters;
+        int nextIndex;
+        if (currentIndex + 1 < currentChapters.size()) {
+            if (stopForSleepAtChapterEnd()) return;
+            nextChapters = currentChapters;
+            nextIndex = currentIndex + 1;
+            next = currentChapters.get(nextIndex);
+        } else {
+            // Never request or load the next chapter if the end-of-chapter sleep timer was selected.
+            if (stopForSleepAtChapterEnd()) return;
+            next = Importer.addNextChapter(library, targetBook);
+            if (stopForSleepAtChapterEnd()) return;
+            if (next == null) {
+                ui.post(() -> {
+                    if (gen != generation) return;
+                    status = FINISHED;
+                    publish();
+                });
+                return;
+            }
+            nextChapters = library.chapters(targetBook.id);
+            nextIndex = nextChapters.size() - 1;
         }
-        // Never request or load the next chapter if the end-of-chapter sleep timer was selected.
-        if (stopForSleepAtChapterEnd()) return false;
-        ChapterRow next = Importer.addNextChapter(library, book);
-        if (stopForSleepAtChapterEnd()) return false;
-        if (next != null) {
-            chapters = library.chapters(book.id);
-            chapterIndex = chapters.size() - 1;
-            loadChapter(next, 0, 0, 0);
-            publish();
-            return true;
-        }
-        status = FINISHED;
-        return false;
+        final List<ChapterRow> targetChapters = nextChapters;
+        final int targetIndex = nextIndex;
+        final String targetMode = mode;
+        LoadedChapter loaded = computeChapter(targetBook, next, 0, 0, 0, targetMode);
+        if (gen != generation) return;
+        final LoadedChapter result = loaded;
+        ui.post(() -> {
+            boolean[] applied = new boolean[1];
+            if (!applyIfCurrentGeneration(gen, generation, () -> {
+                if (book != targetBook) return;
+                chapters = targetChapters;
+                chapterIndex = targetIndex;
+                applyLoadedChapter(result);
+                applied[0] = true;
+            }) || !applied[0]) return;
+            if (!playing) return;
+            boolean keepPaused = paused;
+            // Starting the next loop bumps generation, so this loop's posted finishPlayback()
+            // is ignored; keeping the paused state starts the new chapter paused.
+            startPlayback();
+            if (keepPaused && playing) pause();
+        });
     }
 
     private long revisionOf(int passage) {
@@ -1758,8 +1905,8 @@ public final class Playback extends Service {
         if (!Language.VI.equals(language))
             return new Narration(language, Language.systemVoiceId(language), Language.systemModelId(language),
                     SystemNarrator.SAMPLE_RATE);
-        if (voiceId.isEmpty() && !voiceList.isEmpty()) voiceId = voiceList.get(0).id;
         String chosen = voiceId;
+        if (chosen.isEmpty() && !voiceList.isEmpty()) chosen = voiceList.get(0).id;
         ModelStore.Pack pack = models.enginePack(chosen);
         return new Narration(language, chosen, pack.id + "@" + pack.version,
                 pack.engine.equals("nano") ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE);
@@ -2535,6 +2682,21 @@ public final class Playback extends Service {
                 } catch (RuntimeException ignored) {
                     // Storage is closing during shutdown.
                 }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // The service is shutting down.
+        }
+    }
+
+    private void rememberLastBook(long bookId) {
+        try {
+            resumeWriter.execute(() -> {
+                try {
+                    library.touchBook(bookId);
+                } catch (RuntimeException ignored) {
+                    // Storage is closing during shutdown.
+                }
+                prefs.put("lastBook", Long.toString(bookId));
             });
         } catch (RejectedExecutionException ignored) {
             // The service is shutting down.
