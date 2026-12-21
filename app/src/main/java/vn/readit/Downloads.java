@@ -49,40 +49,66 @@ final class Downloads {
 
     static void schedule(android.content.Context context, Library library) {
         android.content.Context app = context.getApplicationContext();
+        SCHEDULER.execute(() -> scheduleNow(app, library));
+    }
+
+    /**
+     * Called after JobScheduler stopped a job for reaching its execution timeout. The DB row is
+     * requeued and a fresh job is scheduled so it does not inherit the previous backoff delay.
+     */
+    static void requeueAfterStop(android.content.Context context, Library library, long jobId) {
+        android.content.Context app = context.getApplicationContext();
         SCHEDULER.execute(() -> {
             JobScheduler scheduler = app.getSystemService(JobScheduler.class);
-            if (scheduler == null) return;
-            Translator translator = Core.get(app).translator;
-            for (Library.JobRow job : library.jobs()) {
-                if (!job.state.equals("queued")) continue;
-                int id = schedulerId(job.id);
-                if (scheduler.getPendingJob(id) != null) continue;
-                boolean network;
-                try {
-                    network = needsNetwork(library, translator, job);
-                } catch (IOException e) {
-                    // Let the worker report the actual error.
-                    network = false;
-                }
-                android.os.PersistableBundle extras = new android.os.PersistableBundle();
-                extras.putLong(JOB_EXTRA, job.id);
-                JobInfo.Builder builder = new JobInfo.Builder(id,
-                        new android.content.ComponentName(app, SyncService.class))
-                        .setRequiredNetworkType(network
-                                ? (job.wifiOnly ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY)
-                                : JobInfo.NETWORK_TYPE_NONE)
-                        .setRequiresCharging(job.chargingOnly)
-                        .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-                        .setExtras(extras)
-                        .setPersisted(true);
-                synchronized (Downloads.class) {
-                    Library.JobRow current = library.job(job.id);
-                    if (current != null && current.state.equals("queued")
-                            && scheduler.getPendingJob(id) == null)
-                        scheduler.schedule(builder.build());
+            if (scheduler != null) scheduler.cancel(schedulerId(jobId));
+            boolean shouldSchedule = false;
+            synchronized (Downloads.class) {
+                Library.JobRow job = library.job(jobId);
+                if (job == null) return;
+                if (job.state.equals("running")) {
+                    library.updateJob(jobId, "queued", job.progress, job.total, "Đang chờ tiếp tục");
+                    shouldSchedule = true;
+                } else if (job.state.equals("queued")) {
+                    shouldSchedule = true;
                 }
             }
+            if (shouldSchedule) scheduleNow(app, library);
         });
+    }
+
+    private static void scheduleNow(android.content.Context app, Library library) {
+        JobScheduler scheduler = app.getSystemService(JobScheduler.class);
+        if (scheduler == null) return;
+        Translator translator = Core.get(app).translator;
+        for (Library.JobRow job : library.jobs()) {
+            if (!job.state.equals("queued")) continue;
+            int id = schedulerId(job.id);
+            if (scheduler.getPendingJob(id) != null) continue;
+            boolean network;
+            try {
+                network = needsNetwork(library, translator, job);
+            } catch (IOException e) {
+                // Let the worker report the actual error.
+                network = false;
+            }
+            android.os.PersistableBundle extras = new android.os.PersistableBundle();
+            extras.putLong(JOB_EXTRA, job.id);
+            JobInfo.Builder builder = new JobInfo.Builder(id,
+                    new android.content.ComponentName(app, SyncService.class))
+                    .setRequiredNetworkType(network
+                            ? (job.wifiOnly ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY)
+                            : JobInfo.NETWORK_TYPE_NONE)
+                    .setRequiresCharging(job.chargingOnly)
+                    .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                    .setExtras(extras)
+                    .setPersisted(true);
+            synchronized (Downloads.class) {
+                Library.JobRow current = library.job(job.id);
+                if (current != null && current.state.equals("queued")
+                        && scheduler.getPendingJob(id) == null)
+                    scheduler.schedule(builder.build());
+            }
+        }
     }
 
     private static int schedulerId(long id) {

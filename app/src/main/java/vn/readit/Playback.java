@@ -1,5 +1,8 @@
 package vn.readit;
 
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -23,10 +26,12 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import vn.readit.Library.BookRow;
@@ -68,9 +73,12 @@ public final class Playback extends Service {
     static final String ACTION_STOP = "vn.readit.stop";
     static final String ACTION_FORWARD = "vn.readit.forward";
     static final String ACTION_BACK = "vn.readit.back";
+    private static final String ACTION_START = "vn.readit.start";
     private static final String CHANNEL = "audio";
     private static final int NOTIFICATION = 1;
     private static final long LONG_PAUSE_MS = 60_000;
+    private static final long WAKE_TIMEOUT_MS = 15 * 60_000L;
+    private static final long ENGINE_LEASE_WAIT_MS = 15_000L;
 
     final class Binding extends Binder {
         Playback get() { return Playback.this; }
@@ -91,7 +99,19 @@ public final class Playback extends Service {
         return thread;
     });
     private final ExecutorService seekExec = Executors.newSingleThreadExecutor(r -> new Thread(r, "readit-seek"));
+    private final ExecutorService resumeWriter = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "readit-resume");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService streamCloser = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "readit-close");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final AtomicReference<SeekRequest> pendingSeek = new AtomicReference<>();
+    private final AtomicReference<PositionUpdate> pendingPosition = new AtomicReference<>();
+    private final AtomicBoolean positionDrainPosted = new AtomicBoolean();
     private final AtomicBoolean seekPumpRunning = new AtomicBoolean();
     private final AtomicLong seekEpoch = new AtomicLong();
     private final AtomicLong seekSerial = new AtomicLong();
@@ -103,8 +123,8 @@ public final class Playback extends Service {
     private long prefetchLastToken = -1;
     // The passage that stopped narration for a missing translation. A successful manual retry
     // resumes playback only while this exact session/passage is still current and not paused.
-    private int blockedGen = -1;
-    private int blockedPassage = -1;
+    private volatile int blockedGen = -1;
+    private volatile int blockedPassage = -1;
     private final Object pauseLock = new Object();
     private final AudioAttributes audioAttributes = new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
@@ -139,14 +159,14 @@ public final class Playback extends Service {
     Runnable listener;
 
     private Shared prefs;
-    private Engine engine;
-    private String engineVoice;
-    private SystemNarrator systemNarrator;
-    private String systemLanguage;
+    private final Object engineLock = new Object();
+    private final AtomicReference<LeasedEngine> engineRef = new AtomicReference<>();
+    private final AtomicReference<OpenSystemNarrator> systemNarratorRef = new AtomicReference<>();
     private volatile SpeechStream stream;
     private final List<SpeechStream> liveStreams = new CopyOnWriteArrayList<>();
     private AudioFocusRequest focus;
     private PowerManager.WakeLock wake;
+    private long wakeRenewAt;
     private MediaSession session;
     private boolean resumeOnFocusGain, focusPaused;
     private long pausedAt;
@@ -158,8 +178,64 @@ public final class Playback extends Service {
     private long lastPublishAt;
     private long lastResumeAt;
     private static final long IDLE_RELEASE_MS = 60_000;
+    private boolean foreground;
+    private boolean inStartCommand;
+    private int visibleActivities;
+    private final Application.ActivityLifecycleCallbacks activityWatcher = new Application.ActivityLifecycleCallbacks() {
+        @Override public void onActivityCreated(Activity activity, Bundle state) { }
+        @Override public void onActivityStarted(Activity activity) { visibleActivities++; }
+        @Override public void onActivityResumed(Activity activity) { }
+        @Override public void onActivityPaused(Activity activity) { }
+        @Override public void onActivityStopped(Activity activity) {
+            visibleActivities = Math.max(0, visibleActivities - 1);
+        }
+        @Override public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
+        @Override public void onActivityDestroyed(Activity activity) { }
+    };
+    private volatile boolean metadataDirty = true;
+    private String metadataTitle, metadataArtist, metadataAlbum;
+    private boolean metadataBuilt;
+    private volatile boolean destroyed;
 
     private record Narration(String language, String voiceId, String modelId, int sampleRate) {}
+
+    private static final class LeasedEngine {
+        final Engine engine;
+        final String voiceId;
+
+        LeasedEngine(Engine engine, String voiceId) {
+            this.engine = engine;
+            this.voiceId = voiceId;
+        }
+    }
+
+    private static final class OpenSystemNarrator {
+        final SystemNarrator narrator;
+        final String language;
+
+        OpenSystemNarrator(SystemNarrator narrator, String language) {
+            this.narrator = narrator;
+            this.language = language;
+        }
+    }
+
+    private static final class PositionUpdate {
+        final int gen, passage, sentence;
+        final long sentenceMs, passageMs;
+        final Reading.View view;
+        final ChapterRow chapter;
+
+        PositionUpdate(int gen, ChapterRow chapter, int passage, int sentence, long sentenceMs,
+                       long passageMs, Reading.View view) {
+            this.gen = gen;
+            this.chapter = chapter;
+            this.passage = passage;
+            this.sentence = sentence;
+            this.sentenceMs = sentenceMs;
+            this.passageMs = passageMs;
+            this.view = view;
+        }
+    }
 
     /** A playback/session failure that already carries a safe user-facing error code. */
     private static final class CodedFailure extends IOException implements ErrorCodes.Coded {
@@ -262,6 +338,11 @@ public final class Playback extends Service {
         blockedPassage = -1;
     }
 
+    /** Carries a missing-translation resume marker across an error transition's generation bump. */
+    static int carriedBlockedGen(int blockedGen, int blockedPassage, int previousGen, int nextGen) {
+        return blockedGen == previousGen && blockedPassage >= 0 ? nextGen : blockedGen;
+    }
+
     private static final class SeekRequest {
         final long epoch, serial;
         final float fraction;
@@ -358,6 +439,7 @@ public final class Playback extends Service {
             }
         }
         getApplicationContext().registerComponentCallbacks(memoryWatcher);
+        ((Application) getApplication()).registerActivityLifecycleCallbacks(activityWatcher);
     }
 
     /** Word-boundary passage limit used by the prototype importer. */
@@ -381,21 +463,83 @@ public final class Playback extends Service {
         }
     };
 
-    private void onAudioFocus(int change) {
-        if (change == AudioManager.AUDIOFOCUS_LOSS
-                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-            if (playing && !paused) {
-                focusPaused = true;
-                pause();
+    private boolean isMainThread() {
+        return Looper.myLooper() == Looper.getMainLooper();
+    }
+
+    private void postError(int gen, Exception e) {
+        ui.post(() -> {
+            if (gen == generation) error(e);
+        });
+    }
+
+    /** True when a ReadIt activity is currently visible to the user. */
+    private boolean appVisible() {
+        if (visibleActivities > 0) return true;
+        try {
+            ActivityManager manager = getSystemService(ActivityManager.class);
+            if (manager != null) {
+                List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+                if (processes != null) {
+                    int pid = android.os.Process.myPid();
+                    for (ActivityManager.RunningAppProcessInfo info : processes) {
+                        if (info.pid != pid) continue;
+                        return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                                || info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
+                    }
+                }
             }
-        } else if (change == AudioManager.AUDIOFOCUS_GAIN && focusPaused) {
+        } catch (RuntimeException ignored) {
+            // Fall back to the activity lifecycle counter.
+        }
+        return false;
+    }
+
+    /** Playback may start itself only while the service is foreground or the app is visible. */
+    private boolean canAutoStart() {
+        return mayAutoStart(foreground, appVisible());
+    }
+
+    static boolean mayAutoStart(boolean foreground, boolean appVisible) {
+        return foreground || appVisible;
+    }
+
+    static final int FOCUS_NONE = 0;
+    static final int FOCUS_PAUSE_ABANDON = 1;
+    static final int FOCUS_PAUSE_KEEP = 2;
+    static final int FOCUS_RESUME = 3;
+
+    /** Audio-focus transition kept pure so the pause/abandon/resume rules are desktop-testable. */
+    static int focusAction(int change, boolean playing, boolean paused, boolean focusPaused) {
+        if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            return playing && !paused ? FOCUS_PAUSE_ABANDON : FOCUS_NONE;
+        }
+        if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            return playing && !paused ? FOCUS_PAUSE_KEEP : FOCUS_NONE;
+        }
+        if (change == AudioManager.AUDIOFOCUS_GAIN && focusPaused && playing && paused) {
+            return FOCUS_RESUME;
+        }
+        return FOCUS_NONE;
+    }
+
+    private void onAudioFocus(int change) {
+        int action = focusAction(change, playing, paused, focusPaused);
+        if (action == FOCUS_PAUSE_ABANDON) {
             focusPaused = false;
-            if (playing && paused) play();
+            pauseInternal(true);
+        } else if (action == FOCUS_PAUSE_KEEP) {
+            focusPaused = true;
+            pauseInternal(false);
+        } else if (action == FOCUS_RESUME) {
+            focusPaused = false;
+            play();
         }
     }
 
     void update() {
+        if (destroyed) return;
         if (listener != null) listener.run();
         updateSession();
     }
@@ -436,11 +580,13 @@ public final class Playback extends Service {
 
     /** Drops the native narrator and every buffered sample, keeping only the reading position. */
     private void releaseIdle() {
+        if (!isMainThread()) { ui.post(this::releaseIdle); return; }
         if (!playing || !paused || idleReleased) return;
         idleReleased = true;
         generation++;
         stopSession();
         releaseEngine();
+        if (foreground) detachForegroundNotification();
         Log.i("ReadItLive", "released narrator and pending audio after idle");
         publish();
     }
@@ -450,19 +596,32 @@ public final class Playback extends Service {
         stream = null;
         for (SpeechStream current : liveStreams) {
             liveStreams.remove(current);
-            current.close();
+            try {
+                streamCloser.execute(current::close);
+            } catch (RejectedExecutionException ignored) {
+                current.close();
+            }
         }
         synchronized (pauseLock) { pauseLock.notifyAll(); }
     }
 
     private void releaseEngine() {
         releaseSystemNarrator();
-        Engine current = engine;
-        engine = null;
-        engineVoice = null;
+        retireEngineLease();
+    }
+
+    private void releaseSystemNarrator() {
+        OpenSystemNarrator current;
+        synchronized (engineLock) { current = systemNarratorRef.getAndSet(null); }
+        if (current != null) cleanup.execute(current.narrator::close);
+    }
+
+    private void retireEngineLease() {
+        LeasedEngine current;
+        synchronized (engineLock) { current = engineRef.getAndSet(null); }
         if (current == null) return;
-        models.release(current);
-        cleanup.execute(() -> models.closeIfIdle(current));
+        models.release(current.engine);
+        cleanup.execute(() -> models.closeIfIdle(current.engine));
     }
 
     /** Coalesces bursts from audio position, prefetch and retry into one UI refresh. */
@@ -492,26 +651,28 @@ public final class Playback extends Service {
 
     private void openBook(long bookId, long chapterId, int openPassage, int openSentence, long openOffset,
                           boolean resumeInChapter) {
+        if (!isMainThread()) {
+            ui.post(() -> openBook(bookId, chapterId, openPassage, openSentence, openOffset, resumeInChapter));
+            return;
+        }
         int id = ++generation;
         invalidateSeeks();
         cancelIdleRelease();
         playing = false;
         paused = false;
         idleReleased = false;
+        loading = true;
+        status = "Đang mở sách…";
         stopSession();
+        releaseEngine();
         music.setNarrationActive(false);
         music.stop();
         abandonFocus();
-        if (wake.isHeld()) wake.release();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        releaseWake();
+        leaveForeground(false);
         if (session != null) session.setActive(false);
+        publish();
         worker.execute(() -> {
-            releaseEngine();
-            loading = true;
-            paused = false;
-            playing = false;
-            status = "Đang mở sách…";
-            publish();
             try {
                 BookRow opened = library.book(bookId);
                 if (opened == null) throw new IOException("This book is no longer in the library.");
@@ -554,16 +715,25 @@ public final class Playback extends Service {
                 sentenceOffsetMs = offset;
                 library.touchBook(bookId);
                 prefs.put("lastBook", Long.toString(bookId));
-                loading = false;
-                status = "";
+                ui.post(() -> {
+                    if (id != generation) return;
+                    loading = false;
+                    status = "";
+                    publish();
+                });
             } catch (Exception e) {
-                if (id == generation) error(e);
+                ui.post(() -> {
+                    if (id == generation) error(e);
+                });
             }
-            if (id == generation) publish();
         });
     }
 
     void openChapter(long chapterId, int passage, int sentence, long offset) {
+        if (!isMainThread()) {
+            ui.post(() -> openChapter(chapterId, passage, sentence, offset));
+            return;
+        }
         int id = ++generation;
         invalidateSeeks();
         boolean wasPlaying = playing;
@@ -572,11 +742,11 @@ public final class Playback extends Service {
         paused = false;
         cancelIdleRelease();
         stopSession();
+        loading = true;
+        status = "Đang mở chương…";
+        publish();
         worker.execute(() -> {
             try {
-                loading = true;
-                status = "Đang mở chương…";
-                publish();
                 if (book == null) throw new IOException("Open a book first.");
                 List<ChapterRow> list = library.chapters(book.id);
                 int index = -1;
@@ -585,19 +755,24 @@ public final class Playback extends Service {
                 chapters = list;
                 chapterIndex = index;
                 loadChapter(list.get(index), passage, sentence, offset);
-                loading = false;
-                status = "";
-                if (id == generation && wasPlaying && !wasPaused) startPlayback();
-                else if (id == generation && wasPlaying) {
-                    playing = true;
-                    paused = true;
-                    pausedAt = System.currentTimeMillis();
-                    idleReleased = false;
-                    scheduleIdleRelease();
-                    publish();
-                } else if (id == generation) publish();
+                ui.post(() -> {
+                    if (id != generation) return;
+                    loading = false;
+                    status = "";
+                    if (wasPlaying && !wasPaused) startPlayback();
+                    else if (wasPlaying) {
+                        playing = true;
+                        paused = true;
+                        pausedAt = System.currentTimeMillis();
+                        idleReleased = false;
+                        scheduleIdleRelease();
+                        publish();
+                    } else publish();
+                });
             } catch (Exception e) {
-                if (id == generation) error(e);
+                ui.post(() -> {
+                    if (id == generation) error(e);
+                });
             }
         });
     }
@@ -613,6 +788,7 @@ public final class Playback extends Service {
 
     private void applyBookSettings(BookRow opened) {
         JSONObject settings = library.settings(opened);
+        metadataDirty = true;
         String chosen = bookVoice(settings);
         if (!chosen.isEmpty()) voiceId = chosen;
         if (settings.has("mode")) mode = Reading.mode(settings.optString("mode", mode));
@@ -653,6 +829,7 @@ public final class Playback extends Service {
     private void loadChapter(ChapterRow value, int passage, int sentence, long offset) throws IOException {
         clearBlockedResume();
         cancelPrefetch();
+        metadataDirty = true;
         chapter = value;
         passages = translator.passages(value);
         passageIndex = Math.max(0, Math.min(passage, passages.size() - 1));
@@ -823,8 +1000,10 @@ public final class Playback extends Service {
     // --------------------------------------------------------------------- playback
 
     private static final String FINISHED = "Đã đọc xong";
+    private static final String READY_TO_PLAY = "Bản dịch đã sẵn sàng. Nhấn Phát.";
 
     void play() {
+        if (!isMainThread()) { ui.post(this::play); return; }
         if (book == null || chapter == null || loading) return;
         if (playing && !paused) return;
         if (FINISHED.equals(status)) {
@@ -882,17 +1061,18 @@ public final class Playback extends Service {
             SpeechStream current = stream;
             if (idleReleased || current == null
                     || (pausedAt > 0 && System.currentTimeMillis() - pausedAt > LONG_PAUSE_MS)) {
-                paused = false;
-                pausedAt = 0;
-                idleReleased = false;
                 startPlayback();
                 return;
             }
+            if (!requestFocus()) {
+                publish();
+                return;
+            }
+            focusPaused = false;
             paused = false;
             pausedAt = 0;
             current.resume();
-            requestFocus();
-            if (!wake.isHeld()) wake.acquire();
+            acquireWake();
             music.play();
             music.setNarrationActive(true);
             ensureForeground();
@@ -904,6 +1084,11 @@ public final class Playback extends Service {
     }
 
     private void startPlayback() {
+        if (!isMainThread()) { ui.post(this::startPlayback); return; }
+        if (!requestFocus()) {
+            abortPlaybackStart();
+            return;
+        }
         int gen = ++generation;
         clearBlockedResume();
         stopSession();
@@ -918,18 +1103,26 @@ public final class Playback extends Service {
         status = "Đang chuẩn bị giọng đọc…";
         focusPaused = false;
         cancelIdleRelease();
-        requestFocus();
-        if (!wake.isHeld()) wake.acquire();
+        acquireWake();
         music.play();
         music.setNarrationActive(true);
-        startForegroundService(new Intent(this, Playback.class).setAction(ACTION_TOGGLE));
-        ensureForeground();
+        if (!promoteForeground()) {
+            status = "Không thể phát khi ứng dụng đang ở nền. Mở ứng dụng và nhấn Phát.";
+            abortPlaybackStart();
+            return;
+        }
         publish();
         schedulePrefetch(gen, passageIndex);
         worker.execute(() -> loop(gen));
     }
 
     void pause() {
+        if (!isMainThread()) { ui.post(this::pause); return; }
+        focusPaused = false;
+        pauseInternal(true);
+    }
+
+    private void pauseInternal(boolean abandonFocusOnPause) {
         if (!playing || paused) return;
         paused = true;
         pausedAt = System.currentTimeMillis();
@@ -939,8 +1132,8 @@ public final class Playback extends Service {
         if (current != null) current.pause();
         music.setNarrationActive(false);
         music.pause();
-        abandonFocus();
-        if (wake.isHeld()) wake.release();
+        if (abandonFocusOnPause) abandonFocus();
+        releaseWake();
         saveResume();
         scheduleIdleRelease();
         ensureForeground();
@@ -948,15 +1141,18 @@ public final class Playback extends Service {
     }
 
     void toggle() {
+        if (!isMainThread()) { ui.post(this::toggle); return; }
         if (playing && !paused) pause(); else play();
     }
 
     void stopPlayback() {
+        if (!isMainThread()) { ui.post(this::stopPlayback); return; }
         generation++;
         clearBlockedResume();
         invalidateSeeks();
         cancelIdleRelease();
         synchronized (pauseLock) { pauseLock.notifyAll(); }
+        focusPaused = false;
         playing = false;
         paused = false;
         idleReleased = false;
@@ -966,9 +1162,9 @@ public final class Playback extends Service {
         music.setNarrationActive(false);
         music.stop();
         abandonFocus();
-        if (wake.isHeld()) wake.release();
+        releaseWake();
         saveResume();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        leaveForeground(false);
         session.setActive(false);
         stopSelf();
         publish();
@@ -976,15 +1172,19 @@ public final class Playback extends Service {
 
     /** Clears the current book after it is deleted from the library. */
     void closeBook() {
+        if (!isMainThread()) { ui.post(this::closeBook); return; }
         generation++;
         clearBlockedResume();
         invalidateSeeks();
         cancelIdleRelease();
         synchronized (pauseLock) { pauseLock.notifyAll(); }
+        focusPaused = false;
         playing = false;
         paused = false;
+        loading = false;
         idleReleased = false;
         book = null;
+        metadataDirty = true;
         chapters = Collections.emptyList();
         chapter = null;
         chapterIndex = -1;
@@ -999,8 +1199,8 @@ public final class Playback extends Service {
         music.setNarrationActive(false);
         music.stop();
         abandonFocus();
-        if (wake.isHeld()) wake.release();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        releaseWake();
+        leaveForeground(false);
         if (session != null) session.setActive(false);
         prefs.put("lastBook", "");
         stopSelf();
@@ -1009,13 +1209,25 @@ public final class Playback extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
-        if (ACTION_NEXT.equals(action)) nextSentence();
-        else if (ACTION_PREVIOUS.equals(action)) previousSentence();
-        else if (ACTION_STOP.equals(action)) stopPlayback();
-        else if (ACTION_TOGGLE.equals(action)) play();
-        else if (ACTION_FORWARD.equals(action)) skipSeconds(30);
-        else if (ACTION_BACK.equals(action)) skipSeconds(-10);
-        else if (!playing) stopSelf();
+        inStartCommand = true;
+        try {
+            if (!foreground && action != null && !ACTION_STOP.equals(action)
+                    && !ACTION_START.equals(action)) ensureForeground();
+            if (ACTION_NEXT.equals(action)) nextSentence();
+            else if (ACTION_PREVIOUS.equals(action)) previousSentence();
+            else if (ACTION_STOP.equals(action)) stopPlayback();
+            else if (ACTION_TOGGLE.equals(action)) toggle();
+            else if (ACTION_FORWARD.equals(action)) skipSeconds(30);
+            else if (ACTION_BACK.equals(action)) skipSeconds(-10);
+            else if (ACTION_START.equals(action)) {
+                // Neutral wake-up action from startPlayback(); no transition.
+                if (!playing) stopSelf();
+            }
+            else if (!playing) stopSelf();
+            if (playing && !foreground) ensureForeground();
+        } finally {
+            inStartCommand = false;
+        }
         return START_NOT_STICKY;
     }
 
@@ -1041,12 +1253,10 @@ public final class Playback extends Service {
                         narrationVolume, new SpeechStream.Listener() {
                     @Override public void onPosition(int passage, int sentence, long sentenceMs,
                                                      long passageMs, Reading.View playedView) {
-                        played(gen, passage, sentence, sentenceMs, passageMs, playedView);
+                        postPosition(gen, passage, sentence, sentenceMs, passageMs, playedView);
                     }
                     @Override public void onError(Exception e) {
-                        ui.post(() -> {
-                            if (gen == generation) error(narrationFailure(e, ErrorCodes.E204));
-                        });
+                        postError(gen, narrationFailure(e, ErrorCodes.E204));
                     }
                 });
                 stream = session;
@@ -1070,25 +1280,29 @@ public final class Playback extends Service {
         } catch (CancellationException ignored) {
             // A seek, stop, mode or voice change cancelled this session.
         } catch (Exception e) {
-            if (gen == generation) error(e);
+            postError(gen, e);
         } finally {
             core.narrating = false;
-            if (gen == generation) finishPlayback();
+            ui.post(() -> finishPlayback(gen));
         }
     }
 
-    private void finishPlayback() {
+    private void finishPlayback(int gen) {
+        if (gen != generation) return;
+        if (!playing && !paused) return;
+        generation++;
         playing = false;
         paused = false;
         idleReleased = false;
+        loading = false;
         cancelIdleRelease();
         stopSession();
         releaseEngine();
         music.setNarrationActive(false);
         music.pause();
         abandonFocus();
-        if (wake.isHeld()) wake.release();
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        releaseWake();
+        leaveForeground(false);
         session.setActive(false);
         stopSelf();
         publish();
@@ -1179,15 +1393,12 @@ public final class Playback extends Service {
                 waitUnlessPaused(gen);
                 Engine currentEngine;
                 try {
-                    currentEngine = ensureEngine(narrator);
+                    currentEngine = ensureEngine(narrator, gen);
                 } catch (Exception e) {
                     if (gen != generation || session.isClosed()) throw new CancellationException();
                     throw ensureEngineFailure(e);
                 }
-                if (gen != generation || session.isClosed()) {
-                    releaseEngine();
-                    throw new CancellationException();
-                }
+                if (gen != generation || session.isClosed()) throw new CancellationException();
                 if (!narrator.modelId().equals(currentEngine.modelId()) || rate != currentEngine.sampleRate())
                     throw new CodedFailure(ErrorCodes.E202);
                 SentenceOutput output = new SentenceOutput(session, current, rate, p, s, sentenceOffset, passageStart);
@@ -1233,18 +1444,25 @@ public final class Playback extends Service {
             if (!session.awaitDrained() || gen != generation) throw new CancellationException();
         }
         long[] position = missingPassagePosition(passage, firstPassage, firstSentence, firstOffset);
-        passageIndex = (int) position[0];
-        sentenceIndex = (int) position[1];
-        sentenceOffsetMs = position[2];
+        Reading.View rebuilt = null;
         try {
-            view = buildView(passage, false);
+            rebuilt = buildView(passage, false);
         } catch (IOException ignored) {
             // Keep the previous view; the reading position still points at the missing passage.
         }
-        positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
         blockedGen = gen;
         blockedPassage = passage;
-        saveResume();
+        Reading.View targetView = rebuilt;
+        ChapterRow targetChapter = chapter;
+        ui.post(() -> {
+            if (gen != generation || chapter != targetChapter) return;
+            passageIndex = (int) position[0];
+            sentenceIndex = (int) position[1];
+            sentenceOffsetMs = position[2];
+            if (targetView != null) view = targetView;
+            positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
+            saveResume();
+        });
     }
 
     /**
@@ -1257,9 +1475,26 @@ public final class Playback extends Service {
         return new long[]{passage, 0, 0};
     }
 
-    private void played(int gen, int passage, int sentence, long sentenceMs, long passageMs,
-                        Reading.View playedView) {
-        if (gen != generation) return;
+    private void postPosition(int gen, int passage, int sentence, long sentenceMs, long passageMs,
+                              Reading.View playedView) {
+        pendingPosition.set(new PositionUpdate(gen, chapter, passage, sentence, sentenceMs, passageMs, playedView));
+        if (positionDrainPosted.compareAndSet(false, true)) ui.post(this::drainPosition);
+    }
+
+    private void drainPosition() {
+        PositionUpdate update = pendingPosition.getAndSet(null);
+        positionDrainPosted.set(false);
+        if (update != null) played(update);
+        if (pendingPosition.get() != null && positionDrainPosted.compareAndSet(false, true))
+            ui.post(this::drainPosition);
+    }
+
+    private void played(PositionUpdate update) {
+        if (update.gen != generation || update.chapter != chapter) return;
+        int gen = update.gen, passage = update.passage, sentence = update.sentence;
+        long sentenceMs = update.sentenceMs, passageMs = update.passageMs;
+        Reading.View playedView = update.view;
+        renewWakeIfNeeded();
         int previousPassage = passageIndex;
         boolean changed = passage != passageIndex || sentence != sentenceIndex;
         passageIndex = passage;
@@ -1521,13 +1756,6 @@ public final class Playback extends Service {
                 pack.engine.equals("nano") ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE);
     }
 
-    private void releaseSystemNarrator() {
-        SystemNarrator current = systemNarrator;
-        systemNarrator = null;
-        systemLanguage = null;
-        if (current != null) cleanup.execute(current::close);
-    }
-
     /** Actual language of the text being narrated for the current mode and book. */
     String narrationLanguage() {
         if (book == null) return Language.VI;
@@ -1571,22 +1799,52 @@ public final class Playback extends Service {
         else publish();
     }
 
-    private Engine ensureEngine(Narration narrator) throws IOException {
+    private Engine ensureEngine(Narration narrator, int gen) throws IOException {
         String language = narrator.language();
         if (!Language.VI.equals(language)) {
-            if (systemNarrator == null || !language.equals(systemLanguage)) {
-                releaseEngine();
-                systemNarrator = new SystemNarrator(this, language);
-                systemLanguage = language;
+            OpenSystemNarrator current;
+            synchronized (engineLock) { current = systemNarratorRef.get(); }
+            if (current != null && language.equals(current.language)) return current.narrator;
+            retireEngineLease();
+            OpenSystemNarrator opened = new OpenSystemNarrator(new SystemNarrator(this, language), language);
+            OpenSystemNarrator previous;
+            synchronized (engineLock) {
+                if (gen != generation) {
+                    cleanup.execute(opened.narrator::close);
+                    throw new CancellationException();
+                }
+                previous = systemNarratorRef.getAndSet(opened);
             }
-            return systemNarrator;
+            if (previous != null) cleanup.execute(previous.narrator::close);
+            return opened.narrator;
         }
         String chosen = narrator.voiceId();
-        if (engine != null && chosen.equals(engineVoice) && models.isOpen(engine)) return engine;
-        releaseEngine();
-        engine = models.openLeased(chosen);
-        engineVoice = chosen;
-        return engine;
+        LeasedEngine current = engineRef.get();
+        if (current != null && chosen.equals(current.voiceId) && models.isOpen(current.engine))
+            return current.engine;
+        if (current != null) retireEngineLease();
+        releaseSystemNarrator();
+        try {
+            models.awaitIdle(ENGINE_LEASE_WAIT_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CancellationException();
+        }
+        Engine opened = models.openLeased(chosen);
+        LeasedEngine previous;
+        synchronized (engineLock) {
+            if (gen != generation) {
+                models.release(opened);
+                cleanup.execute(() -> models.closeIfIdle(opened));
+                throw new CancellationException();
+            }
+            previous = engineRef.getAndSet(new LeasedEngine(opened, chosen));
+        }
+        if (previous != null) {
+            models.release(previous.engine);
+            cleanup.execute(() -> models.closeIfIdle(previous.engine));
+        }
+        return opened;
     }
 
     private long positionBeforeSentence() {
@@ -1611,32 +1869,85 @@ public final class Playback extends Service {
         positionInPassageMs = positionBeforeSentence() + sentenceOffsetMs;
     }
 
-    private void requestFocus() {
+    private boolean requestFocus() {
         if (getSystemService(AudioManager.class).requestAudioFocus(focus)
                 != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             status = "Âm thanh đang bận. Vui lòng thử lại sau.";
+            return false;
         }
+        return true;
     }
 
     private void abandonFocus() {
-        getSystemService(AudioManager.class).abandonAudioFocusRequest(focus);
+        try {
+            getSystemService(AudioManager.class).abandonAudioFocusRequest(focus);
+        } catch (RuntimeException ignored) {
+            // Focus may already be gone.
+        }
     }
 
-    private void error(Exception e) {
-        invalidateSeeks();
+    private void acquireWake() {
+        long now = SystemClock.elapsedRealtime();
+        if (!wake.isHeld()) wake.acquire(WAKE_TIMEOUT_MS);
+        wakeRenewAt = now + WAKE_TIMEOUT_MS / 2;
+    }
+
+    private void renewWakeIfNeeded() {
+        if (!playing || paused || !wake.isHeld()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now >= wakeRenewAt) {
+            wake.acquire(WAKE_TIMEOUT_MS);
+            wakeRenewAt = now + WAKE_TIMEOUT_MS / 2;
+        }
+    }
+
+    private void releaseWake() {
+        if (wake.isHeld()) wake.release();
+        wakeRenewAt = 0;
+    }
+
+    private void abortPlaybackStart() {
+        clearBlockedResume();
+        cancelIdleRelease();
+        cancelPrefetch();
+        generation++;
         playing = false;
         paused = false;
         idleReleased = false;
+        focusPaused = false;
+        stopSession();
+        releaseEngine();
+        music.setNarrationActive(false);
+        music.pause();
+        abandonFocus();
+        releaseWake();
+        leaveForeground(false);
+        if (session != null) session.setActive(false);
+        stopSelf();
+        publish();
+    }
+
+    private void error(Exception e) {
+        if (!isMainThread()) { ui.post(() -> error(e)); return; }
+        invalidateSeeks();
+        int previousGen = generation;
+        generation++;
+        blockedGen = carriedBlockedGen(blockedGen, blockedPassage, previousGen, generation);
+        loading = false;
+        playing = false;
+        paused = false;
+        idleReleased = false;
+        focusPaused = false;
         cancelIdleRelease();
         stopSession();
         releaseEngine();
         music.setNarrationActive(false);
         music.pause();
         abandonFocus();
-        if (wake.isHeld()) wake.release();
+        releaseWake();
         status = ErrorCodes.message(e);
         if (!(e instanceof IOException)) android.util.Log.e("ReadIt", ErrorCodes.code(e), e);
-        stopForeground(STOP_FOREGROUND_REMOVE);
+        leaveForeground(false);
         if (session != null) session.setActive(false);
         publish();
     }
@@ -1672,6 +1983,10 @@ public final class Playback extends Service {
 
     private void retryPassageInternal(int passage, boolean forceRetranslate,
                                       boolean playAfterSuccess) {
+        if (!isMainThread()) {
+            ui.post(() -> retryPassageInternal(passage, forceRetranslate, playAfterSuccess));
+            return;
+        }
         BookRow targetBook = book;
         ChapterRow targetChapter = chapter;
         List<String> list = passages;
@@ -1680,8 +1995,14 @@ public final class Playback extends Service {
         final int targetPassage = passage;
         final int targetGen = generation;
         final String targetMode = mode;
-        if (skipIfTranslationAlreadyOwned(targetBook, targetChapter, targetPassage, targetGen,
-                targetMode, forceRetranslate, playAfterSuccess)) return;
+        if (translationAlreadyOwned(targetBook, targetChapter, targetPassage, forceRetranslate)) {
+            boolean sameMoment = generation == targetGen && passageIndex == targetPassage
+                    && Objects.equals(mode, targetMode);
+            Reading.View updated = sameMoment && !forceRetranslate ? passageView(targetPassage) : null;
+            finishAlreadyOwned(targetBook, targetChapter, targetPassage, targetGen, targetMode,
+                    forceRetranslate, playAfterSuccess, updated);
+            return;
+        }
         status = "Đang dịch lại…";
         publish();
         try {
@@ -1689,50 +2010,42 @@ public final class Playback extends Service {
                 if (book != targetBook || chapter != targetChapter) return;
                 // Re-check on the executor: a prefetch or earlier retry may have completed while
                 // this task was queued, and an explicit retry must not issue a second paid request.
-                if (skipIfTranslationAlreadyOwned(targetBook, targetChapter, targetPassage, targetGen,
-                        targetMode, forceRetranslate, playAfterSuccess)) return;
+                if (translationAlreadyOwned(targetBook, targetChapter, targetPassage, forceRetranslate)) {
+                    boolean sameMoment = generation == targetGen && passageIndex == targetPassage
+                            && Objects.equals(mode, targetMode);
+                    Reading.View updated = sameMoment && !forceRetranslate
+                            ? passageView(targetPassage) : null;
+                    ui.post(() -> finishAlreadyOwned(targetBook, targetChapter, targetPassage,
+                            targetGen, targetMode, forceRetranslate, playAfterSuccess, updated));
+                    return;
+                }
                 try {
                     translator.retranslate(targetBook, targetChapter, targetPassage,
                             () -> book != targetBook || chapter != targetChapter);
                 } catch (CancellationException ignored) {
-                    if (book == targetBook && chapter == targetChapter) {
-                        if ("Đang dịch lại…".equals(status)) status = "";
-                        publish();
-                    }
+                    ui.post(() -> {
+                        if (book == targetBook && chapter == targetChapter) {
+                            if ("Đang dịch lại…".equals(status)) status = "";
+                            publish();
+                        }
+                    });
                     return;
                 } catch (Exception e) {
-                    if (book == targetBook && chapter == targetChapter) {
-                        status = ErrorCodes.message(e);
-                        publish();
-                    }
+                    String message = ErrorCodes.message(e);
+                    ui.post(() -> {
+                        if (book == targetBook && chapter == targetChapter) {
+                            status = message;
+                            publish();
+                        }
+                    });
                     return;
                 }
                 if (book != targetBook || chapter != targetChapter) return;
                 boolean sameMoment = generation == targetGen && passageIndex == targetPassage
                         && Objects.equals(mode, targetMode);
-                if (sameMoment) {
-                    Reading.View updated = passageView(targetPassage);
-                    if (updated != null) {
-                        view = updated;
-                        clampPositionToView();
-                    }
-                    if ("Đang dịch lại…".equals(status)) status = "";
-                    boolean resume = resumeAfterRetry(blockedGen, blockedPassage, targetGen,
-                            targetPassage, generation, passageIndex, paused);
-                    if ((resume || playAfterSuccess) && !playing && !paused) {
-                        // Resume the narration that stopped at this passage, from the exact
-                        // sentence/offset saved there; lookahead is restarted by startPlayback.
-                        clearBlockedResume();
-                        startPlayback();
-                    } else if (playing) {
-                        restart(true);
-                    } else {
-                        publish();
-                    }
-                } else {
-                    if ("Đang dịch lại…".equals(status)) status = "";
-                    publish();
-                }
+                Reading.View updated = sameMoment ? passageView(targetPassage) : null;
+                ui.post(() -> completeRetry(targetBook, targetChapter, targetPassage, targetGen,
+                        targetMode, playAfterSuccess, updated));
             });
         } catch (RejectedExecutionException ignored) {
             if ("Đang dịch lại…".equals(status)) status = "";
@@ -1740,32 +2053,74 @@ public final class Playback extends Service {
         }
     }
 
-    private boolean skipIfTranslationAlreadyOwned(BookRow targetBook, ChapterRow targetChapter,
-                                                  int targetPassage, int targetGen, String targetMode,
-                                                  boolean forceRetranslate, boolean playAfterSuccess) {
+    private boolean translationAlreadyOwned(BookRow targetBook, ChapterRow targetChapter,
+                                            int targetPassage, boolean forceRetranslate) {
         Library.Translation row = null;
         try {
             row = translator.state(targetBook, targetChapter, targetPassage);
         } catch (RuntimeException ignored) {
             // If state cannot be read, keep the explicit retry path; Translator re-checks in-flight.
         }
-        if (!skipExplicitRetry(row, forceRetranslate)) return false;
+        return skipExplicitRetry(row, forceRetranslate);
+    }
+
+    private void finishAlreadyOwned(BookRow targetBook, ChapterRow targetChapter, int targetPassage,
+                                    int targetGen, String targetMode, boolean forceRetranslate,
+                                    boolean playAfterSuccess, Reading.View updated) {
         if (book == targetBook && chapter == targetChapter) {
             boolean sameMoment = generation == targetGen && passageIndex == targetPassage
                     && Objects.equals(mode, targetMode);
-            if (sameMoment && !forceRetranslate) {
-                Reading.View updated = passageView(targetPassage);
-                if (updated != null) view = updated;
-            }
+            if (sameMoment && !forceRetranslate && updated != null) view = updated;
             if ("Đang dịch lại…".equals(status)) status = "";
             if (playAfterSuccess && sameMoment && !playing && !paused) {
                 clearBlockedResume();
-                startPlayback();
+                if (canAutoStart()) {
+                    startPlayback();
+                } else {
+                    status = READY_TO_PLAY;
+                    publish();
+                }
             } else {
                 publish();
             }
         }
-        return true;
+    }
+
+    private void completeRetry(BookRow targetBook, ChapterRow targetChapter, int targetPassage,
+                               int targetGen, String targetMode, boolean playAfterSuccess,
+                               Reading.View updated) {
+        if (book != targetBook || chapter != targetChapter) return;
+        boolean sameMoment = generation == targetGen && passageIndex == targetPassage
+                && Objects.equals(mode, targetMode);
+        if (!sameMoment) {
+            if ("Đang dịch lại…".equals(status)) status = "";
+            publish();
+            return;
+        }
+        if (updated != null) {
+            view = updated;
+            clampPositionToView();
+        }
+        if ("Đang dịch lại…".equals(status)) status = "";
+        boolean resume = resumeAfterRetry(blockedGen, blockedPassage, targetGen,
+                targetPassage, generation, passageIndex, paused);
+        if ((resume || playAfterSuccess) && !playing && !paused) {
+            // Resume the narration that stopped at this passage, from the exact
+            // sentence/offset saved there; lookahead is restarted by startPlayback.
+            clearBlockedResume();
+            if (canAutoStart()) {
+                startPlayback();
+            } else {
+                // The service is not foreground and no UI is visible: do not start a background
+                // foreground service (Android 12+ throws); wait for the user to tap Play.
+                status = READY_TO_PLAY;
+                publish();
+            }
+        } else if (playing) {
+            restart(true);
+        } else {
+            publish();
+        }
     }
 
     /**
@@ -1918,6 +2273,7 @@ public final class Playback extends Service {
     }
 
     private void restart(boolean auto) {
+        if (!isMainThread()) { ui.post(() -> restart(auto)); return; }
         clearBlockedResume();
         boolean wasPlaying = playing;
         boolean wasPaused = paused;
@@ -1940,6 +2296,7 @@ public final class Playback extends Service {
                 Reading.View rebuilt = passageView(passageIndex);
                 if (rebuilt != null) view = rebuilt;
             }
+            if (foreground) ensureForeground();
             publish();
         } else {
             if (chapter != null) {
@@ -1951,11 +2308,19 @@ public final class Playback extends Service {
     }
 
     void seekTo(int passage, int sentence, long offsetMs) {
+        if (!isMainThread()) {
+            ui.post(() -> seekTo(passage, sentence, offsetMs));
+            return;
+        }
         invalidateSeeks();
         applySeek(passage, sentence, offsetMs);
     }
 
     private void applySeek(int passage, int sentence, long offsetMs) {
+        if (!isMainThread()) {
+            ui.post(() -> applySeek(passage, sentence, offsetMs));
+            return;
+        }
         if (book == null || chapter == null || passages.isEmpty()) return;
         passageIndex = Math.max(0, Math.min(passage, passages.size() - 1));
         sentenceIndex = Math.max(0, sentence);
@@ -2083,31 +2448,44 @@ public final class Playback extends Service {
     }
 
     void nextChapter() {
+        if (!isMainThread()) { ui.post(this::nextChapter); return; }
         if (book == null) return;
         if (chapterIndex + 1 < chapters.size()) {
             openChapter(chapters.get(chapterIndex + 1).id, 0, 0, 0);
         } else {
             final BookRow targetBook = book;
+            final int targetGen = generation;
             sourceExec.execute(() -> {
                 try {
                     ChapterRow next = Importer.addNextChapter(library, targetBook);
                     if (next == null) {
-                        status = "Đây là chương cuối.";
-                        publish();
+                        ui.post(() -> {
+                            if (book == targetBook && generation == targetGen) {
+                                status = "Đây là chương cuối.";
+                                publish();
+                            }
+                        });
                         return;
                     }
-                    if (book != targetBook) return;
-                    chapters = library.chapters(targetBook.id);
-                    chapterIndex = chapters.size() - 1;
-                    openChapter(next.id, 0, 0, 0);
+                    if (book != targetBook || generation != targetGen) return;
+                    List<ChapterRow> list = library.chapters(targetBook.id);
+                    ui.post(() -> {
+                        if (book != targetBook || generation != targetGen) return;
+                        chapters = list;
+                        chapterIndex = list.size() - 1;
+                        openChapter(next.id, 0, 0, 0);
+                    });
                 } catch (Exception e) {
-                    if (book == targetBook) error(e);
+                    ui.post(() -> {
+                        if (book == targetBook && generation == targetGen) error(e);
+                    });
                 }
             });
         }
     }
 
     void previousChapter() {
+        if (!isMainThread()) { ui.post(this::previousChapter); return; }
         if (chapterIndex > 0) openChapter(chapters.get(chapterIndex - 1).id, 0, 0, 0);
         else seekTo(0, 0, 0);
     }
@@ -2139,13 +2517,26 @@ public final class Playback extends Service {
         BookRow currentBook = book;
         ChapterRow currentChapter = chapter;
         if (currentBook == null || currentChapter == null) return;
-        library.setResume(currentBook.id, currentChapter.id, passageIndex, sentenceIndex, sentenceOffsetMs);
+        final int passage = passageIndex, sentence = sentenceIndex;
+        final long offset = sentenceOffsetMs;
+        try {
+            resumeWriter.execute(() -> {
+                try {
+                    library.setResume(currentBook.id, currentChapter.id, passage, sentence, offset);
+                } catch (RuntimeException ignored) {
+                    // Storage is closing during shutdown.
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // The service is shutting down.
+        }
     }
 
     void setVoice(String id) {
         if (id == null || id.isEmpty() || id.equals(voiceId)) return;
         if (!validVoice(id)) return;
         voiceId = id;
+        metadataDirty = true;
         prefs.put("voice", id);
         if (book != null) updateBookSetting("voiceId", id);
         if (playing) restart(true);
@@ -2158,6 +2549,7 @@ public final class Playback extends Service {
         invalidateSeeks();
         clearBlockedResume();
         mode = chosen;
+        metadataDirty = true;
         status = "";
         prefs.put("mode", chosen);
         if (book != null) updateBookSetting("mode", chosen);
@@ -2318,14 +2710,23 @@ public final class Playback extends Service {
 
     void refreshVoices() {
         sourceExec.execute(() -> {
-            refreshVoiceList();
-            publish();
+            List<Voice> voices = models.voices();
+            ui.post(() -> {
+                applyVoices(voices);
+                publish();
+            });
         });
     }
 
     private void refreshVoiceList() {
         List<Voice> voices = models.voices();
+        ui.post(() -> applyVoices(voices));
+    }
+
+    private void applyVoices(List<Voice> voices) {
+        if (destroyed) return;
         voiceList = voices;
+        metadataDirty = true;
         if (voiceId.isEmpty() && !voices.isEmpty()) voiceId = voices.get(0).id;
         boolean known = false;
         for (Voice voice : voices) if (voice.id.equals(voiceId)) known = true;
@@ -2352,10 +2753,67 @@ public final class Playback extends Service {
         return chapterIndex >= 0 && (chapterIndex + 1 < chapters.size() || book != null);
     }
 
-    private void ensureForeground() {
-        Notification notification = notification();
-        startForeground(NOTIFICATION, notification);
-        session.setActive(true);
+    private boolean ensureForeground() {
+        try {
+            startForeground(NOTIFICATION, notification());
+            foreground = true;
+            if (session != null) session.setActive(true);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w("ReadIt", "Cannot post foreground notification", e);
+            return false;
+        }
+    }
+
+    private boolean promoteForeground() {
+        if (foreground || inStartCommand) return ensureForeground();
+        try {
+            startForegroundService(new Intent(this, Playback.class).setAction(ACTION_START));
+        } catch (RuntimeException e) {
+            Log.w("ReadIt", "Cannot start playback service from background", e);
+            return false;
+        }
+        return ensureForeground();
+    }
+
+    private void leaveForeground(boolean detach) {
+        NotificationManager notifications = getSystemService(NotificationManager.class);
+        if (detach) {
+            if (notifications != null) {
+                try {
+                    notifications.notify(NOTIFICATION, notification());
+                } catch (RuntimeException ignored) {
+                    // The notification could not be refreshed; detach what is posted.
+                }
+            }
+            if (foreground) {
+                try {
+                    stopForeground(STOP_FOREGROUND_DETACH);
+                } catch (RuntimeException ignored) {
+                    // Already detached.
+                }
+                foreground = false;
+            }
+            return;
+        }
+        if (foreground) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } catch (RuntimeException ignored) {
+                // Already stopped.
+            }
+            foreground = false;
+        } else if (notifications != null) {
+            try {
+                notifications.cancel(NOTIFICATION);
+            } catch (RuntimeException ignored) {
+                // No posted notification.
+            }
+        }
+    }
+
+    private void detachForegroundNotification() {
+        leaveForeground(true);
     }
 
     private Notification notification() {
@@ -2370,16 +2828,17 @@ public final class Playback extends Service {
                 .setContentIntent(PendingIntent.getActivity(this, 0,
                         new Intent(this, Reader.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                         PendingIntent.FLAG_IMMUTABLE))
-                .setOngoing(playing);
+                .setOngoing(playing && !paused);
         builder.addAction(action(android.R.drawable.ic_media_previous, "Câu trước", ACTION_PREVIOUS, 1));
         builder.addAction(action(paused ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause,
                 paused ? "Phát" : "Tạm dừng", ACTION_TOGGLE, 2));
         builder.addAction(action(android.R.drawable.ic_media_next, "Câu sau", ACTION_NEXT, 3));
+        builder.addAction(action(android.R.drawable.ic_menu_close_clear_cancel, "Dừng", ACTION_STOP, 4));
         return builder.build();
     }
 
     private Notification.Action action(int icon, String title, String action, int code) {
-        PendingIntent pending = PendingIntent.getService(this, code,
+        PendingIntent pending = PendingIntent.getForegroundService(this, code,
                 new Intent(this, Playback.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon),
                 title, pending).build();
@@ -2387,10 +2846,24 @@ public final class Playback extends Service {
 
     private void updateSession() {
         if (book == null) return;
-        session.setMetadata(new MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, book.title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, book == null ? voiceName(voiceId) : narrationName())
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, chapter == null ? "" : chapter.title).build());
+        if (metadataDirty) {
+            String title = book.title == null ? "" : book.title;
+            String artist = narrationName();
+            String album = chapter == null ? "" : chapter.title;
+            if (!metadataBuilt || !Objects.equals(title, metadataTitle)
+                    || !Objects.equals(artist, metadataArtist)
+                    || !Objects.equals(album, metadataAlbum)) {
+                session.setMetadata(new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                        .putString(MediaMetadata.METADATA_KEY_ALBUM, album).build());
+                metadataTitle = title;
+                metadataArtist = artist;
+                metadataAlbum = album;
+                metadataBuilt = true;
+            }
+            metadataDirty = false;
+        }
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
                 | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_NEXT
                 | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_FAST_FORWARD
@@ -2403,12 +2876,16 @@ public final class Playback extends Service {
     }
 
     @Override public void onDestroy() {
+        destroyed = true;
         listener = null;
         generation++;
+        loading = false;
         playing = false;
         paused = false;
+        focusPaused = false;
         idleReleased = false;
         cancelIdleRelease();
+        ui.removeCallbacks(sleepCheck);
         synchronized (pauseLock) { pauseLock.notifyAll(); }
         invalidateSeeks();
         seekExec.shutdownNow();
@@ -2416,7 +2893,13 @@ public final class Playback extends Service {
         releaseEngine();
         music.close();
         abandonFocus();
-        if (wake.isHeld()) wake.release();
+        releaseWake();
+        leaveForeground(false);
+        try {
+            ((Application) getApplication()).unregisterActivityLifecycleCallbacks(activityWatcher);
+        } catch (IllegalArgumentException ignored) {
+            // Not registered.
+        }
         try {
             getApplicationContext().unregisterComponentCallbacks(memoryWatcher);
         } catch (IllegalArgumentException ignored) {
@@ -2433,6 +2916,8 @@ public final class Playback extends Service {
         prefetch.shutdownNow();
         translateRetry.shutdownNow();
         sourceExec.shutdownNow();
+        resumeWriter.shutdown();
+        streamCloser.shutdown();
         cleanup.shutdown();
         super.onDestroy();
     }

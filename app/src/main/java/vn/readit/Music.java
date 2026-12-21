@@ -25,6 +25,7 @@ final class Music {
     private float duckedTarget;
     private float currentGain;
     private boolean narrationActive, duckingEnabled = true, loop = true, wanted, closed;
+    private boolean prepared;
     private Runnable fade;
 
     Music(Context context) {
@@ -121,6 +122,8 @@ final class Music {
             if (playlist.isEmpty()) return;
             if (player == null) {
                 startTrack(index);
+            } else if (!prepared) {
+                // prepareAsync() is still running; onPrepared will start because wanted is true.
             } else if (!player.isPlaying()) {
                 player.start();
                 fadeTo(target());
@@ -134,7 +137,13 @@ final class Music {
             if (fade != null) handler.removeCallbacks(fade);
             if (player != null) {
                 fadeTo(0f, () -> {
-                    if (player != null && !wanted) player.pause();
+                    if (player != null && prepared && !wanted) {
+                        try {
+                            player.pause();
+                        } catch (IllegalStateException ignored) {
+                            // The player was released while fading out.
+                        }
+                    }
                 });
             }
         });
@@ -159,34 +168,73 @@ final class Music {
         MediaPlayer created = new MediaPlayer();
         created.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+        created.setOnPreparedListener(mp -> {
+            if (closed || player != mp) return;
+            prepared = true;
+            if (!wanted) return;
+            try {
+                mp.start();
+            } catch (IllegalStateException e) {
+                return;
+            }
+            currentGain = 0f;
+            try {
+                mp.setVolume(0f, 0f);
+            } catch (IllegalStateException ignored) {
+                // The player was released while preparing.
+            }
+            fadeTo(target());
+        });
         created.setOnCompletionListener(mp -> {
-            if (closed) return;
+            if (closed || player != mp) return;
+            if (!wanted) {
+                wanted = false;
+                return;
+            }
             if (loop || index + 1 < playlist.size()) {
                 int next = index + 1 < playlist.size() ? index + 1 : 0;
-                if (wanted) startTrack(next);
+                handler.post(() -> {
+                    if (!closed && wanted && player == mp) startTrack(next);
+                });
             } else {
                 wanted = false;
             }
         });
         created.setOnErrorListener((mp, what, extra) -> {
-            if (wanted && index + 1 < playlist.size()) startTrack(index + 1);
-            else wanted = false;
+            if (closed || player != mp) return true;
+            if (wanted && index + 1 < playlist.size()) {
+                int next = index + 1;
+                handler.post(() -> {
+                    if (!closed && wanted && player == mp) startTrack(next);
+                    else if (player == mp) release();
+                });
+            } else {
+                wanted = false;
+                handler.post(() -> {
+                    if (player == mp) release();
+                });
+            }
             return true;
         });
         try {
             created.setDataSource(context, playlist.get(index));
-            created.prepare();
         } catch (Exception e) {
             created.release();
             player = null;
+            prepared = false;
             if (wanted && index + 1 < playlist.size()) startTrack(index + 1);
             return;
         }
         player = created;
+        prepared = false;
         currentGain = 0f;
-        player.setVolume(0f, 0f);
-        player.start();
-        fadeTo(target());
+        created.setVolume(0f, 0f);
+        try {
+            created.prepareAsync();
+        } catch (RuntimeException e) {
+            release();
+            if (wanted && index + 1 < playlist.size()) startTrack(index + 1);
+        }
     }
 
     private void fadeTo(float target) {
@@ -199,15 +247,27 @@ final class Music {
         fade = new Runnable() {
             @Override public void run() {
                 if (player == null) return;
+                if (!prepared) {
+                    currentGain = 0f;
+                    return;
+                }
                 if (Math.abs(currentGain - duckedTarget) < 0.02f) {
                     currentGain = duckedTarget;
-                    player.setVolume(currentGain, currentGain);
+                    try {
+                        player.setVolume(currentGain, currentGain);
+                    } catch (IllegalStateException ignored) {
+                        return;
+                    }
                     if (done != null) done.run();
                     return;
                 }
                 float delta = duckedTarget > currentGain ? 0.05f : -0.05f;
                 currentGain = Math.max(0f, Math.min(1f, currentGain + delta));
-                player.setVolume(currentGain, currentGain);
+                try {
+                    player.setVolume(currentGain, currentGain);
+                } catch (IllegalStateException ignored) {
+                    return;
+                }
                 handler.postDelayed(this, STEP_MS);
             }
         };
@@ -224,6 +284,7 @@ final class Music {
             player.release();
             player = null;
         }
+        prepared = false;
         currentGain = 0f;
     }
 
