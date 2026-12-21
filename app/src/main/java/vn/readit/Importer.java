@@ -118,9 +118,7 @@ final class Importer {
         org.json.JSONObject settings = lib.settings(book);
         String next = settings.optString("nextUrl", "");
         if (next.isEmpty()) return null;
-        if (!Book.allowedNextUrl(book.source, next))
-            throw new IOException("The next chapter link is outside this book's website.");
-        Book page = Book.web(next);
+        Book page = Book.webNext(next, book.source);
         String normalized = Passages.normalize(page.text);
         if (normalized.isEmpty()) throw new IOException("The next page has no readable text.");
         Library.ChapterRow chapter = lib.addChapter(book.id, chapters.size(), page.title, next, normalized);

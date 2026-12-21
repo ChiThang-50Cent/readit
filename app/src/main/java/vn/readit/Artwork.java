@@ -51,12 +51,13 @@ final class Artwork {
             if (volume.find()) source = "https://tensurafan.github.io/read/v" + volume.group(1);
         }
         if (!Book.isHttpsUrl(source)) return false;
-        String[] urls = Book.artwork(source);
-        if (urls == null) return false;
+        Book.ArtworkLinks links = Book.artworkLinks(source);
+        if (links == null) return false;
+        String siteHost = links.siteHost;
         boolean changed = false;
-        if ((book.cover == null || book.cover.isEmpty()) && urls[0] != null) {
+        if ((book.cover == null || book.cover.isEmpty()) && links.cover != null) {
             File target = new File(new File(context.getFilesDir(), "covers"), book.id + ".img");
-            boolean cover = download(urls[0], target);
+            boolean cover = download(links.cover, target, siteHost);
             if (cover) {
                 library.updateBookDetails(book.id, book.title, book.author, "covers/" + book.id + ".img");
                 book.cover = "covers/" + book.id + ".img";
@@ -64,9 +65,9 @@ final class Artwork {
             }
         }
         File hero = new File(new File(context.getFilesDir(), "artwork"), book.id + ".img");
-        if (urls[1] != null && !hero.isFile() && !urls[1].equals(urls[0])) {
-            if (download(urls[1], hero)) changed = true;
-        } else if (urls[1] != null && !hero.isFile() && urls[1].equals(urls[0])) {
+        if (links.hero != null && !hero.isFile() && !links.hero.equals(links.cover)) {
+            if (download(links.hero, hero, siteHost)) changed = true;
+        } else if (links.hero != null && !hero.isFile() && links.hero.equals(links.cover)) {
             File cover = cover(context, book);
             if (cover != null && cover.isFile()) {
                 copy(cover, hero);
@@ -78,6 +79,13 @@ final class Artwork {
 
     /** Downloads one image into the cache. Returns true only when a decodable image was stored. */
     static boolean download(String url, File target) {
+        return download(url, target, null);
+    }
+
+    /**
+     * Downloads a page-chosen image; every redirect hop must stay on the source page's site.
+     */
+    static boolean download(String url, File target, String sameSiteHost) {
         if (url == null || url.isEmpty()) return false;
         File directory = target.getParentFile();
         if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) return false;
@@ -98,7 +106,9 @@ final class Artwork {
                     connection.disconnect();
                     connection = null;
                     if (location == null || location.trim().isEmpty() || hop == 8) return false;
-                    current = Book.resolvePublicHttps(current, location);
+                    String next = Book.resolvePublicHttps(current, location);
+                    if (sameSiteHost != null && !Book.sameSite(sameSiteHost, Book.hostOf(next))) return false;
+                    current = next;
                     continue;
                 }
                 if (status < 200 || status >= 300) return false;

@@ -6,8 +6,13 @@ cd "$(dirname "$0")/../../.."
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 platform=$sdk/platforms/android-36/android.jar
 ort=build/dep/ort.jar
+jsoup=build/dep/jsoup.jar
 if [[ ! -s $ort ]]; then
     echo "Run ./build.sh first (missing $ort)" >&2
+    exit 1
+fi
+if [[ ! -s $jsoup || ! -d build/classes ]]; then
+    echo "Run ./build.sh first (missing build outputs)" >&2
     exit 1
 fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readit-turbo-XXXXXX")
@@ -23,10 +28,12 @@ cp app/src/main/java/vn/readit/Turbo.java \
    app/src/main/java/vn/readit/Passages.java \
    tools/tests/TurboNpzTest.java \
    tools/tests/TurboTextTest.java \
-   tools/tests/TurboBpeTest.java "$tmp/src/vn/readit/"
+   tools/tests/TurboBpeTest.java \
+   tools/tests/BookSiteTest.java "$tmp/src/vn/readit/"
 javac -encoding UTF-8 -source 17 -target 17 -Xlint:-options -proc:none \
-    -classpath "$platform:$ort" -d "$tmp/classes" \
+    -classpath "build/classes:$platform:$ort:$jsoup" -d "$tmp/classes" \
     $(find "$tmp/src" -name '*.java' | sort)
-java -cp "$tmp/classes:$platform:$ort" vn.readit.TurboNpzTest
-java -cp "$tmp/classes:$platform:$ort" vn.readit.TurboTextTest
-java -cp "$tmp/classes:$platform:$ort" vn.readit.TurboBpeTest
+java -cp "$tmp/classes:build/classes:$platform:$ort:$jsoup" vn.readit.TurboNpzTest
+java -cp "$tmp/classes:build/classes:$platform:$ort:$jsoup" vn.readit.TurboTextTest
+java -cp "$tmp/classes:build/classes:$platform:$ort:$jsoup" vn.readit.TurboBpeTest
+java -cp "$tmp/classes:build/classes:$platform:$ort:$jsoup" vn.readit.BookSiteTest

@@ -94,13 +94,27 @@ public final class Book {
 
     /** Fetches one page only. Call again with next to load another chapter. */
     public static Book web(String url) throws IOException {
+        return webFrom(url, null);
+    }
+
+    /**
+     * Fetches a page-chosen next chapter. The initial URL and every redirect hop must stay
+     * on the source book's site.
+     */
+    static Book webNext(String url, String sourceUrl) throws IOException {
+        if (!allowedNextUrl(sourceUrl, url))
+            throw new IOException("The next chapter link is outside this book's website.");
+        return webFrom(url, hostOf(sourceUrl));
+    }
+
+    private static Book webFrom(String url, String sameSiteHost) throws IOException {
         if (!isWebUrl(url)) throw new IOException("Use an HTTPS link.");
         try {
             URI address = URI.create(url);
             if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
-                return slimeReader(address.getPath().split("/", 4)[2]);
+                return slimeReader(address.getPath().split("/", 4)[2], sameSiteHost);
             }
-            Page page = fetchPage(url, 20000, MAX_ENTRY);
+            Page page = fetchPage(url, 20000, MAX_ENTRY, sameSiteHost);
             Document doc = page.doc;
             String actualUrl = page.url;
             String next = findNext(doc, actualUrl);
@@ -118,16 +132,17 @@ public final class Book {
     }
 
     // Slime Reader serves a 404 JavaScript shell. Its public catalog maps each route to a volume template.
-    private static Book slimeReader(String id) throws IOException {
+    private static Book slimeReader(String id, String sameSiteHost) throws IOException {
         String origin = "https://tensurafan.github.io";
         try {
-            JSONArray volumes = new JSONArray(fetchText(origin + "/ln/volumes.json", 15000, MAX_ENTRY));
+            JSONArray volumes = new JSONArray(fetchText(origin + "/ln/volumes.json", 15000, MAX_ENTRY,
+                    sameSiteHost));
             for (int i=0; i<volumes.length(); i++) {
                 JSONObject entry = volumes.getJSONObject(i);
                 if (!id.equals(entry.optString("id"))) continue;
                 String path = entry.getString("path");
                 if (!path.startsWith("/ln/")) throw new IOException("Invalid volume link.");
-                Page page = fetchPage(origin + path, 25000, MAX_ENTRY);
+                Page page = fetchPage(origin + path, 25000, MAX_ENTRY, sameSiteHost);
                 Document doc = page.doc;
                 for (Element term : doc.select("span[data-term]")) {
                     String name = term.attr("data-term");
@@ -157,15 +172,33 @@ public final class Book {
             throw new IOException("This volume is not in Slime Reader.");
         } catch (JSONException e) { throw new IOException("Could not load the Slime Reader catalog.", e); }
     }
+
+    static final class ArtworkLinks {
+        final String cover, hero, siteHost;
+
+        ArtworkLinks(String cover, String hero, String siteHost) {
+            this.cover = cover;
+            this.hero = hero;
+            this.siteHost = siteHost;
+        }
+    }
+
     /** Resolves the source page and returns {cover, hero} image URLs without downloading the text. */
     public static String[] artwork(String url) throws IOException {
-        if (!isWebUrl(url)) return new String[]{null, null};
+        ArtworkLinks links = artworkLinks(url);
+        return new String[]{links.cover, links.hero};
+    }
+
+    /** Resolves the source page and returns its image URLs plus the page's final site host. */
+    static ArtworkLinks artworkLinks(String url) throws IOException {
+        if (!isWebUrl(url)) return new ArtworkLinks(null, null, null);
         try {
             URI address = URI.create(url);
             if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
                 String id = address.getPath().split("/", 4)[2];
                 String origin = "https://tensurafan.github.io";
-                JSONArray volumes = new JSONArray(fetchText(origin + "/ln/volumes.json", 15000, MAX_ENTRY));
+                JSONArray volumes = new JSONArray(fetchText(origin + "/ln/volumes.json", 15000, MAX_ENTRY,
+                        null));
                 for (int i = 0; i < volumes.length(); i++) {
                     JSONObject entry = volumes.getJSONObject(i);
                     if (!id.equals(entry.optString("id"))) continue;
@@ -174,12 +207,14 @@ public final class Book {
                     // Read just the head of the volume page: the cover and first illustration
                     // appear near the top and a full DOM parse is needlessly expensive here.
                     String html = head(origin + path, 700_000);
-                    return slimeImages(html, origin + path);
+                    String[] images = slimeImages(html, origin + path);
+                    return new ArtworkLinks(images[0], images[1], URI.create(origin + path).getHost());
                 }
-                return new String[]{null, null};
+                return new ArtworkLinks(null, null, null);
             }
-            Page page = fetchPage(url, 20000, MAX_ENTRY);
-            return images(page.doc, page.url);
+            Page page = fetchPage(url, 20000, MAX_ENTRY, null);
+            String[] images = images(page.doc, page.url);
+            return new ArtworkLinks(images[0], images[1], hostOf(page.url));
         } catch (JSONException | IllegalArgumentException e) {
             throw new IOException("Could not read the artwork from this link.", e);
         }
@@ -430,7 +465,12 @@ public final class Book {
         return out.toByteArray();
     }
 
-    private static final java.util.Set<String> MULTI_SUFFIX = java.util.Set.of(
+    /**
+     * Curated public/private suffix list. A host whose suffix is missing from this list has
+     * no assumed registrable domain: same-site checks then fall back to exact host / exact
+     * source subdomain instead of guessing the last two labels.
+     */
+    private static final java.util.Set<String> KNOWN_SUFFIXES = java.util.Set.of(
             "ac.uk", "co.uk", "gov.uk", "ltd.uk", "me.uk", "net.uk", "nhs.uk", "org.uk",
             "com.au", "net.au", "org.au", "edu.au", "gov.au", "asn.au", "id.au",
             "co.nz", "net.nz", "org.nz", "govt.nz", "ac.nz",
@@ -459,7 +499,10 @@ public final class Book {
             "github.io", "pages.dev", "netlify.app", "vercel.app", "blogspot.com",
             "wordpress.com", "herokuapp.com", "appspot.com", "cloudfront.net",
             "azurewebsites.net", "firebaseapp.com", "web.app", "onrender.com", "fly.dev",
-            "railway.app", "glitch.me", "neocities.org", "wixsite.com", "weebly.com");
+            "railway.app", "glitch.me", "neocities.org", "wixsite.com", "weebly.com",
+            "s3.amazonaws.com", "storage.googleapis.com", "blob.core.windows.net",
+            "workers.dev", "gitlab.io", "readthedocs.io", "surge.sh", "now.sh",
+            "codeberg.page", "deno.dev", "pages.cloudflare.com");
 
     private static boolean isWebUrl(String value) {
         return isHttpsUrl(value);
@@ -521,31 +564,67 @@ public final class Book {
     }
 
     static boolean sameSite(String sourceHost, String targetHost) {
-        if (sourceHost == null || targetHost == null) return false;
-        String source = registrableDomain(sourceHost.toLowerCase(Locale.ROOT));
-        String target = registrableDomain(targetHost.toLowerCase(Locale.ROOT));
-        return source != null && source.equals(target);
+        String source = normalizeHost(sourceHost);
+        String target = normalizeHost(targetHost);
+        if (source == null || target == null) return false;
+        if (source.equals(target)) return true;
+        // The target may be a subdomain of the exact source host even when we do not know
+        // the public suffix (for example an intranet or an unlisted hosting suffix).
+        if (target.endsWith("." + source)) return true;
+        String sourceDomain = registrableDomain(source);
+        String targetDomain = registrableDomain(target);
+        return sourceDomain != null && sourceDomain.equals(targetDomain);
     }
 
+    private static String normalizeHost(String host) {
+        if (host == null) return null;
+        String value = host.trim().toLowerCase(Locale.ROOT);
+        if (value.startsWith("[") && value.endsWith("]") && value.length() > 2)
+            value = value.substring(1, value.length() - 1);
+        while (value.endsWith(".")) value = value.substring(0, value.length() - 1);
+        if (value.isEmpty() || value.contains("..") || value.indexOf('/') >= 0
+                || value.indexOf('@') >= 0) return null;
+        return value;
+    }
+
+    static String hostOf(String url) throws IOException {
+        return webUri(url).getHost();
+    }
+
+    /**
+     * Returns eTLD+1 only when a suffix from {@link #KNOWN_SUFFIXES} matches the host.
+     * Unknown suffixes return null so {@link #sameSite} stays on the strict exact-host
+     * fallback; never infer a site from the last two labels alone.
+     */
     private static String registrableDomain(String host) {
         String[] parts = host.split("\\.");
-        if (parts.length <= 1) return host;
-        int suffixLabels = parts.length >= 2
-                && MULTI_SUFFIX.contains(parts[parts.length - 2] + "." + parts[parts.length - 1]) ? 2 : 1;
-        if (parts.length <= suffixLabels) return host;
-        int start = parts.length - suffixLabels - 1;
-        StringBuilder out = new StringBuilder();
-        for (int i = start; i < parts.length; i++) {
-            if (i > start) out.append('.');
-            out.append(parts[i]);
+        if (parts.length <= 1) return null;
+        for (int i = 0; i < parts.length; i++) {
+            StringBuilder suffix = new StringBuilder();
+            for (int j = i; j < parts.length; j++) {
+                if (j > i) suffix.append('.');
+                suffix.append(parts[j]);
+            }
+            if (!KNOWN_SUFFIXES.contains(suffix.toString())) continue;
+            // The host itself is a public suffix, or only a single TLD matched: no safe
+            // registrable domain can be derived from this list.
+            if (i == 0 || i >= parts.length - 1) return null;
+            return parts[i - 1] + "." + suffix;
         }
-        return out.toString();
+        return null;
     }
 
     private static boolean isPublicHost(String host) throws IOException {
         String lower = host.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("[") && lower.endsWith("]") && lower.length() > 2)
+            lower = lower.substring(1, lower.length() - 1);
         if (lower.equals("localhost") || lower.endsWith(".localhost") || lower.endsWith(".local")
                 || lower.endsWith(".internal") || lower.endsWith(".home.arpa")) return false;
+        // Validation resolves the name once; the HTTP stack resolves it again when opening
+        // the socket, so a DNS-rebinding attacker could answer with a public address here
+        // and a private one at connect time. Closing that TOCTOU gap would require pinning
+        // the TCP connection to a validated InetAddress while preserving Host/SNI, which
+        // plain HttpsURLConnection on Android does not expose without a custom stack/library.
         InetAddress[] addresses;
         try {
             addresses = InetAddress.getAllByName(lower);
@@ -619,7 +698,7 @@ public final class Book {
         }
     }
 
-    private static Fetch fetch(String url, int timeoutMs, int maxBytes) throws IOException {
+    private static Fetch fetch(String url, int timeoutMs, int maxBytes, String sameSiteHost) throws IOException {
         String current = requirePublicHttps(url);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             HttpURLConnection connection = open(current, timeoutMs);
@@ -630,7 +709,10 @@ public final class Book {
                     if (location == null || location.trim().isEmpty())
                         throw new IOException("The website redirected to an invalid address.");
                     if (hop == MAX_REDIRECTS) throw new IOException("Too many redirects.");
-                    current = resolvePublicHttps(current, location);
+                    String next = resolvePublicHttps(current, location);
+                    if (sameSiteHost != null && !sameSite(sameSiteHost, hostOf(next)))
+                        throw new IOException("The website redirected outside its site.");
+                    current = next;
                     continue;
                 }
                 if (status != 200) throw new IOException("The website returned HTTP " + status);
@@ -643,12 +725,14 @@ public final class Book {
         throw new IOException("Too many redirects.");
     }
 
-    private static String fetchText(String url, int timeoutMs, int maxBytes) throws IOException {
-        return new String(fetch(url, timeoutMs, maxBytes).bytes, StandardCharsets.UTF_8);
+    private static String fetchText(String url, int timeoutMs, int maxBytes, String sameSiteHost)
+            throws IOException {
+        return new String(fetch(url, timeoutMs, maxBytes, sameSiteHost).bytes, StandardCharsets.UTF_8);
     }
 
-    private static Page fetchPage(String url, int timeoutMs, int maxBytes) throws IOException {
-        Fetch fetched = fetch(url, timeoutMs, maxBytes);
+    private static Page fetchPage(String url, int timeoutMs, int maxBytes, String sameSiteHost)
+            throws IOException {
+        Fetch fetched = fetch(url, timeoutMs, maxBytes, sameSiteHost);
         Document doc = Jsoup.parse(new ByteArrayInputStream(fetched.bytes),
                 charset(fetched.contentType), fetched.finalUrl);
         return new Page(doc, fetched.finalUrl);
