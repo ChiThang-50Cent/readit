@@ -84,6 +84,10 @@ public final class Reader extends Activity {
     private static final int LIBRARY = 0, DOWNLOADS = 1, SETTINGS = 2, BOOK = 3, READER = 4, PLAYER = 5,
             SETTINGS_SHEET = 6;
     private static final int DOWNLOAD_FILTER_ALL = 0, DOWNLOAD_FILTER_ACTIVE = 1;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService OPERATION_EXECUTOR = Executors.newSingleThreadExecutor(
+            runnable -> new Thread(runnable, "readit-operations"));
+    private static final List<BackgroundOperation> OPERATIONS = new ArrayList<>();
 
     private Playback player;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -309,6 +313,7 @@ public final class Reader extends Activity {
                 pasteDraftText = "";
                 importPaste(title, text);
             }
+            bindOperations();
         }
         @Override public void onServiceDisconnected(android.content.ComponentName name) { player = null; }
     };
@@ -329,6 +334,7 @@ public final class Reader extends Activity {
         } else if (screen == LIBRARY || screen == BOOK || screen == SETTINGS) {
             show(screen);
         }
+        bindOperations();
     }
 
     @Override protected void onStop() {
@@ -391,8 +397,150 @@ public final class Reader extends Activity {
 
     /** Posts a background result to the UI, dropping it when the Activity is no longer alive. */
     private void post(Runnable result) {
-        handler.post(() -> {
-            if (alive()) result.run();
+        post(this, result);
+    }
+
+    /** Alive-guarded UI post shared with helpers outside Reader (for example Models). */
+    static void post(Activity activity, Runnable result) {
+        if (activity == null || result == null) return;
+        MAIN.post(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed()) result.run();
+        });
+    }
+
+    private interface OperationBody {
+        Object run(BackgroundOperation op) throws Exception;
+    }
+
+    private static final class BackgroundOperation {
+        final String title, message, cancelMessage;
+        final boolean cancelable;
+        final java.util.concurrent.atomic.AtomicBoolean cancelled =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final OperationBody body;
+        final java.util.function.BiConsumer<Reader, Object> onSuccess;
+        final java.util.function.BiConsumer<Reader, Throwable> onError;
+        volatile Object result;
+        volatile Throwable failure;
+        volatile boolean cancelledByUser;
+        boolean finished;
+        Reader host;
+        AlertDialog dialog;
+
+        BackgroundOperation(String title, String message, boolean cancelable, String cancelMessage,
+                            OperationBody body,
+                            java.util.function.BiConsumer<Reader, Object> onSuccess,
+                            java.util.function.BiConsumer<Reader, Throwable> onError) {
+            this.title = title;
+            this.message = message;
+            this.cancelable = cancelable;
+            this.cancelMessage = cancelMessage;
+            this.body = body;
+            this.onSuccess = onSuccess;
+            this.onError = onError;
+        }
+    }
+
+    /**
+     * Starts a user-visible mutation on the process-wide executor so it survives Activity
+     * recreation. Progress and results follow the currently attached alive Activity.
+     */
+    private void runOperation(String title, String message, boolean cancelable, String cancelMessage,
+                              OperationBody body,
+                              java.util.function.BiConsumer<Reader, Object> onSuccess,
+                              java.util.function.BiConsumer<Reader, Throwable> onError) {
+        BackgroundOperation op = new BackgroundOperation(title, message, cancelable, cancelMessage,
+                body, onSuccess, onError);
+        op.host = this;
+        OPERATIONS.add(op);
+        showOperationProgress(op);
+        OPERATION_EXECUTOR.execute(() -> {
+            Object result = null;
+            Throwable failure = null;
+            boolean cancelled = false;
+            try {
+                result = body.run(op);
+            } catch (java.util.concurrent.CancellationException e) {
+                cancelled = true;
+            } catch (Exception e) {
+                failure = e;
+            }
+            op.result = result;
+            op.failure = failure;
+            op.cancelledByUser = cancelled;
+            MAIN.post(() -> completeOperation(op));
+        });
+    }
+
+    private void showOperationProgress(BackgroundOperation op) {
+        if (!alive() || player == null || op.dialog != null) return;
+        op.host = this;
+        if (op.cancelable) {
+            if (op.cancelled.get()) op.dialog = showProgress(op.title, "Đang hủy…");
+            else op.dialog = showProgress(op.title, op.message, "Hủy", () -> op.cancelled.set(true));
+        } else {
+            op.dialog = showProgress(op.title, op.message);
+        }
+    }
+
+    private void dismissOperationProgress(BackgroundOperation op) {
+        AlertDialog dialog = op.dialog;
+        op.dialog = null;
+        if (dialog != null) dismissProgress(dialog);
+    }
+
+    private static void completeOperation(BackgroundOperation op) {
+        op.finished = true;
+        Reader host = op.host;
+        if (host != null && !host.alive()) {
+            host.dismissOperationProgress(op);
+            op.host = null;
+            host = null;
+        }
+        if (host == null) return;
+        if (!host.started) return;
+        host.dismissOperationProgress(op);
+        OPERATIONS.remove(op);
+        host.applyOperationResult(op);
+    }
+
+    private static void detachOperations(Reader activity) {
+        for (BackgroundOperation op : new ArrayList<>(OPERATIONS)) {
+            if (op.host != activity) continue;
+            activity.dismissOperationProgress(op);
+            op.host = null;
+        }
+    }
+
+    private void bindOperations() {
+        if (!alive() || player == null) return;
+        for (BackgroundOperation op : new ArrayList<>(OPERATIONS)) {
+            if (op.host != null && op.host != this && op.host.alive()) continue;
+            if (op.finished) {
+                if (op.host == null || !op.host.alive()) op.host = this;
+                completeOperation(op);
+            } else if (op.host == null || op.host != this) {
+                op.host = this;
+                showOperationProgress(op);
+            }
+        }
+    }
+
+    private void applyOperationResult(BackgroundOperation op) {
+        if (op.cancelledByUser) {
+            if (op.cancelMessage != null) Ui.toast(this, op.cancelMessage);
+        } else if (op.failure != null) {
+            if (op.onError != null) op.onError.accept(this, op.failure);
+            else Ui.toast(this, errorText(op.failure));
+        } else if (op.onSuccess != null) {
+            op.onSuccess.accept(this, op.result);
+        }
+    }
+
+    private static void postOperationProgress(BackgroundOperation op, java.util.function.Consumer<Reader> action) {
+        MAIN.post(() -> {
+            Reader host = op.host;
+            if (host != null && host.alive()) action.accept(host);
         });
     }
 
@@ -1743,50 +1891,43 @@ public final class Reader extends Activity {
     private void fetchNext(Library.BookRow book) {
         if (player == null || player.library == null) return;
         final Library lib = player.library;
-        AlertDialog progress = showProgress("Đang tải chương tiếp theo", "Đang tải chương tiếp theo…");
-        io(() -> {
-            try {
-                Library.ChapterRow chapter = Importer.addNextChapter(lib, book);
-                post(() -> {
-                    dismissProgress(progress);
-                    if (chapter == null) Ui.toast(this, "Không có chương tiếp theo.");
-                    show(BOOK);
-                });
-            } catch (Exception e) {
-                post(() -> {
-                    dismissProgress(progress);
-                    Ui.toast(this, errorText(e));
-                });
-            }
-        });
+        runOperation("Đang tải chương tiếp theo", "Đang tải chương tiếp theo…", false, null,
+                op -> Importer.addNextChapter(lib, book),
+                (activity, result) -> {
+                    if (result == null) Ui.toast(activity, "Không có chương tiếp theo.");
+                    activity.show(BOOK);
+                },
+                (activity, error) -> Ui.toast(activity, activity.errorText(error)));
     }
 
     private void deleteBook(Library.BookRow book) {
-        Ui.confirm(this, "Xóa " + shortBookTitle(book) + "?",
+        String name = shortBookTitle(book);
+        Ui.confirm(this, "Xóa " + name + "?",
                 "Sách, bản dịch và âm thanh của sách sẽ bị xóa.", "Xóa", () -> {
                     if (player == null || player.library == null) return;
                     final Library lib = player.library;
                     final long bookId = book.id;
                     final android.content.Context app = getApplicationContext();
                     if (player.book != null && player.book.id == bookId) player.closeBook();
-                    io(() -> {
-                        try {
-                            for (Library.JobRow job : lib.jobs()) {
-                                if (job.bookId == bookId) Downloads.cancel(app, lib, job.id);
-                            }
-                            lib.deleteBook(bookId);
-                            post(() -> {
-                                if (screen == READER && (player == null || player.book == null)) show(LIBRARY);
-                                else if (screen == BOOK && screenBook == bookId) show(LIBRARY);
-                                else if (screen == LIBRARY || screen == DOWNLOADS) show(screen);
-                                Ui.toast(this, "Đã xóa sách.");
-                            });
-                        } catch (Exception e) {
-                            post(() -> {
-                                Ui.toast(this, errorText(e));
-                            });
-                        }
-                    });
+                    runOperation("Đang xóa sách", "Đang xóa " + name + "…", false, null,
+                            op -> {
+                                for (Library.JobRow job : lib.jobs()) {
+                                    if (job.bookId == bookId) Downloads.cancel(app, lib, job.id);
+                                }
+                                lib.deleteBook(bookId);
+                                return null;
+                            },
+                            (activity, result) -> {
+                                if (activity.screen == READER
+                                        && (activity.player == null || activity.player.book == null))
+                                    activity.show(LIBRARY);
+                                else if (activity.screen == BOOK && activity.screenBook == bookId)
+                                    activity.show(LIBRARY);
+                                else if (activity.screen == LIBRARY || activity.screen == DOWNLOADS)
+                                    activity.show(activity.screen);
+                                Ui.toast(activity, "Đã xóa sách.");
+                            },
+                            (activity, error) -> Ui.toast(activity, activity.errorText(error)));
                 });
     }
 
@@ -7135,27 +7276,21 @@ public final class Reader extends Activity {
         if (player == null || player.library == null) return;
         final Library lib = player.library;
         final android.content.Context app = getApplicationContext();
-        AlertDialog progress = showProgress(export ? "Đang xuất" : "Đang nhập",
-                export ? "Đang ghi tệp lưu trữ…" : "Đang đọc tệp lưu trữ…");
-        io(() -> {
-            try {
-                if (export) Transfer.export(app, lib, uri);
-                else {
-                    int imported = Transfer.importZip(app, lib, uri);
-                    post(() -> Ui.toast(this, imported + " bản dịch đã được nhập."));
-                }
-                post(() -> {
-                    dismissProgress(progress);
-                    Ui.toast(this, export ? "Xuất hoàn tất." : "Nhập hoàn tất.");
-                    show(SETTINGS);
-                });
-            } catch (Exception e) {
-                post(() -> {
-                    dismissProgress(progress);
-                    Ui.toast(this, errorText(e));
-                });
-            }
-        });
+        runOperation(export ? "Đang xuất" : "Đang nhập",
+                export ? "Đang ghi tệp lưu trữ…" : "Đang đọc tệp lưu trữ…", false, null,
+                op -> {
+                    if (export) {
+                        Transfer.export(app, lib, uri);
+                        return null;
+                    }
+                    return Transfer.importZip(app, lib, uri);
+                },
+                (activity, result) -> {
+                    if (!export) Ui.toast(activity, (Integer) result + " bản dịch đã được nhập.");
+                    Ui.toast(activity, export ? "Xuất hoàn tất." : "Nhập hoàn tất.");
+                    activity.show(SETTINGS);
+                },
+                (activity, error) -> Ui.toast(activity, activity.errorText(error)));
     }
 
     private void bookmarksDialog(Library.BookRow book) {
@@ -7267,14 +7402,10 @@ public final class Reader extends Activity {
     private void importLink(String prefill) {
         Ui.promptAction(this, "Nhập từ liên kết", "https://…", prefill, false, false, "Nhập",
                 value -> value.matches("(?i)https?://\\S+"), "Dán liên kết HTTP hoặc HTTPS.",
-                value -> {
-                    final java.util.concurrent.atomic.AtomicBoolean cancelled =
-                            new java.util.concurrent.atomic.AtomicBoolean();
-                    runImport("Đang nhập liên kết", lib -> Importer.url(lib, value, (done, total, detail) ->
-                            post(() -> {
-                                if (detail != null) Ui.toast(this, detail);
-                            }), cancelled::get), "Hủy", () -> cancelled.set(true));
-                });
+                value -> runImport("Đang nhập liên kết", (lib, op) -> Importer.url(lib, value,
+                        (done, total, detail) -> postOperationProgress(op, activity -> {
+                            if (detail != null) Ui.toast(activity, detail);
+                        }), op.cancelled::get), true));
     }
 
     private void pickImportFile() {
@@ -7332,7 +7463,8 @@ public final class Reader extends Activity {
             pasteDraftOpen = false;
             if (ref[0] != null) ref[0].dismiss();
             runImport("Đang nhập văn bản",
-                    lib -> Importer.pasted(lib, name.isEmpty() ? "Văn bản đã dán" : name, value));
+                    (lib, op) -> Importer.pasted(lib, name.isEmpty() ? "Văn bản đã dán" : name, value),
+                    false);
         });
         LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -7352,51 +7484,40 @@ public final class Reader extends Activity {
     }
 
     private interface ImportTask {
-        Importer.Result run(Library lib) throws Exception;
+        Importer.Result run(Library lib, BackgroundOperation op) throws Exception;
     }
 
     private void runImport(String label, ImportTask task) {
-        runImport(label, task, null, null);
+        runImport(label, task, false);
     }
 
-    private void runImport(String label, ImportTask task, String cancelLabel, Runnable onCancel) {
-        if (player == null) return;
-        if (player.library == null) return;
+    private void runImport(String label, ImportTask task, boolean cancelable) {
+        if (player == null || player.library == null) return;
         final Library lib = player.library;
-        AlertDialog progress = cancelLabel == null ? showProgress(label, "Vui lòng chờ…")
-                : showProgress(label, "Vui lòng chờ…", cancelLabel, onCancel);
-        io(() -> {
-            try {
-                Importer.Result result = task.run(lib);
-                post(() -> {
-                    dismissProgress(progress);
-                    screenBook = result.book.id;
-                    show(BOOK);
-                });
-            } catch (java.util.concurrent.CancellationException e) {
-                post(() -> {
-                    dismissProgress(progress);
-                    Ui.toast(this, "Đã hủy nhập.");
-                });
-            } catch (Exception e) {
-                post(() -> {
-                    dismissProgress(progress);
-                    final AlertDialog[] ref = new AlertDialog[1];
-                    LinearLayout body = Ui.dialogBody(this);
-                    TextView copy = Ui.text(this, errorText(e), 14.5f, Ui.MUTED);
-                    copy.setLineSpacing(Ui.dp(this, 4), 1.18f);
-                    body.addView(copy, new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    TextView close = Ui.sheetButton(this, "Đóng", 0, Ui.STYLE_PRIMARY,
-                            v -> { if (ref[0] != null) ref[0].dismiss(); });
-                    LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    closeParams.topMargin = Ui.dp(this, 18);
-                    body.addView(close, closeParams);
-                    ref[0] = Ui.sheet(this, "Không thể nhập", body);
-                });
-            }
-        });
+        runOperation(label, "Vui lòng chờ…", cancelable, cancelable ? "Đã hủy nhập." : null,
+                op -> task.run(lib, op),
+                (activity, result) -> {
+                    Importer.Result imported = (Importer.Result) result;
+                    activity.screenBook = imported.book.id;
+                    activity.show(BOOK);
+                },
+                (activity, error) -> activity.showImportError(error));
+    }
+
+    private void showImportError(Throwable error) {
+        final AlertDialog[] ref = new AlertDialog[1];
+        LinearLayout body = Ui.dialogBody(this);
+        TextView copy = Ui.text(this, errorText(error), 14.5f, Ui.MUTED);
+        copy.setLineSpacing(Ui.dp(this, 4), 1.18f);
+        body.addView(copy, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView close = Ui.sheetButton(this, "Đóng", 0, Ui.STYLE_PRIMARY,
+                v -> { if (ref[0] != null) ref[0].dismiss(); });
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeParams.topMargin = Ui.dp(this, 18);
+        body.addView(close, closeParams);
+        ref[0] = Ui.sheet(this, "Không thể nhập", body);
     }
 
     private void receive(Intent intent) {
@@ -7458,8 +7579,9 @@ public final class Reader extends Activity {
         if (request == REQUEST_EXPORT) runWhenConnected(() -> runTransfer(true, uri));
         else if (request == REQUEST_IMPORT) runWhenConnected(() -> runTransfer(false, uri));
         else if (request == REQUEST_FILE) {
+            final android.content.Context app = getApplicationContext();
             runWhenConnected(() -> runImport("Đang nhập tệp",
-                    lib -> Importer.file(lib, this, uri, null)));
+                    (lib, op) -> Importer.file(lib, app, uri, null), false));
         }
     }
 
@@ -7505,6 +7627,7 @@ public final class Reader extends Activity {
         chapterMetaToken++;
         downloadsMetaToken++;
         handler.removeCallbacksAndMessages(null);
+        detachOperations(this);
         for (AlertDialog dialog : new ArrayList<>(progressDialogs)) dismissProgress(dialog);
         progressDialogs.clear();
         if (soundDialog != null) {
@@ -7516,7 +7639,7 @@ public final class Reader extends Activity {
             soundDialog = null;
         }
         if (player != null) player.removeListener(playerChanged);
-        ioExecutor.shutdownNow();
+        ioExecutor.shutdown();
         try {
             unbindService(connection);
         } catch (IllegalArgumentException ignored) {

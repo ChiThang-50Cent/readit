@@ -87,7 +87,7 @@ final class Models {
                                 confirmPack(activity, player, pack, () -> install(activity, player, pack));
                             });
                         } catch (IOException e) {
-                            activity.runOnUiThread(() -> toast(activity, ErrorCodes.message(e)));
+                            Reader.post(activity, () -> toast(activity, ErrorCodes.message(e)));
                         }
                     }, "models-link").start();
                 });
@@ -106,10 +106,10 @@ final class Models {
                         player.refreshVoices();
                         removed = true;
                     } catch (IOException e) {
-                        activity.runOnUiThread(() -> toast(activity, ErrorCodes.message(e)));
+                        Reader.post(activity, () -> toast(activity, ErrorCodes.message(e)));
                     }
                     final boolean success = removed;
-                    activity.runOnUiThread(() -> {
+                    Reader.post(activity, () -> {
                         if (success) {
                             player.update();
                             refreshHost(activity);
@@ -147,7 +147,7 @@ final class Models {
         });
         new Thread(() -> {
             try {
-                player.models.install(pack, (done, total) -> activity.runOnUiThread(() -> {
+                player.models.install(pack, (done, total) -> Reader.post(activity, () -> {
                     if (!dialog.isShowing()) return;
                     int progress = total <= 0 ? 0 : (int) Math.min(1000, done * 1000 / total);
                     bar.setProgress(progress);
@@ -155,20 +155,20 @@ final class Models {
                 }), cancelled::get);
                 player.refreshVoices();
                 finished.set(true);
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     player.update();
                     refreshHost(activity);
                 });
             } catch (ModelStore.Cancelled e) {
                 finished.set(true);
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     toast(activity, "Đã hủy cài đặt.");
                 });
             } catch (IOException | RuntimeException e) {
                 finished.set(true);
-                activity.runOnUiThread(() -> {
+                Reader.post(activity, () -> {
                     dialog.dismiss();
                     showError(activity, "Không thể cài " + pack.name, ErrorCodes.message(e));
                 });
@@ -204,7 +204,7 @@ final class Models {
                     confirmPack(activity, player, pack, () -> install(activity, player, pack));
                 });
             } catch (IOException | RuntimeException e) {
-                activity.runOnUiThread(() -> showError(activity, "Không thể nhập tệp ZIP",
+                Reader.post(activity, () -> showError(activity, "Không thể nhập tệp ZIP",
                         ErrorCodes.message(e)));
             }
         }, "models-zip").start();
