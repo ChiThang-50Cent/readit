@@ -1,6 +1,6 @@
 package vn.readit;
 
-/** Desktop regression for Book's strict same-site rules used by nextUrl and image fetches. */
+/** Desktop regression for Book's same-site rules (no eTLD+1 / public-suffix guessing). */
 public final class BookSiteTest {
     private static void check(boolean value, String message) {
         if (!value) throw new AssertionError(message);
@@ -9,38 +9,44 @@ public final class BookSiteTest {
     public static void main(String[] args) {
         check(Book.sameSite("example.com", "example.com"), "exact host");
         check(Book.sameSite("EXAMPLE.COM.", "example.com"), "host normalization");
+
+        // Target subdomains of the exact source host are allowed.
         check(Book.sameSite("example.com", "www.example.com"), "target subdomain of exact source");
-        check(Book.sameSite("www.example.com", "sub.www.example.com"), "deeper target subdomain");
-
-        // Unknown suffixes never guess the last two labels; unrelated tenants stay distinct.
-        check(!Book.sameSite("www.example.com", "example.com"),
-                "unknown suffix must not trust last two labels (parent)");
-        check(!Book.sameSite("a.example.com", "b.example.com"),
-                "unknown suffix must not trust last two labels (siblings)");
-        check(!Book.sameSite("sub.example.com", "example.com"),
-                "unknown-suffix subdomain fallback is directional");
-        check(!Book.sameSite("alice.tenant.example.com", "bob.tenant.example.com"),
-                "unlisted public suffix cannot group tenants");
-        check(!Book.sameSite("alice.s3.amazonaws.com", "bob.s3.amazonaws.com"),
-                "known private suffix separates tenants");
-        check(Book.sameSite("alice.s3.amazonaws.com", "cdn.alice.s3.amazonaws.com"),
-                "exact source subdomain still allowed under known private suffix");
-
-        // Known multi-label suffixes still share one registrable domain.
+        check(Book.sameSite("example.com", "deep.sub.example.com"), "deep target subdomain");
+        check(Book.sameSite("www.example.com", "sub.www.example.com"),
+                "target subdomain of exact host with www");
         check(Book.sameSite("tensurafan.github.io", "read.tensurafan.github.io"),
-                "subdomain of known suffix");
-        check(Book.sameSite("www.example.co.uk", "example.co.uk"), "known co.uk registrable");
-        check(!Book.sameSite("a.github.io", "b.github.io"), "different github.io tenants");
-        check(!Book.sameSite("example.co.uk", "other.co.uk"), "different co.uk registrable domains");
-        check(Book.sameSite("b.a.github.io", "a.github.io"),
-                "known suffix shares the registrable domain in both directions");
+                "subdomain of exact non-suffix host");
 
-        check(!Book.sameSite("example.com", null), "null target");
-        check(!Book.sameSite(null, "example.com"), "null source");
+        // Only a single leading "www." on either side is equivalent.
+        check(Book.sameSite("www.example.com", "example.com"), "source www stripped");
+        check(Book.sameSite("example.com", "www.example.com"), "target www stripped");
+        check(Book.sameSite("www.example.co.uk", "example.co.uk"), "www equivalence under ccTLD");
+        check(!Book.sameSite("www.example.com", "sub.example.com"),
+                "www host is not equivalent to an unrelated sibling");
+
+        // No eTLD+1 guessing: unrelated hosts/tenants never collapse to last two labels.
+        check(!Book.sameSite("www.example.com", "other.example.com"),
+                "sibling under .com rejected");
+        check(!Book.sameSite("a.example.com", "b.example.com"),
+                "sibling subdomains under unlisted suffix rejected");
+        check(!Book.sameSite("a.somehost.com.vn", "b.somehost.com.vn"),
+                "sibling tenants under multi-tenant host rejected");
+        check(!Book.sameSite("alice.s3.amazonaws.com", "bob.s3.amazonaws.com"),
+                "sibling tenants under private suffix rejected");
+        check(!Book.sameSite("a.github.io", "b.github.io"), "different github.io tenants");
+        check(!Book.sameSite("example.co.uk", "other.co.uk"), "different co.uk sites");
+        check(!Book.sameSite("sub.example.com", "example.com"),
+                "subdomain fallback is directional");
+        check(!Book.sameSite("read.tensurafan.github.io", "tensurafan.github.io"),
+                "parent host rejected (directional)");
+
         check(!Book.allowedNextUrl("https://example.com/a", "http://example.com/b"),
                 "cleartext nextUrl rejected");
         check(!Book.allowedNextUrl("http://example.com/a", "https://example.com/b"),
                 "cleartext source rejected");
+        check(!Book.sameSite("example.com", null), "null target");
+        check(!Book.sameSite(null, "example.com"), "null source");
         System.out.println("BookSiteTest: ALL PASS");
     }
 }

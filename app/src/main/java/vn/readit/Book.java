@@ -518,45 +518,6 @@ public final class Book {
         return out.toByteArray();
     }
 
-    /**
-     * Curated public/private suffix list. A host whose suffix is missing from this list has
-     * no assumed registrable domain: same-site checks then fall back to exact host / exact
-     * source subdomain instead of guessing the last two labels.
-     */
-    private static final java.util.Set<String> KNOWN_SUFFIXES = java.util.Set.of(
-            "ac.uk", "co.uk", "gov.uk", "ltd.uk", "me.uk", "net.uk", "nhs.uk", "org.uk",
-            "com.au", "net.au", "org.au", "edu.au", "gov.au", "asn.au", "id.au",
-            "co.nz", "net.nz", "org.nz", "govt.nz", "ac.nz",
-            "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp", "ed.jp", "gr.jp", "lg.jp",
-            "com.br", "net.br", "org.br", "gov.br", "edu.br",
-            "co.kr", "or.kr", "re.kr", "go.kr", "ac.kr", "ne.kr",
-            "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
-            "com.tw", "net.tw", "org.tw", "gov.tw", "edu.tw", "idv.tw",
-            "com.hk", "net.hk", "org.hk", "gov.hk", "edu.hk", "idv.hk",
-            "com.sg", "net.sg", "org.sg", "gov.sg", "edu.sg",
-            "com.my", "net.my", "org.my", "gov.my", "edu.my",
-            "co.id", "or.id", "ac.id", "go.id", "web.id",
-            "com.ph", "net.ph", "org.ph", "gov.ph", "edu.ph",
-            "co.th", "or.th", "ac.th", "go.th", "in.th",
-            "com.vn", "net.vn", "org.vn", "gov.vn", "edu.vn",
-            "co.in", "net.in", "org.in", "gov.in", "ac.in",
-            "co.za", "org.za", "gov.za", "ac.za",
-            "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr",
-            "com.mx", "org.mx", "gob.mx", "edu.mx",
-            "com.ar", "org.ar", "gov.ar", "edu.ar",
-            "co.il", "org.il", "gov.il", "ac.il",
-            "com.ua", "net.ua", "org.ua", "gov.ua",
-            "com.pl", "net.pl", "org.pl", "com.es", "org.es", "nom.es", "gob.es", "edu.es",
-            "com.pt", "org.pt", "gov.pt", "edu.pt", "com.co", "org.co", "gov.co", "edu.co",
-            "com.pe", "org.pe", "gob.pe", "edu.pe", "com.ec", "com.ve", "com.uy", "com.py",
-            "github.io", "pages.dev", "netlify.app", "vercel.app", "blogspot.com",
-            "wordpress.com", "herokuapp.com", "appspot.com", "cloudfront.net",
-            "azurewebsites.net", "firebaseapp.com", "web.app", "onrender.com", "fly.dev",
-            "railway.app", "glitch.me", "neocities.org", "wixsite.com", "weebly.com",
-            "s3.amazonaws.com", "storage.googleapis.com", "blob.core.windows.net",
-            "workers.dev", "gitlab.io", "readthedocs.io", "surge.sh", "now.sh",
-            "codeberg.page", "deno.dev", "pages.cloudflare.com");
-
     private static boolean isWebUrl(String value) {
         return isHttpsUrl(value);
     }
@@ -605,7 +566,7 @@ public final class Book {
         return requirePublicHttps(resolved.toString());
     }
 
-    /** True when {@code nextUrl} is a public HTTPS URL in the same registrable site as the source. */
+    /** True when {@code nextUrl} is a public HTTPS URL same-site with the source page. */
     static boolean allowedNextUrl(String sourceUrl, String nextUrl) {
         try {
             URI source = webUri(sourceUrl);
@@ -621,12 +582,15 @@ public final class Book {
         String target = normalizeHost(targetHost);
         if (source == null || target == null) return false;
         if (source.equals(target)) return true;
-        // The target may be a subdomain of the exact source host even when we do not know
-        // the public suffix (for example an intranet or an unlisted hosting suffix).
+        // A target subdomain of the exact source host (including deep subdomains).
         if (target.endsWith("." + source)) return true;
-        String sourceDomain = registrableDomain(source);
-        String targetDomain = registrableDomain(target);
-        return sourceDomain != null && sourceDomain.equals(targetDomain);
+        // A partial-prefix or PSL-based eTLD+1 guess is unsafe for multi-tenant hosts, so
+        // the only other accepted form is the same host with one leading "www." on either side.
+        return stripWww(source).equals(stripWww(target));
+    }
+
+    private static String stripWww(String host) {
+        return host.startsWith("www.") && host.length() > 4 ? host.substring(4) : host;
     }
 
     private static String normalizeHost(String host) {
@@ -642,29 +606,6 @@ public final class Book {
 
     static String hostOf(String url) throws IOException {
         return webUri(url).getHost();
-    }
-
-    /**
-     * Returns eTLD+1 only when a suffix from {@link #KNOWN_SUFFIXES} matches the host.
-     * Unknown suffixes return null so {@link #sameSite} stays on the strict exact-host
-     * fallback; never infer a site from the last two labels alone.
-     */
-    private static String registrableDomain(String host) {
-        String[] parts = host.split("\\.");
-        if (parts.length <= 1) return null;
-        for (int i = 0; i < parts.length; i++) {
-            StringBuilder suffix = new StringBuilder();
-            for (int j = i; j < parts.length; j++) {
-                if (j > i) suffix.append('.');
-                suffix.append(parts[j]);
-            }
-            if (!KNOWN_SUFFIXES.contains(suffix.toString())) continue;
-            // The host itself is a public suffix, or only a single TLD matched: no safe
-            // registrable domain can be derived from this list.
-            if (i == 0 || i >= parts.length - 1) return null;
-            return parts[i - 1] + "." + suffix;
-        }
-        return null;
     }
 
     private static boolean isPublicHost(String host) throws IOException {
