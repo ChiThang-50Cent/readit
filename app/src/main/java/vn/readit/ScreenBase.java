@@ -465,4 +465,86 @@ abstract class ScreenBase {
         layout.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48)));
         return layout;
     }
+
+    String voiceLabel(String id) {
+        Playback pb = p();
+        if (pb == null) return "Chưa chọn";
+        String name = pb.voiceName(id);
+        if (name == null || name.isEmpty() || "No narrator".equals(name)) return "Chưa chọn";
+        return name;
+    }
+
+    void addAutoRetrySetting(LinearLayout page) {
+        addSwitch(page, "Tự thử lại khi dịch lỗi", "settings", "autoRetryTranslation");
+        sheetNote(page, "Mọi sách · tối đa 2 lần, mỗi lần đều tính phí.");
+    }
+
+    void addAutoFollowSetting(LinearLayout page) {
+        addSwitch(page, "Cuộn theo giọng đọc", "ui", "autoFollow");
+    }
+
+    void addSwitch(LinearLayout page, String label, String store, String key) {
+        android.content.SharedPreferences prefs = host.getSharedPreferences(store, 0);
+        LinearLayout row = Ui.row(host);
+        row.setMinimumHeight(Ui.dp(host, 56));
+        row.addView(Ui.text(host, label, 14, Ui.TEXT), weight());
+        MixSwitch toggle = new MixSwitch(host);
+        toggle.setLabel(label);
+        toggle.setChecked(prefs.getBoolean(key, true));
+        toggle.listener(on -> prefs.edit().putBoolean(key, on).apply());
+        row.addView(toggle);
+        Ui.clickable(row, toggle::performClick);
+        page.addView(row);
+    }
+
+
+    void settingGroup(LinearLayout page, String label) {
+        TextView header = Ui.text(host, label, 13, Ui.PEACH);
+        header.setTypeface(Ui.sans(host, 700));
+        header.setLetterSpacing(0.01f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.topMargin = Ui.dp(host, 22);
+        params.bottomMargin = Ui.dp(host, 4);
+        page.addView(header, params);
+    }
+
+    void settingRow(LinearLayout page, int icon, String label, String value, View.OnClickListener click) {
+        LinearLayout row = Ui.row(host);
+        row.setMinimumHeight(Ui.dp(host, 56));
+        row.setPadding(0, Ui.dp(host, 10), 0, Ui.dp(host, 10));
+        if (icon != 0) {
+            ImageView image = new ImageView(host);
+            image.setImageResource(icon);
+            image.setColorFilter(Ui.PEACH);
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(Ui.dp(host, 22), Ui.dp(host, 22));
+            iconParams.rightMargin = Ui.dp(host, 12);
+            row.addView(image, iconParams);
+        }
+        TextView name = Ui.text(host, label, 15, Ui.TEXT);
+        name.setTypeface(Ui.sans(host, 560));
+        name.setMaxLines(2);
+        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (value != null && !value.isEmpty()) {
+            TextView val = Ui.text(host, value, 12.5f, Ui.MUTED);
+            val.setGravity(Gravity.END);
+            val.setMaxLines(2);
+            val.setEllipsize(TextUtils.TruncateAt.END);
+            val.setMaxWidth(Ui.dp(host, 124));
+            LinearLayout.LayoutParams valueParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            valueParams.leftMargin = Ui.dp(host, 10);
+            row.addView(val, valueParams);
+        }
+        ImageView chevron = new ImageView(host);
+        chevron.setImageResource(R.drawable.chevron_right);
+        chevron.setColorFilter(Ui.MUTED);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(Ui.dp(host, 16), Ui.dp(host, 16));
+        chevronParams.leftMargin = Ui.dp(host, 6);
+        row.addView(chevron, chevronParams);
+        row.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
+        row.setOnClickListener(click);
+        page.addView(row);
+        addDivider(page);
+    }
 }

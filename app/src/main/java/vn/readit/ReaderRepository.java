@@ -70,6 +70,12 @@ final class ReaderRepository {
     static final class SettingsSummary {
         JSONObject settings;
         int glossaryCount, pronunciationCount, bookmarkCount;
+        String sampleText = "";
+        String narrationLanguage = Language.VI;
+        String targetLanguage = Language.VI;
+        String languageSummary = "";
+        String profileSummary = "";
+        String activeModelName = "Chưa cài";
     }
 
     static final class StorageStats {
@@ -292,6 +298,11 @@ final class ReaderRepository {
     }
 
     void settingsSummary(Library.BookRow book, Result<SettingsSummary> result) {
+        settingsSummary(book, null, null, null, "", result);
+    }
+
+    void settingsSummary(Library.BookRow book, Library.ChapterRow preferredChapter, ModelStore models,
+                         String mode, String voiceId, Result<SettingsSummary> result) {
         read("settingsSummary", lib -> {
             SettingsSummary summary = new SettingsSummary();
             if (book == null) return summary;
@@ -299,6 +310,43 @@ final class ReaderRepository {
             summary.glossaryCount = lib.glossary(book.id).size();
             summary.pronunciationCount = lib.pronunciations(book.id).size();
             summary.bookmarkCount = lib.bookmarks(book.id).size();
+            String sample = "";
+            try {
+                Library.ChapterRow chapter = preferredChapter != null && preferredChapter.bookId == book.id
+                        ? preferredChapter : null;
+                if (chapter == null) {
+                    List<Library.ChapterRow> chapters = lib.chapters(book.id);
+                    if (!chapters.isEmpty()) chapter = chapters.get(0);
+                }
+                if (chapter != null) sample = lib.chapterTextPrefix(chapter, 5000);
+            } catch (RuntimeException | IOException ignored) {
+                sample = "";
+            }
+            summary.sampleText = sample;
+            String target = Language.target(summary.settings);
+            summary.targetLanguage = target;
+            String narrationMode = mode == null || mode.isEmpty() ? "vietnamese" : mode;
+            summary.narrationLanguage = Language.narration(narrationMode, summary.settings, sample);
+            String configured = Language.configuredSource(summary.settings);
+            String source = Language.source(summary.settings, sample);
+            summary.languageSummary = (Language.AUTO.equals(configured) ? "Tự động · " : "")
+                    + ReaderFormat.viLanguage(source) + " → " + ReaderFormat.viLanguage(target);
+            JSONObject style = summary.settings.optJSONObject("style");
+            String register = style == null ? "natural" : style.optString("register", "natural");
+            String names = style != null && "localize".equals(style.optString("names", "keep"))
+                    ? "Việt hóa tên" : "Giữ tên";
+            summary.profileSummary = ReaderFormat.viRegister(register) + " · " + names;
+            try {
+                if (models == null || voiceId == null || voiceId.isEmpty()) {
+                    summary.activeModelName = "Chưa cài";
+                } else {
+                    ModelStore.Pack pack = models.enginePack(voiceId);
+                    summary.activeModelName = pack == null || pack.name == null || pack.name.isEmpty()
+                            ? "Chưa cài" : pack.name;
+                }
+            } catch (Exception e) {
+                summary.activeModelName = "Chưa cài";
+            }
             return summary;
         }, result);
     }

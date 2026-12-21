@@ -98,6 +98,7 @@ public final class Reader extends Activity {
     ReaderScreen readerScreen;
     PlayerScreen playerScreen;
     DownloadsScreen downloadsScreen;
+    SettingsScreen settingsScreen;
     final Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout content;
     LinearLayout shell, mini, nav;
@@ -162,6 +163,7 @@ public final class Reader extends Activity {
         readerScreen = new ReaderScreen(this);
         playerScreen = new PlayerScreen(this);
         downloadsScreen = new DownloadsScreen(this);
+        settingsScreen = new SettingsScreen(this);
         if (state != null) restoreState(state);
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
@@ -760,7 +762,7 @@ public final class Reader extends Activity {
         switch (target) {
             case LIBRARY: libraryScreen.build(); break;
             case DOWNLOADS: downloadsScreen.buildDownloads(); break;
-            case SETTINGS: buildSettings(); break;
+            case SETTINGS: settingsScreen.build(); break;
             case BOOK: bookScreen.buildBook(); break;
             case READER: readerScreen.buildReader(); readerScreen.updateReader(); break;
             case PLAYER: playerScreen.buildPlayer(); playerScreen.updatePlayer(); break;
@@ -804,28 +806,8 @@ public final class Reader extends Activity {
         if (screen == READER) readerScreen.applyReaderInsets();
     }
 
-    void addAutoRetrySetting(LinearLayout page) {
-        addSwitch(page, "Tự thử lại khi dịch lỗi", "settings", "autoRetryTranslation");
-        sheetNote(page, "Mọi sách · tối đa 2 lần, mỗi lần đều tính phí.");
-    }
 
-    void addAutoFollowSetting(LinearLayout page) {
-        addSwitch(page, "Cuộn theo giọng đọc", "ui", "autoFollow");
-    }
 
-    void addSwitch(LinearLayout page, String label, String store, String key) {
-        android.content.SharedPreferences prefs = getSharedPreferences(store, 0);
-        LinearLayout row = Ui.row(this);
-        row.setMinimumHeight(Ui.dp(this, 56));
-        row.addView(Ui.text(this, label, 14, Ui.TEXT), weight());
-        MixSwitch toggle = new MixSwitch(this);
-        toggle.setLabel(label);
-        toggle.setChecked(prefs.getBoolean(key, true));
-        toggle.listener(on -> prefs.edit().putBoolean(key, on).apply());
-        row.addView(toggle);
-        Ui.clickable(row, toggle::performClick);
-        page.addView(row);
-    }
 
     void updateNav() {
         if (nav == null) return;
@@ -1429,95 +1411,6 @@ public final class Reader extends Activity {
 
     // -------------------------------------------------------------------- settings
 
-    void buildSettings() {
-        if (player == null) {
-            addRoot(messagePage("Đang khởi động…"));
-            return;
-        }
-        Library lib = player.library();
-        LinearLayout page = Ui.column(this);
-        page.setBackgroundColor(Ui.BG);
-        page.setPadding(insetLeft + Ui.dp(this, 20), insetTop + Ui.dp(this, 12),
-                insetRight + Ui.dp(this, 20), insetBottom + Ui.dp(this, 28));
-        addRoot(Ui.scroll(this, page));
-        TextView title = Ui.text(this, "Cài đặt", 30, Ui.TEXT);
-        title.setTypeface(Ui.sans(this, 800));
-        title.setLetterSpacing(-0.04f);
-        page.addView(title);
-        page.addView(Ui.spacer(this, 6));
-
-        String narrationLanguage = player.narrationLanguage();
-        String targetLanguage = player.book() == null ? Language.VI : Language.target(lib.settings(player.book()));
-        String voiceValue = !Language.VI.equals(narrationLanguage) ? "Android TTS" : voiceLabel(player.voiceId());
-
-        // Book-specific settings sit in their own card so they are not mistaken for app defaults.
-        if (player.book() != null) {
-            settingGroup(page, "Sách đang đọc");
-            LinearLayout card = Ui.column(this);
-            card.setBackground(Ui.background(this, Ui.PANEL, 16));
-            card.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4));
-            TextView bookTitle = Ui.sans(this, shortBookTitle(player.book()), 15, Ui.TEXT, 720);
-            bookTitle.setSingleLine(true);
-            bookTitle.setEllipsize(TextUtils.TruncateAt.END);
-            bookTitle.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
-            card.addView(bookTitle);
-            String languageValue = languageSummary();
-            settingRow(card, R.drawable.languages, "Ngôn ngữ", languageValue, v -> openSheet("languages", SETTINGS));
-            settingRow(card, R.drawable.book_open, "Chế độ đọc", viModeName(player.mode(), targetLanguage),
-                    v -> modeDialog());
-            settingRow(card, R.drawable.edit, "Hồ sơ dịch", profileSummary(), v -> openSheet("profile", SETTINGS));
-            settingRow(card, R.drawable.book_open, "Thuật ngữ", lib.glossary(player.book().id).size() + " mục",
-                    v -> openSheet("glossary", SETTINGS));
-            int pronunciations = lib.pronunciations(player.book().id).size();
-            settingRow(card, R.drawable.mic, "Phát âm", pronunciations == 0 ? "Không có" : pronunciations + " mục",
-                    v -> openSheet("dictionary", SETTINGS));
-            int bookmarks = lib.bookmarks(player.book().id).size();
-            settingRow(card, R.drawable.bookmark_outline, "Dấu trang và ghi chú",
-                    bookmarks == 0 ? "Chưa có" : bookmarks + " mục", v -> bookmarksForBook());
-            settingRow(card, R.drawable.tune, "Tất cả cài đặt sách", "",
-                    v -> openBookSheet("book", player.book(), SETTINGS));
-            page.addView(card);
-        }
-
-        settingGroup(page, "Nghe sách");
-        settingRow(page, R.drawable.mic, "Giọng đọc", voiceValue, v -> openSheet("narrator", SETTINGS));
-        settingRow(page, R.drawable.headphone, "Model giọng đọc", activeModelName(),
-                v -> openSheet("models", SETTINGS));
-        settingRow(page, R.drawable.gauge, "Tốc độ", speedText(player.speed()), v -> settingsSpeedSheet());
-        String musicValue = "Tắt";
-        if (player.musicTrackCount() > 0) {
-            musicValue = player.musicTrackName(player.currentMusicIndex());
-            if (musicValue == null || musicValue.isEmpty())
-                musicValue = player.musicTrackCount() == 1 ? "1 bản nhạc" : player.musicTrackCount() + " bản nhạc";
-        }
-        settingRow(page, R.drawable.music_note, "Âm thanh nền", musicValue, v -> showSoundMix());
-
-        settingGroup(page, "Đọc");
-        settingRow(page, R.drawable.text, "Chữ và giao diện", Math.round(readingSize()) + " px",
-                v -> openSheet("reading", SETTINGS));
-        addAutoRetrySetting(page);
-
-        settingGroup(page, "Dữ liệu");
-        settingRow(page, R.drawable.key, "Gemini API",
-                player.gemini() != null && player.gemini().configured() ? "Đã kết nối" : "Chưa đặt",
-                v -> openSheet("api", SETTINGS));
-        settingRow(page, R.drawable.chart, "Chi phí và hạn mức", "", v -> openSheet("budget", SETTINGS));
-        settingRow(page, R.drawable.download, "Tải ngoại tuyến", downloadSummary(),
-                v -> openSheet("downloads", SETTINGS));
-        settingRow(page, R.drawable.folder, "Bộ nhớ và sao lưu", "", v -> {
-            long used = 0;
-            for (Library.BookRow item : lib.books()) used += lib.bookSize(item.id);
-            StatFs stats = new StatFs(Environment.getDataDirectory().getPath());
-            long total = stats.getBlockCountLong() * stats.getBlockSizeLong();
-            long free = stats.getAvailableBlocksLong() * stats.getBlockSizeLong();
-            storageSheet(used, total, free);
-        });
-
-        settingGroup(page, "Giới thiệu");
-        settingRow(page, R.drawable.book, "Về ReadIt", "1.0", v -> aboutDialog());
-        settingRow(page, R.drawable.text, "Phông chữ, biểu tượng & giấy phép", "", v -> licensesDialog());
-        page.addView(Ui.spacer(this, 16));
-    }
 
     void settingGroup(LinearLayout page, String label) {
         TextView header = Ui.text(this, label, 13, Ui.PEACH);
@@ -3987,6 +3880,8 @@ public final class Reader extends Activity {
 
     void openReadAlong() { readerScreen.openReadAlong(); }
     void updatePlayer() { playerScreen.updatePlayer(); }
+    void addAutoRetrySetting(LinearLayout page) { settingsScreen.addAutoRetrySetting(page); }
+    void addAutoFollowSetting(LinearLayout page) { settingsScreen.addAutoFollowSetting(page); }
     void newDownload(Long preselect) { downloadsScreen.newDownload(preselect); }
 
     void storageSheet(long used, long total, long free) {
