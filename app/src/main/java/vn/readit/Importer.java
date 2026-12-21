@@ -124,9 +124,7 @@ final class Importer {
         java.util.List<Library.ChapterRow> chapters = lib.chapters(book.id);
         String next = lib.nextUrl(book.id);
         if (next.isEmpty()) return null;
-        if (!Book.allowedNextUrl(book.source, next))
-            throw new IOException("The next chapter link is outside this book's website.");
-        Book page = Book.web(next);
+        Book page = Book.webNext(next, book.source);
         String normalized = Passages.normalize(page.text);
         if (normalized.isEmpty()) throw new IOException("The next page has no readable text.");
         Library.ChapterRow chapter = lib.addChapter(book.id, chapters.size(), page.title, next, normalized);
