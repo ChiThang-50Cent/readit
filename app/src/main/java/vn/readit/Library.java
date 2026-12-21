@@ -112,6 +112,7 @@ final class Library {
         db = SQLiteDatabase.openOrCreateDatabase(new File(filesDir, "readit.db"), null);
         db.enableWriteAheadLogging();
         migrate();
+        cleanupOrphanAudio();
         db.execSQL("UPDATE translations SET state='ambiguous' WHERE state='pending'");
         db.execSQL("UPDATE jobs SET state='queued' WHERE state='running'");
     }
@@ -324,12 +325,28 @@ final class Library {
             db.endTransaction();
         }
         deleteTree(new File(new File(filesDir, "books"), Long.toString(id)));
-        deleteTree(new File(new File(filesDir, "audio"), Long.toString(id)));
+        for (ChapterRow chapter : chapters)
+            deleteTree(new File(new File(filesDir, "audio"), Long.toString(chapter.id)));
         File cover = new File(new File(filesDir, "covers"), id + ".img");
         if (cover.isFile() && !cover.delete()) cover.deleteOnExit();
         File artwork = new File(new File(filesDir, "artwork"), id + ".img");
         if (artwork.isFile() && !artwork.delete()) artwork.deleteOnExit();
         synchronized (textCache) { textCache.clear(); }
+    }
+
+    /** Removes audio directories left behind by older deletes or an interrupted import. */
+    private void cleanupOrphanAudio() {
+        File root = new File(filesDir, "audio");
+        File[] children = root.listFiles();
+        if (children == null) return;
+        Set<String> chapters = new HashSet<>();
+        try (Cursor cursor = db.rawQuery("SELECT id FROM chapters", null)) {
+            while (cursor.moveToNext()) chapters.add(cursor.getString(0));
+        }
+        for (File child : children) {
+            if (!child.isDirectory() || !child.getName().matches("[0-9]+")) continue;
+            if (!chapters.contains(child.getName())) deleteTree(child);
+        }
     }
 
     // ------------------------------------------------------------------- chapters
