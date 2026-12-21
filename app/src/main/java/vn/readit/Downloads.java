@@ -214,7 +214,7 @@ final class Downloads {
         int wanted = targetCount(library, book, job.scope);
         if (!WHOLE.equals(job.scope)) {
             for (int guard = 0; guard < 200; guard++) {
-            List<Library.ChapterRow> sofar = targetChapters(library, book, job.scope);
+                List<Library.ChapterRow> sofar = targetChapters(library, book, job.scope);
                 if (sofar.size() >= wanted) break;
                 if (library.nextUrl(book.id).isEmpty()) break;
                 if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();

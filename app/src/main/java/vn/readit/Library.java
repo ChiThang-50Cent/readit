@@ -1498,6 +1498,12 @@ final class Library {
                     bookId = created.id;
                     newBook = true;
                     setNextUrl(bookId, nextUrl);
+                    if (incoming.created > 0 || incoming.lastOpened > 0) {
+                        ContentValues times = new ContentValues();
+                        if (incoming.created > 0) times.put("created", incoming.created);
+                        if (incoming.lastOpened > 0) times.put("last_opened", incoming.lastOpened);
+                        db.update("books", times, "id=?", new String[]{Long.toString(bookId)});
+                    }
                 } else {
                     bookId = existing.id;
                     newBook = false;
