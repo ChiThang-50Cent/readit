@@ -551,11 +551,7 @@ final class Ui {
     }
 
     static String speed(float value) {
-        if (Math.abs(value - Math.rint(value)) < 0.001f) return String.format(Locale.ROOT, "%.0f×", value);
-        String text = String.format(Locale.ROOT, "%.2f", value);
-        while (text.endsWith("0")) text = text.substring(0, text.length() - 1);
-        if (text.endsWith(".")) text = text.substring(0, text.length() - 1);
-        return text.replace('.', ',') + "×";
+        return ReaderFormat.speed(value);
     }
 
     static String percent(int value) {
@@ -563,14 +559,7 @@ final class Ui {
     }
 
     static String shortTitle(String title) {
-        if (title == null) return "";
-        int separator = title.lastIndexOf(" · ");
-        if (separator > 0 && separator + 3 < title.length()) return title.substring(separator + 3).trim();
-        if (title.startsWith("Slime Reader")) {
-            int dash = title.indexOf("Volume");
-            if (dash > 0) return title.substring(dash).trim();
-        }
-        return title;
+        return ReaderFormat.shortTitle(title);
     }
 
     static int themeBackground(Context context) {
