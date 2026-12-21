@@ -160,8 +160,7 @@ public final class Playback extends Service {
 
     private Shared prefs;
     private final Object engineLock = new Object();
-    private final AtomicReference<LeasedEngine> engineRef = new AtomicReference<>();
-    private final AtomicReference<OpenSystemNarrator> systemNarratorRef = new AtomicReference<>();
+    private final AtomicReference<EngineHandle> engineRef = new AtomicReference<>();
     private volatile SpeechStream stream;
     private final List<SpeechStream> liveStreams = new CopyOnWriteArrayList<>();
     private AudioFocusRequest focus;
@@ -199,23 +198,57 @@ public final class Playback extends Service {
 
     private record Narration(String language, String voiceId, String modelId, int sampleRate) {}
 
-    private static final class LeasedEngine {
-        final Engine engine;
-        final String voiceId;
+    /**
+     * Reference-count gate for one engine/Narrator handle: a producer acquires a use for every
+     * stream call and main retires the handle on stop; the underlying ModelStore lease or
+     * SystemNarrator is released only after both happen.
+     */
+    static final class EngineLeaseGate {
+        private int uses;
+        private boolean retired;
+        private boolean released;
 
-        LeasedEngine(Engine engine, String voiceId) {
-            this.engine = engine;
-            this.voiceId = voiceId;
+        synchronized boolean acquireUse() {
+            if (retired || released) return false;
+            uses++;
+            return true;
+        }
+
+        synchronized boolean retire() {
+            retired = true;
+            return takeIfIdle();
+        }
+
+        synchronized boolean releaseUse() {
+            if (uses > 0) uses--;
+            return takeIfIdle();
+        }
+
+        synchronized boolean released() {
+            return released;
+        }
+
+        private boolean takeIfIdle() {
+            if (retired && uses == 0 && !released) {
+                released = true;
+                return true;
+            }
+            return false;
         }
     }
 
-    private static final class OpenSystemNarrator {
-        final SystemNarrator narrator;
+    private static final class EngineHandle {
+        final Engine engine;
+        final String voiceId;
         final String language;
+        final boolean leased;
+        final EngineLeaseGate gate = new EngineLeaseGate();
 
-        OpenSystemNarrator(SystemNarrator narrator, String language) {
-            this.narrator = narrator;
+        EngineHandle(Engine engine, String voiceId, String language, boolean leased) {
+            this.engine = engine;
+            this.voiceId = voiceId;
             this.language = language;
+            this.leased = leased;
         }
     }
 
@@ -648,22 +681,44 @@ public final class Playback extends Service {
     }
 
     private void releaseEngine() {
-        releaseSystemNarrator();
-        retireEngineLease();
-    }
-
-    private void releaseSystemNarrator() {
-        OpenSystemNarrator current;
-        synchronized (engineLock) { current = systemNarratorRef.getAndSet(null); }
-        if (current != null) cleanup.execute(current.narrator::close);
-    }
-
-    private void retireEngineLease() {
-        LeasedEngine current;
+        EngineHandle current;
         synchronized (engineLock) { current = engineRef.getAndSet(null); }
-        if (current == null) return;
-        models.release(current.engine);
-        cleanup.execute(() -> models.closeIfIdle(current.engine));
+        if (current != null) retireHandle(current);
+    }
+
+    private void retireHandle(EngineHandle handle) {
+        if (handle.gate.retire()) scheduleRelease(handle);
+    }
+
+    private void releaseEngineUse(EngineHandle handle) {
+        if (handle.gate.releaseUse()) scheduleRelease(handle);
+    }
+
+    /** Releases a retired handle on a background thread; main must never wait on ModelStore. */
+    private void scheduleRelease(EngineHandle handle) {
+        Runnable task = () -> {
+            try {
+                if (handle.leased) {
+                    models.release(handle.engine);
+                    models.closeIfIdle(handle.engine);
+                } else {
+                    handle.engine.close();
+                }
+            } catch (RuntimeException ignored) {
+                // Store is shutting down or the engine was already closed.
+            }
+        };
+        try {
+            cleanup.execute(task);
+        } catch (RejectedExecutionException ignored) {
+            try {
+                Thread thread = new Thread(task, "readit-release");
+                thread.setDaemon(true);
+                thread.start();
+            } catch (RuntimeException ignoredAgain) {
+                // The process is shutting down.
+            }
+        }
     }
 
     /** Coalesces bursts from audio position, prefetch and retry into one UI refresh. */
@@ -1385,7 +1440,7 @@ public final class Playback extends Service {
                     synchronized (pauseLock) { pauseLock.notifyAll(); }
                 }
                 if (gen != generation) break;
-                if (stopForSleepAtChapterEnd()) return;
+                if (stopForSleepAtChapterEnd(gen)) return;
                 advanceChapter(gen);
                 break;
             }
@@ -1503,40 +1558,47 @@ public final class Playback extends Service {
                     session.awaitRefill(reserveMs, power.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_LIGHT);
                 }
                 waitUnlessPaused(gen);
-                Engine currentEngine;
+                EngineHandle engineHandle;
                 try {
-                    currentEngine = ensureEngine(narrator, gen);
+                    engineHandle = ensureEngine(narrator, gen);
                 } catch (Exception e) {
                     if (gen != generation || session.isClosed()) throw new CancellationException();
                     throw ensureEngineFailure(e);
                 }
-                if (gen != generation || session.isClosed()) throw new CancellationException();
-                if (!narrator.modelId().equals(currentEngine.modelId()) || rate != currentEngine.sampleRate())
-                    throw new CodedFailure(ErrorCodes.E202);
-                SentenceOutput output = new SentenceOutput(session, current, rate, p, s, sentenceOffset, passageStart);
-                long started = System.nanoTime();
                 try {
-                    if (speech.phones().isEmpty()) currentEngine.stream(speech.text(), narrator.voiceId(),
-                            () -> gen != generation || session.isClosed(), output);
-                    else {
-                        Log.i("ReadItLive", "automatic names p=" + p + " s=" + s + " count=" + speech.phones().size());
-                        currentEngine.streamWithPhones(speech.text(), speech.phones(), narrator.voiceId(),
-                                () -> gen != generation || session.isClosed(), output);
-                    }
-                } catch (CancellationException e) {
-                    throw e;
-                } catch (Exception e) {
                     if (gen != generation || session.isClosed()) throw new CancellationException();
-                    throw narrationFailure(e, ErrorCodes.E203);
-                }
-                long synthMs = (System.nanoTime() - started - output.waitNs) / 1_000_000;
-                long audioMs = output.generated * 1000 / rate;
-                if (audioMs > 0) {
-                    reserveMs = Math.max(reserveMs * 3 / 4, Math.max(output.firstMs * 2, synthMs));
-                    session.setLookaheadMs((int) Math.min(SpeechStream.MAX_LOOKAHEAD_MS,
-                            (6000 + reserveMs * 2) * speed));
-                    Log.i("ReadItLive", "sentence p=" + p + " s=" + s + " source=memory synthMs="
-                            + synthMs + " audioMs=" + audioMs + " firstBlockMs=" + output.firstMs);
+                    Engine currentEngine = engineHandle.engine;
+                    if (!narrator.modelId().equals(currentEngine.modelId()) || rate != currentEngine.sampleRate())
+                        throw new CodedFailure(ErrorCodes.E202);
+                    SentenceOutput output = new SentenceOutput(session, current, rate, p, s, sentenceOffset,
+                            passageStart);
+                    long started = System.nanoTime();
+                    try {
+                        if (speech.phones().isEmpty()) currentEngine.stream(speech.text(), narrator.voiceId(),
+                                () -> gen != generation || session.isClosed(), output);
+                        else {
+                            Log.i("ReadItLive", "automatic names p=" + p + " s=" + s
+                                    + " count=" + speech.phones().size());
+                            currentEngine.streamWithPhones(speech.text(), speech.phones(), narrator.voiceId(),
+                                    () -> gen != generation || session.isClosed(), output);
+                        }
+                    } catch (CancellationException e) {
+                        throw e;
+                    } catch (Exception e) {
+                        if (gen != generation || session.isClosed()) throw new CancellationException();
+                        throw narrationFailure(e, ErrorCodes.E203);
+                    }
+                    long synthMs = (System.nanoTime() - started - output.waitNs) / 1_000_000;
+                    long audioMs = output.generated * 1000 / rate;
+                    if (audioMs > 0) {
+                        reserveMs = Math.max(reserveMs * 3 / 4, Math.max(output.firstMs * 2, synthMs));
+                        session.setLookaheadMs((int) Math.min(SpeechStream.MAX_LOOKAHEAD_MS,
+                                (6000 + reserveMs * 2) * speed));
+                        Log.i("ReadItLive", "sentence p=" + p + " s=" + s + " source=memory synthMs="
+                                + synthMs + " audioMs=" + audioMs + " firstBlockMs=" + output.firstMs);
+                    }
+                } finally {
+                    releaseEngineUse(engineHandle);
                 }
             }
         }
@@ -1818,13 +1880,18 @@ public final class Playback extends Service {
     /**
      * Sleep timer "end of chapter" is a hard stop: the loop/finally path stops the service,
      * releases audio focus/wake lock and publishes the status, so no async pause races it.
-     * Returns true once the flag has been consumed.
+     * The worker only observes the flag; the timer state and status are cleared on main with a
+     * generation check.
      */
-    private boolean stopForSleepAtChapterEnd() {
+    private boolean stopForSleepAtChapterEnd(int gen) {
         if (!sleepAtChapterEnd) return false;
-        sleepAtChapterEnd = false;
-        sleepDeadline = 0;
-        status = "Đã dừng ở cuối chương theo hẹn giờ.";
+        ui.post(() -> {
+            if (gen != generation || !sleepAtChapterEnd) return;
+            sleepAtChapterEnd = false;
+            sleepDeadline = 0;
+            status = "Đã dừng ở cuối chương theo hẹn giờ.";
+            publish();
+        });
         return true;
     }
 
@@ -1834,7 +1901,7 @@ public final class Playback extends Service {
      * blocks waiting for the main thread.
      */
     private void advanceChapter(int gen) throws IOException {
-        if (stopForSleepAtChapterEnd()) return;
+        if (stopForSleepAtChapterEnd(gen)) return;
         BookRow targetBook = book;
         if (targetBook == null) return;
         List<ChapterRow> currentChapters = chapters;
@@ -1843,15 +1910,15 @@ public final class Playback extends Service {
         List<ChapterRow> nextChapters;
         int nextIndex;
         if (currentIndex + 1 < currentChapters.size()) {
-            if (stopForSleepAtChapterEnd()) return;
+            if (stopForSleepAtChapterEnd(gen)) return;
             nextChapters = currentChapters;
             nextIndex = currentIndex + 1;
             next = currentChapters.get(nextIndex);
         } else {
             // Never request or load the next chapter if the end-of-chapter sleep timer was selected.
-            if (stopForSleepAtChapterEnd()) return;
+            if (stopForSleepAtChapterEnd(gen)) return;
             next = Importer.addNextChapter(library, targetBook);
-            if (stopForSleepAtChapterEnd()) return;
+            if (stopForSleepAtChapterEnd(gen)) return;
             if (next == null) {
                 ui.post(() -> {
                     if (gen != generation) return;
@@ -1946,52 +2013,70 @@ public final class Playback extends Service {
         else publish();
     }
 
-    private Engine ensureEngine(Narration narrator, int gen) throws IOException {
+    private EngineHandle ensureEngine(Narration narrator, int gen) throws IOException {
+        boolean vietnamese = Language.VI.equals(narrator.language());
         String language = narrator.language();
-        if (!Language.VI.equals(language)) {
-            OpenSystemNarrator current;
-            synchronized (engineLock) { current = systemNarratorRef.get(); }
-            if (current != null && language.equals(current.language)) return current.narrator;
-            retireEngineLease();
-            OpenSystemNarrator opened = new OpenSystemNarrator(new SystemNarrator(this, language), language);
-            OpenSystemNarrator previous;
-            synchronized (engineLock) {
-                if (gen != generation) {
-                    cleanup.execute(opened.narrator::close);
-                    throw new CancellationException();
-                }
-                previous = systemNarratorRef.getAndSet(opened);
-            }
-            if (previous != null) cleanup.execute(previous.narrator::close);
-            return opened.narrator;
-        }
         String chosen = narrator.voiceId();
-        LeasedEngine current = engineRef.get();
-        if (current != null && chosen.equals(current.voiceId) && models.isOpen(current.engine))
-            return current.engine;
-        if (current != null) retireEngineLease();
-        releaseSystemNarrator();
+        EngineHandle acquired = null;
+        synchronized (engineLock) {
+            if (gen != generation) throw new CancellationException();
+            EngineHandle current = engineRef.get();
+            if (current != null && (vietnamese
+                    ? current.leased && chosen.equals(current.voiceId)
+                    : !current.leased && language.equals(current.language))
+                    && current.gate.acquireUse()) {
+                acquired = current;
+            }
+        }
+        if (acquired != null) {
+            if (!vietnamese || models.isOpen(acquired.engine)) return acquired;
+            // The active ModelStore engine changed underneath the handle; drop this use and replace it.
+            releaseEngineUse(acquired);
+            EngineHandle removed;
+            synchronized (engineLock) {
+                removed = engineRef.compareAndSet(acquired, null) ? acquired : null;
+            }
+            if (removed != null) retireHandle(removed);
+            if (gen != generation) throw new CancellationException();
+        }
+        EngineHandle previous;
+        synchronized (engineLock) {
+            if (gen != generation) throw new CancellationException();
+            previous = engineRef.getAndSet(null);
+        }
+        if (previous != null) retireHandle(previous);
+        if (gen != generation) throw new CancellationException();
+        if (!vietnamese) {
+            SystemNarrator opened = new SystemNarrator(this, language);
+            return installHandle(new EngineHandle(opened, null, language, false), gen);
+        }
         try {
             models.awaitIdle(ENGINE_LEASE_WAIT_MS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CancellationException();
         }
+        if (gen != generation) throw new CancellationException();
         Engine opened = models.openLeased(chosen);
-        LeasedEngine previous;
+        return installHandle(new EngineHandle(opened, chosen, null, true), gen);
+    }
+
+    private EngineHandle installHandle(EngineHandle created, int gen) {
+        EngineHandle previous;
         synchronized (engineLock) {
             if (gen != generation) {
-                models.release(opened);
-                cleanup.execute(() -> models.closeIfIdle(opened));
-                throw new CancellationException();
+                previous = null;
+            } else {
+                previous = engineRef.getAndSet(created);
+                created.gate.acquireUse();
             }
-            previous = engineRef.getAndSet(new LeasedEngine(opened, chosen));
         }
-        if (previous != null) {
-            models.release(previous.engine);
-            cleanup.execute(() -> models.closeIfIdle(previous.engine));
+        if (gen != generation) {
+            retireHandle(created);
+            throw new CancellationException();
         }
-        return opened;
+        if (previous != null && previous != created) retireHandle(previous);
+        return created;
     }
 
     private long positionBeforeSentence() {
