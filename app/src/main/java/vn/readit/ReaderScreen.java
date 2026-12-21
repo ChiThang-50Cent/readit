@@ -271,6 +271,8 @@ final class ReaderScreen extends ScreenBase {
                 readerVisibleRefreshAt = 0;
                 if (readerList != null && host.screen == host.READER) updateReader();
             }
+        }, failure -> {
+            if (token == statesToken) statesLoading = false;
         });
     }
 

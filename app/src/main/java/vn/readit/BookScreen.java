@@ -59,6 +59,9 @@ final class BookScreen extends ScreenBase {
                 return;
             }
             renderBook(state, metaToken);
+        }, failure -> {
+            if (alive() && host.screen == BOOK && host.screenBook == bookId && metaToken == chapterMetaToken)
+                addRoot(messagePage("Không thể tải sách này."));
         });
     }
 
@@ -236,15 +239,23 @@ final class BookScreen extends ScreenBase {
                 which -> downloadChapter(book, chapter, which == 0 ? Downloads.TRANSLATED : Downloads.AUDIOBOOK));
     }
 
-    void downloadChapter(Library.BookRow book, Library.ChapterRow chapter, String level) {
-        if (p().gemini() == null || !p().gemini().configured()) {
+    void downloadChapter(final Library.BookRow book, final Library.ChapterRow chapter, final String level) {
+        if (p() == null || p().gemini() == null || !p().gemini().configured()) {
             Ui.toast(host, "Cần khóa Gemini: Cài đặt → Gemini API.");
             return;
         }
+        if (repo() == null) return;
         android.content.SharedPreferences prefs = host.getSharedPreferences("settings", 0);
-        Downloads.start(host, p().library(), book.id, level, Downloads.chapterScope(chapter.id),
-                prefs.getBoolean("downloadWifi", true), prefs.getBoolean("downloadCharging", false));
-        Ui.toast(host, "Đã thêm vào hàng đợi tải.");
+        final boolean wifi = prefs.getBoolean("downloadWifi", true);
+        final boolean charging = prefs.getBoolean("downloadCharging", false);
+        final long bookId = book.id;
+        final String scope = Downloads.chapterScope(chapter.id);
+        repo().write("downloadChapter", lib -> {
+            Downloads.start(host, lib, bookId, level, scope, wifi, charging);
+            return null;
+        }, started -> {
+            if (alive()) Ui.toast(host, "Đã thêm vào hàng đợi tải.");
+        }, failure -> Ui.toast(host, errorText(failure)));
     }
 
     void bookMenu(final Library.BookRow book) {

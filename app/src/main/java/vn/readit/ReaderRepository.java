@@ -168,6 +168,10 @@ final class ReaderRepository {
     }
 
     void libraryState(Result<LibraryState> result) {
+        libraryState(result, null);
+    }
+
+    void libraryState(Result<LibraryState> result, Failure failure) {
         read("libraryState", lib -> {
             LibraryState state = new LibraryState();
             state.books = lib.books();
@@ -183,10 +187,14 @@ final class ReaderRepository {
             }
             state.total = state.recentChapter == null ? 0 : Durations.chapter(lib, state.recentChapter);
             return state;
-        }, result);
+        }, result, failure);
     }
 
     void bookState(long bookId, Result<BookState> result) {
+        bookState(bookId, result, null);
+    }
+
+    void bookState(long bookId, Result<BookState> result, Failure failure) {
         read("bookState", lib -> {
             BookState state = new BookState();
             state.book = lib.book(bookId);
@@ -208,7 +216,7 @@ final class ReaderRepository {
                 if (active != null) state.activePosition = safePosition(lib, active, state.resume);
             }
             return state;
-        }, result);
+        }, result, failure);
     }
 
     void bookDurations(List<Library.ChapterRow> chapters, Result<Map<Long, Long>> result) {
@@ -266,6 +274,11 @@ final class ReaderRepository {
 
     void passageStates(Translator translator, Library.BookRow book, Library.ChapterRow chapter,
                        List<String> passages, Result<PassageStates> result) {
+        passageStates(translator, book, chapter, passages, result, null);
+    }
+
+    void passageStates(Translator translator, Library.BookRow book, Library.ChapterRow chapter,
+                       List<String> passages, Result<PassageStates> result, Failure failure) {
         read("passageStates", lib -> {
             PassageStates states = new PassageStates();
             String rawRevision = lib.meta("translation_revision");
@@ -301,7 +314,7 @@ final class ReaderRepository {
             states.errors = errors;
             states.sameLanguage = same;
             return states;
-        }, result);
+        }, result, failure);
     }
 
     void translationRevision(Result<Long> result) {
@@ -330,6 +343,11 @@ final class ReaderRepository {
 
     void settingsSummary(Library.BookRow book, Library.ChapterRow preferredChapter, ModelStore models,
                          String mode, String voiceId, Result<SettingsSummary> result) {
+        settingsSummary(book, preferredChapter, models, mode, voiceId, result, null);
+    }
+
+    void settingsSummary(Library.BookRow book, Library.ChapterRow preferredChapter, ModelStore models,
+                         String mode, String voiceId, Result<SettingsSummary> result, Failure failure) {
         read("settingsSummary", lib -> {
             SettingsSummary summary = new SettingsSummary();
             if (book == null) return summary;
@@ -375,7 +393,7 @@ final class ReaderRepository {
                 summary.activeModelName = "Chưa cài";
             }
             return summary;
-        }, result);
+        }, result, failure);
     }
 
     void settingsCounts(Library.BookRow book, Result<int[]> result) {
@@ -441,6 +459,10 @@ final class ReaderRepository {
     }
 
     void downloadsData(int filter, Result<DownloadsData> result) {
+        downloadsData(filter, result, null);
+    }
+
+    void downloadsData(int filter, Result<DownloadsData> result, Failure failure) {
         read("downloadsData", lib -> {
             List<Library.JobRow> jobs = lib.jobs();
             List<Library.JobRow> active = RepositoryLogic.activeJobs(jobs);
@@ -452,11 +474,16 @@ final class ReaderRepository {
             data.allBooks = allBooks;
             data.offline = offline;
             return data;
-        }, result);
+        }, result, failure);
     }
 
     void downloadsMetadata(List<Library.BookRow> offline, List<Library.BookRow> allBooks,
                            Result<DownloadsMetadata> result) {
+        downloadsMetadata(offline, allBooks, result, null);
+    }
+
+    void downloadsMetadata(List<Library.BookRow> offline, List<Library.BookRow> allBooks,
+                           Result<DownloadsMetadata> result, Failure failure) {
         read("downloadsMetadata", lib -> {
             DownloadsMetadata meta = new DownloadsMetadata();
             for (Library.BookRow book : offline) {
@@ -503,7 +530,7 @@ final class ReaderRepository {
                 meta.free = 0;
             }
             return meta;
-        }, result);
+        }, result, failure);
     }
 
     void book(long bookId, Result<Library.BookRow> result) {
@@ -513,6 +540,13 @@ final class ReaderRepository {
     void sheetBundle(long bookId, String sheetId, Library.ChapterRow preferredChapter, Translator translator,
                      long scopeId, boolean namesOnly, ModelStore models, String voiceId, boolean hasVoices,
                      String mode, int levelIndex, int scopeIndex, Result<SheetBundle> result) {
+        sheetBundle(bookId, sheetId, preferredChapter, translator, scopeId, namesOnly, models, voiceId,
+                hasVoices, mode, levelIndex, scopeIndex, result, null);
+    }
+
+    void sheetBundle(long bookId, String sheetId, Library.ChapterRow preferredChapter, Translator translator,
+                     long scopeId, boolean namesOnly, ModelStore models, String voiceId, boolean hasVoices,
+                     String mode, int levelIndex, int scopeIndex, Result<SheetBundle> result, Failure failure) {
         read("sheetBundle", lib -> {
             SheetBundle data = new SheetBundle();
             boolean wantsBooks = "downloads".equals(sheetId) || "newdownload".equals(sheetId);
@@ -641,7 +675,7 @@ final class ReaderRepository {
                 else data.planEstimate = "Ước tính ~" + Ui.money(cost) + " phí Gemini" + audio + ".";
             }
             return data;
-        }, result);
+        }, result, failure);
     }
 
     // -------------------------------------------------------------- pure helpers

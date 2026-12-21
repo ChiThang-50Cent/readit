@@ -268,6 +268,9 @@ final class Sheets extends ScreenBase {
                         case "book": pageBook(); break;
                         default: pageLanguages(); break;
                     }
+                }, failure -> {
+                    if (alive() && host.screen == SETTINGS_SHEET && token == loadToken && id.equals(sheetId))
+                        addRoot(messagePage("Không thể tải dữ liệu."));
                 });
     }
 

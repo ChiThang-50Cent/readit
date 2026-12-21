@@ -41,8 +41,6 @@ abstract class ScreenBase {
 
     final ReaderRepository repo() { return host.repository(); }
 
-    final Library library() { return host.library(); }
-
     boolean alive() { return host.alive(); }
 
     String errorText(Throwable error) {

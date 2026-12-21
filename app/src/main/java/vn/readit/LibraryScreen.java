@@ -65,6 +65,9 @@ final class LibraryScreen extends ScreenBase {
         repo().libraryState(state -> {
             if (!alive() || host.screen != LIBRARY || token != loadToken) return;
             render(state);
+        }, failure -> {
+            if (alive() && host.screen == LIBRARY && token == loadToken)
+                addRoot(messagePage("Không thể tải thư viện."));
         });
     }
 

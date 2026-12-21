@@ -19,6 +19,9 @@ public final class ReaderFormatTest {
         equals("Chapter 1", ReaderFormat.partOfChapter("Chapter 1: Ch1"), "part before colon");
 
         Library.BookRow book = new Library.BookRow();
+        book.title = "Tác giả · Sách";
+        equals("Sách", ReaderFormat.shortBookTitle(book), "book short title");
+        equals("", ReaderFormat.shortBookTitle(null), "null book short title");
         book.title = "Author · Title";
         equals("Author", ReaderFormat.bookAuthorLine(book), "author from title prefix");
         book.author = "Real Author";

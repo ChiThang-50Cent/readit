@@ -34,6 +34,9 @@ final class SettingsScreen extends ScreenBase {
             if (!alive() || host.screen != SETTINGS || token != loadToken) return;
             summary = data;
             render(data);
+        }, failure -> {
+            if (alive() && host.screen == SETTINGS && token == loadToken)
+                addRoot(messagePage("Không thể tải cài đặt."));
         });
     }
 

@@ -251,8 +251,12 @@ final class DownloadsScreen extends ScreenBase {
                 repo().downloadsMetadata(offlineSnapshot, allSnapshot, meta -> {
                     if (token != downloadsMetaToken || host.screen != DOWNLOADS) return;
                     applyDownloadsMetadata(meta);
+                }, failure -> {
+                    if (token == downloadsMetaToken) downloadsLoading = false;
                 });
             }
+        }, failure -> {
+            if (loadToken == downloadsLoadToken) downloadsLoading = false;
         });
     }
 

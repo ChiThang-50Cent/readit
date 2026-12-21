@@ -70,6 +70,11 @@ public final class RepositoryLogicTest {
         equals("y".repeat(20) + "…", RepositoryLogic.previewExcerpt(glued, 20, 8), "hard cut without spaces");
         equals("", RepositoryLogic.previewExcerpt(null, 20, 8), "null excerpt");
 
+        List<String> names = RepositoryLogic.chapterNames("Alice met Bob. Bob smiled at Alice.");
+        check(names.contains("Alice") && names.contains("Bob"), "mid-sentence names are extracted");
+        check(RepositoryLogic.chapterNames("").isEmpty(), "empty text has no names");
+        check(RepositoryLogic.chapterNames(null).isEmpty(), "null text has no names");
+
         System.out.println("RepositoryLogicTest: ALL PASS");
     }
 

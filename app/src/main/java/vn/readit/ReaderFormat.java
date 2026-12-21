@@ -17,6 +17,10 @@ final class ReaderFormat {
         return title;
     }
 
+    static String shortBookTitle(Library.BookRow book) {
+        return book == null ? "" : shortTitle(book.title);
+    }
+
     static String speed(float value) {
         if (Math.abs(value - Math.rint(value)) < 0.001f) return String.format(Locale.ROOT, "%.0f×", value);
         String text = String.format(Locale.ROOT, "%.2f", value);
