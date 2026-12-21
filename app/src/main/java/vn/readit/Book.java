@@ -22,7 +22,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.URL;
+import java.net.UnknownHostException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -30,6 +34,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -51,6 +56,8 @@ public final class Book {
     private static final int MAX_ENTRY = 8 * 1024 * 1024;
     private static final int MAX_ENTRIES = 2048;
     private static final int MAX_TEXT = 8 * 1024 * 1024;
+    private static final int MAX_REDIRECTS = 8;
+    private static final String USER_AGENT = "Mozilla/5.0 (compatible; ReadIt/1.0)";
 
     Book(String title, String text, String next) {
         this(title, text, next, null, null);
@@ -87,16 +94,15 @@ public final class Book {
 
     /** Fetches one page only. Call again with next to load another chapter. */
     public static Book web(String url) throws IOException {
-        if (!isWebUrl(url)) throw new IOException("Use an HTTP or HTTPS link.");
+        if (!isWebUrl(url)) throw new IOException("Use an HTTPS link.");
         try {
             URI address = URI.create(url);
             if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
                 return slimeReader(address.getPath().split("/", 4)[2]);
             }
-            Document doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (compatible; ReadIt/1.0)")
-                    .timeout(20000).maxBodySize(MAX_ENTRY).followRedirects(true).get();
-            String actualUrl = doc.location();
-            if (!isWebUrl(actualUrl)) throw new IOException("The website redirected to an invalid address.");
+            Page page = fetchPage(url, 20000, MAX_ENTRY);
+            Document doc = page.doc;
+            String actualUrl = page.url;
             String next = findNext(doc, actualUrl);
             String title = documentTitle(doc);
             Element content = readableContent(doc);
@@ -115,14 +121,14 @@ public final class Book {
     private static Book slimeReader(String id) throws IOException {
         String origin = "https://tensurafan.github.io";
         try {
-            JSONArray volumes = new JSONArray(Jsoup.connect(origin + "/ln/volumes.json")
-                    .timeout(15000).ignoreContentType(true).execute().body());
+            JSONArray volumes = new JSONArray(fetchText(origin + "/ln/volumes.json", 15000, MAX_ENTRY));
             for (int i=0; i<volumes.length(); i++) {
                 JSONObject entry = volumes.getJSONObject(i);
                 if (!id.equals(entry.optString("id"))) continue;
                 String path = entry.getString("path");
                 if (!path.startsWith("/ln/")) throw new IOException("Invalid volume link.");
-                Document doc = Jsoup.connect(origin + path).timeout(25000).maxBodySize(MAX_ENTRY).get();
+                Page page = fetchPage(origin + path, 25000, MAX_ENTRY);
+                Document doc = page.doc;
                 for (Element term : doc.select("span[data-term]")) {
                     String name = term.attr("data-term");
                     if (term.text().contains(".toLowerCase()")) name = name.toLowerCase(Locale.ROOT);
@@ -144,7 +150,7 @@ public final class Book {
                 String text = plainText(doc.body());
                 if (text.isEmpty() || text.contains("{:this.app."))
                     throw new IOException("Could not read this Slime Reader volume.");
-                String[] images = images(doc, origin + path);
+                String[] images = images(doc, page.url);
                 return new Book("Slime Reader · " + entry.getString("name").split(" - ")[0], text,
                         "", images[0], images[1]);
             }
@@ -159,8 +165,7 @@ public final class Book {
             if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
                 String id = address.getPath().split("/", 4)[2];
                 String origin = "https://tensurafan.github.io";
-                JSONArray volumes = new JSONArray(Jsoup.connect(origin + "/ln/volumes.json")
-                        .timeout(15000).ignoreContentType(true).execute().body());
+                JSONArray volumes = new JSONArray(fetchText(origin + "/ln/volumes.json", 15000, MAX_ENTRY));
                 for (int i = 0; i < volumes.length(); i++) {
                     JSONObject entry = volumes.getJSONObject(i);
                     if (!id.equals(entry.optString("id"))) continue;
@@ -173,32 +178,43 @@ public final class Book {
                 }
                 return new String[]{null, null};
             }
-            Document doc = Jsoup.connect(url).userAgent("Mozilla/5.0 (compatible; ReadIt/1.0)")
-                    .timeout(20000).maxBodySize(MAX_ENTRY).followRedirects(true).get();
-            return images(doc, doc.location());
+            Page page = fetchPage(url, 20000, MAX_ENTRY);
+            return images(page.doc, page.url);
         } catch (JSONException | IllegalArgumentException e) {
             throw new IOException("Could not read the artwork from this link.", e);
         }
     }
 
     private static String head(String url, int limit) throws IOException {
-        java.net.HttpURLConnection connection = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(25000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; ReadIt/1.0)");
-        try (java.io.InputStream in = connection.getInputStream()) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[16384];
-            int total = 0;
-            for (int read; (read = in.read(buffer)) >= 0 && total < limit; ) {
-                total += read;
-                out.write(buffer, 0, read);
+        String current = requirePublicHttps(url);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection connection = open(current, 25000);
+            try {
+                int status = connection.getResponseCode();
+                if (isRedirect(status)) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null || location.trim().isEmpty())
+                        throw new IOException("The website redirected to an invalid address.");
+                    if (hop == MAX_REDIRECTS) throw new IOException("Too many redirects.");
+                    current = resolvePublicHttps(current, location);
+                    continue;
+                }
+                if (status != 200) throw new IOException("Could not open the link: HTTP " + status);
+                try (InputStream in = connection.getInputStream()) {
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    byte[] buffer = new byte[16384];
+                    int total = 0;
+                    for (int read; total < limit && (read = in.read(buffer, 0, Math.min(buffer.length, limit - total))) >= 0; ) {
+                        total += read;
+                        out.write(buffer, 0, read);
+                    }
+                    return new String(out.toByteArray(), StandardCharsets.UTF_8);
+                }
+            } finally {
+                connection.disconnect();
             }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            connection.disconnect();
         }
+        throw new IOException("Too many redirects.");
     }
 
     private static String[] slimeImages(String html, String base) {
@@ -414,14 +430,256 @@ public final class Book {
         return out.toByteArray();
     }
 
+    private static final java.util.Set<String> MULTI_SUFFIX = java.util.Set.of(
+            "ac.uk", "co.uk", "gov.uk", "ltd.uk", "me.uk", "net.uk", "nhs.uk", "org.uk",
+            "com.au", "net.au", "org.au", "edu.au", "gov.au", "asn.au", "id.au",
+            "co.nz", "net.nz", "org.nz", "govt.nz", "ac.nz",
+            "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp", "ed.jp", "gr.jp", "lg.jp",
+            "com.br", "net.br", "org.br", "gov.br", "edu.br",
+            "co.kr", "or.kr", "re.kr", "go.kr", "ac.kr", "ne.kr",
+            "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+            "com.tw", "net.tw", "org.tw", "gov.tw", "edu.tw", "idv.tw",
+            "com.hk", "net.hk", "org.hk", "gov.hk", "edu.hk", "idv.hk",
+            "com.sg", "net.sg", "org.sg", "gov.sg", "edu.sg",
+            "com.my", "net.my", "org.my", "gov.my", "edu.my",
+            "co.id", "or.id", "ac.id", "go.id", "web.id",
+            "com.ph", "net.ph", "org.ph", "gov.ph", "edu.ph",
+            "co.th", "or.th", "ac.th", "go.th", "in.th",
+            "com.vn", "net.vn", "org.vn", "gov.vn", "edu.vn",
+            "co.in", "net.in", "org.in", "gov.in", "ac.in",
+            "co.za", "org.za", "gov.za", "ac.za",
+            "com.tr", "net.tr", "org.tr", "gov.tr", "edu.tr",
+            "com.mx", "org.mx", "gob.mx", "edu.mx",
+            "com.ar", "org.ar", "gov.ar", "edu.ar",
+            "co.il", "org.il", "gov.il", "ac.il",
+            "com.ua", "net.ua", "org.ua", "gov.ua",
+            "com.pl", "net.pl", "org.pl", "com.es", "org.es", "nom.es", "gob.es", "edu.es",
+            "com.pt", "org.pt", "gov.pt", "edu.pt", "com.co", "org.co", "gov.co", "edu.co",
+            "com.pe", "org.pe", "gob.pe", "edu.pe", "com.ec", "com.ve", "com.uy", "com.py",
+            "github.io", "pages.dev", "netlify.app", "vercel.app", "blogspot.com",
+            "wordpress.com", "herokuapp.com", "appspot.com", "cloudfront.net",
+            "azurewebsites.net", "firebaseapp.com", "web.app", "onrender.com", "fly.dev",
+            "railway.app", "glitch.me", "neocities.org", "wixsite.com", "weebly.com");
+
     private static boolean isWebUrl(String value) {
-        if (value == null) return false;
+        return isHttpsUrl(value);
+    }
+
+    static boolean isHttpsUrl(String value) {
         try {
-            URI uri = new URI(value);
-            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) && uri.getHost() != null;
-        } catch (java.net.URISyntaxException e) {
+            webUri(value);
+            return true;
+        } catch (IOException e) {
             return false;
         }
+    }
+
+    private static URI webUri(String value) throws IOException {
+        if (value == null || value.trim().isEmpty()) throw new IOException("Use an HTTPS link.");
+        URI uri;
+        try {
+            uri = new URI(value.trim());
+        } catch (java.net.URISyntaxException e) {
+            throw new IOException("The link is invalid.", e);
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getHost().isEmpty())
+            throw new IOException("Use an HTTPS link.");
+        if (uri.getRawUserInfo() != null) throw new IOException("The link is invalid.");
+        return uri;
+    }
+
+    /** Validates an HTTPS URL and rejects loopback, private, link-local and non-public targets. */
+    static String requirePublicHttps(String value) throws IOException {
+        URI uri = webUri(value);
+        if (!isPublicHost(uri.getHost())) throw new IOException("This link points to a private or local address.");
+        return uri.toString();
+    }
+
+    /** Resolves a redirect or relative page link and applies the same public-HTTPS policy. */
+    static String resolvePublicHttps(String base, String reference) throws IOException {
+        if (reference == null || reference.trim().isEmpty()) throw new IOException("The link is invalid.");
+        URI resolved;
+        try {
+            resolved = webUri(base).resolve(reference.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IOException("The link is invalid.", e);
+        }
+        if (!"https".equalsIgnoreCase(resolved.getScheme()) || resolved.getHost() == null)
+            throw new IOException("The link is invalid.");
+        return requirePublicHttps(resolved.toString());
+    }
+
+    /** True when {@code nextUrl} is a public HTTPS URL in the same registrable site as the source. */
+    static boolean allowedNextUrl(String sourceUrl, String nextUrl) {
+        try {
+            URI source = webUri(sourceUrl);
+            URI next = webUri(nextUrl);
+            return isPublicHost(next.getHost()) && sameSite(source.getHost(), next.getHost());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static boolean sameSite(String sourceHost, String targetHost) {
+        if (sourceHost == null || targetHost == null) return false;
+        String source = registrableDomain(sourceHost.toLowerCase(Locale.ROOT));
+        String target = registrableDomain(targetHost.toLowerCase(Locale.ROOT));
+        return source != null && source.equals(target);
+    }
+
+    private static String registrableDomain(String host) {
+        String[] parts = host.split("\\.");
+        if (parts.length <= 1) return host;
+        int suffixLabels = parts.length >= 2
+                && MULTI_SUFFIX.contains(parts[parts.length - 2] + "." + parts[parts.length - 1]) ? 2 : 1;
+        if (parts.length <= suffixLabels) return host;
+        int start = parts.length - suffixLabels - 1;
+        StringBuilder out = new StringBuilder();
+        for (int i = start; i < parts.length; i++) {
+            if (i > start) out.append('.');
+            out.append(parts[i]);
+        }
+        return out.toString();
+    }
+
+    private static boolean isPublicHost(String host) throws IOException {
+        String lower = host.toLowerCase(Locale.ROOT);
+        if (lower.equals("localhost") || lower.endsWith(".localhost") || lower.endsWith(".local")
+                || lower.endsWith(".internal") || lower.endsWith(".home.arpa")) return false;
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(lower);
+        } catch (UnknownHostException e) {
+            throw new IOException("Could not resolve the website address.", e);
+        }
+        if (addresses.length == 0) return false;
+        for (InetAddress address : addresses) if (!isPublicAddress(address)) return false;
+        return true;
+    }
+
+    private static boolean isPublicAddress(InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) return false;
+        byte[] bytes = address.getAddress();
+        if (bytes.length == 4) {
+            int a = bytes[0] & 0xff, b = bytes[1] & 0xff;
+            return !(a == 0 || a == 10 || a == 127 || (a == 100 && b >= 64 && b <= 127)
+                    || (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31)
+                    || (a == 192 && b == 168) || (a == 198 && (b == 18 || b == 19)) || a >= 224);
+        }
+        if (bytes.length == 16) {
+            int first = bytes[0] & 0xff;
+            if ((first & 0xfe) == 0xfc) return false;
+            boolean prefixZero = true;
+            for (int i = 0; i < 10; i++) if (bytes[i] != 0) { prefixZero = false; break; }
+            if (prefixZero && ((bytes[10] == (byte) 0xff && bytes[11] == (byte) 0xff)
+                    || (bytes[10] == 0 && bytes[11] == 0))) {
+                try {
+                    return isPublicAddress(InetAddress.getByAddress(
+                            new byte[]{bytes[12], bytes[13], bytes[14], bytes[15]}));
+                } catch (UnknownHostException e) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+    }
+
+    private static HttpURLConnection open(String url, int timeoutMs) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(timeoutMs);
+        connection.setRequestProperty("User-Agent", USER_AGENT);
+        return connection;
+    }
+
+    private static final class Fetch {
+        final String finalUrl, contentType;
+        final byte[] bytes;
+
+        Fetch(String finalUrl, String contentType, byte[] bytes) {
+            this.finalUrl = finalUrl;
+            this.contentType = contentType;
+            this.bytes = bytes;
+        }
+    }
+
+    private static final class Page {
+        final Document doc;
+        final String url;
+
+        Page(Document doc, String url) {
+            this.doc = doc;
+            this.url = url;
+        }
+    }
+
+    private static Fetch fetch(String url, int timeoutMs, int maxBytes) throws IOException {
+        String current = requirePublicHttps(url);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection connection = open(current, timeoutMs);
+            try {
+                int status = connection.getResponseCode();
+                if (isRedirect(status)) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null || location.trim().isEmpty())
+                        throw new IOException("The website redirected to an invalid address.");
+                    if (hop == MAX_REDIRECTS) throw new IOException("Too many redirects.");
+                    current = resolvePublicHttps(current, location);
+                    continue;
+                }
+                if (status != 200) throw new IOException("The website returned HTTP " + status);
+                return new Fetch(current, connection.getContentType(),
+                        readHttpLimited(connection.getInputStream(), maxBytes));
+            } finally {
+                connection.disconnect();
+            }
+        }
+        throw new IOException("Too many redirects.");
+    }
+
+    private static String fetchText(String url, int timeoutMs, int maxBytes) throws IOException {
+        return new String(fetch(url, timeoutMs, maxBytes).bytes, StandardCharsets.UTF_8);
+    }
+
+    private static Page fetchPage(String url, int timeoutMs, int maxBytes) throws IOException {
+        Fetch fetched = fetch(url, timeoutMs, maxBytes);
+        Document doc = Jsoup.parse(new ByteArrayInputStream(fetched.bytes),
+                charset(fetched.contentType), fetched.finalUrl);
+        return new Page(doc, fetched.finalUrl);
+    }
+
+    private static String charset(String contentType) {
+        if (contentType == null) return null;
+        for (String part : contentType.split(";")) {
+            String value = part.trim();
+            if (value.toLowerCase(Locale.ROOT).startsWith("charset=")) {
+                String charset = value.substring(8).trim();
+                if (charset.length() >= 2 && charset.startsWith("\"") && charset.endsWith("\""))
+                    charset = charset.substring(1, charset.length() - 1);
+                if (!charset.isEmpty() && Charset.isSupported(charset)) return charset;
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readHttpLimited(InputStream in, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16384];
+        int total = 0;
+        try (InputStream stream = in) {
+            for (int read; (read = stream.read(buffer)) >= 0; ) {
+                total += read;
+                if (total > limit) throw new IOException("This page is too large.");
+                out.write(buffer, 0, read);
+            }
+        }
+        return out.toByteArray();
     }
 
     private static String findNext(Document doc, String current) {
@@ -433,7 +691,8 @@ public final class Book {
                     || label.matches("^(next|next\\s*[›»→>]+|[›»→>]+\\s*next)$");
             if (next) {
                 String target = link.absUrl("href");
-                if (isWebUrl(target) && !target.equals(current)) return target;
+                if (isWebUrl(target) && !target.equals(current) && allowedNextUrl(current, target))
+                    return target;
             }
         }
         return "";
