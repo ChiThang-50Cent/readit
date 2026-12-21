@@ -1372,9 +1372,7 @@ final class Library {
             }
         }
         db.delete("audio", where, args);
-        File directory = new File(new File(filesDir, "audio"), Long.toString(chapterId));
-        File[] remaining = directory.listFiles();
-        if (remaining != null && remaining.length == 0) directory.delete();
+        // The chapter directory stays even when empty: a producer may be about to write into it.
     }
 
     /** Retranslation / edits invalidate cached audio for one passage. */
@@ -1387,9 +1385,7 @@ final class Library {
             }
         }
         deleteAudio(chapterId, passageIndex);
-        File directory = new File(new File(filesDir, "audio"), Long.toString(chapterId));
-        File[] remaining = directory.listFiles();
-        if (remaining != null && remaining.length == 0) directory.delete();
+        // The chapter directory stays even when empty: a producer may be about to write into it.
     }
 
     /** Removes cached audio for one translation revision, keeping every other language. */
@@ -1406,9 +1402,7 @@ final class Library {
         db.delete("audio", "chapter_id=? AND passage_index=? AND translation_revision=?",
                 new String[]{Long.toString(chapterId), Integer.toString(passageIndex),
                         Long.toString(translationRevision)});
-        File directory = new File(new File(filesDir, "audio"), Long.toString(chapterId));
-        File[] remaining = directory.listFiles();
-        if (remaining != null && remaining.length == 0) directory.delete();
+        // The chapter directory stays even when empty: a producer may be about to write into it.
     }
 
     List<UsageRow> usageHistory(long since) {

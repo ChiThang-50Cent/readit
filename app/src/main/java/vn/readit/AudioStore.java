@@ -166,14 +166,7 @@ final class AudioStore {
         row.durationMs = duration;
         boolean published = false;
         try {
-            try {
-                Wav.write(temporary, samples, engine.sampleRate());
-            } catch (java.io.FileNotFoundException removed) {
-                // invalidateAudio/deleteChapterAudio may have removed the chapter directory after
-                // it was created above; recreate it once and retry.
-                if (!directory.mkdirs() && !directory.isDirectory()) throw removed;
-                Wav.write(temporary, samples, engine.sampleRate());
-            }
+            Wav.write(temporary, samples, engine.sampleRate());
             // The job may have been stopped or the book deleted while the temp file was written.
             if (cancelled != null && cancelled.getAsBoolean()
                     || library.chapter(chapter.id) == null)
@@ -201,9 +194,9 @@ final class AudioStore {
         }
     }
 
-    // Empty chapter directories are left in place: another producer may be about to write into
-    // the same directory. Directories of deleted chapters are removed by deleteBook and by the
-    // startup orphan sweep in Library.
+    // Live chapter directories are never removed here or in Library's audio invalidation, so a
+    // producer between mkdirs and Wav.write cannot lose its directory. Directories of deleted
+    // chapters are removed by deleteBook and by the startup orphan sweep in Library.
     private static void deletePublished(File target) {
         if (target.isFile() && !target.delete()) target.deleteOnExit();
     }
