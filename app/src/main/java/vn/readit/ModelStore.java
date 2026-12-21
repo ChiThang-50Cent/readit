@@ -161,6 +161,7 @@ final class ModelStore {
     private Set<String> activePacks = Collections.emptySet();
     /** Users (playback or an explicit download) that are currently using {@link #active}. */
     private int leases;
+    private final VoiceCache<Voice> voiceCache = new VoiceCache<>();
 
     ModelStore(Context context) {
         this.context = context.getApplicationContext();
@@ -481,6 +482,7 @@ final class ModelStore {
             throw new ErrorCodes.Failure(ErrorCodes.E303, ErrorCodes.message(ErrorCodes.E303), e);
         }
         target.setLastModified(System.currentTimeMillis());
+        voiceCache.invalidate();
     }
 
     /** Third-party packs may not reuse an id from the bundled official catalog. */
@@ -709,7 +711,11 @@ final class ModelStore {
             for (String dependency : pack.requires)
                 if (dependency.startsWith(packId + "@") && !pack.id.equals(packId))
                     throw new ErrorCodes.Failure(ErrorCodes.E207, ErrorCodes.message(ErrorCodes.E207));
-        remove(new File(root, packId));
+        try {
+            remove(new File(root, packId));
+        } finally {
+            voiceCache.invalidate();
+        }
     }
 
     private static void remove(File file) throws IOException {
@@ -748,6 +754,10 @@ final class ModelStore {
     }
 
     List<Voice> voices() {
+        return voiceCache.get(this::loadVoices);
+    }
+
+    private List<Voice> loadVoices() {
         List<Voice> result = new ArrayList<>();
         List<Pack> packs = latest();
         for (Pack pack : packs) {

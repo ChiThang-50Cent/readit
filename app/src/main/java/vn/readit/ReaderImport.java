@@ -205,23 +205,23 @@ final class ReaderImport extends ScreenBase {
                     activity.show(BOOK);
                     return false;
                 },
-                (activity, error) -> showImportError(error));
+                (activity, error) -> showImportError(activity, error));
     }
 
-    void showImportError(Throwable error) {
+    void showImportError(Reader activity, Throwable error) {
         final AlertDialog[] ref = new AlertDialog[1];
-        LinearLayout body = Ui.dialogBody(host);
-        TextView copy = Ui.text(host, errorText(error), 14.5f, Ui.MUTED);
-        copy.setLineSpacing(Ui.dp(host, 4), 1.18f);
+        LinearLayout body = Ui.dialogBody(activity);
+        TextView copy = Ui.text(activity, activity.errorText(error), 14.5f, Ui.MUTED);
+        copy.setLineSpacing(Ui.dp(activity, 4), 1.18f);
         body.addView(copy, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView close = Ui.sheetButton(host, "Đóng", 0, Ui.STYLE_PRIMARY,
+        TextView close = Ui.sheetButton(activity, "Đóng", 0, Ui.STYLE_PRIMARY,
                 v -> { if (ref[0] != null) ref[0].dismiss(); });
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        closeParams.topMargin = Ui.dp(host, 18);
+        closeParams.topMargin = Ui.dp(activity, 18);
         body.addView(close, closeParams);
-        ref[0] = Ui.sheet(host, "Không thể nhập", body);
+        ref[0] = Ui.sheet(activity, "Không thể nhập", body);
     }
 
     void receive(Intent intent) {

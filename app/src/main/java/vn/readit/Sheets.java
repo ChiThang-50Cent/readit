@@ -68,9 +68,24 @@ final class Sheets extends ScreenBase {
 
     void setDownloadBook(long bookId) { downloadBook = bookId; }
 
-    void clearRestoreBookId() { restoreSheetBookId = -1; }
+    void clearRestoreBookId() { restoreSheetBookId = -1; restoreBookLoaded = true; }
 
     void setSheetBook(Library.BookRow book) { sheetBook = book; }
+
+    boolean isRestoreBookLoaded() { return restoreBookLoaded; }
+
+    boolean setRestoredSheetBook(long expectedId, Library.BookRow book) {
+        if (restoreSheetBookId != expectedId) return false;
+        sheetBook = book;
+        restoreBookLoaded = true;
+        return true;
+    }
+
+    static boolean isBookSheet(String id) {
+        return "book".equals(id) || "languages".equals(id) || "profile".equals(id)
+                || "dictionary".equals(id) || "names".equals(id) || "glossary".equals(id)
+                || "narrator".equals(id) || "models".equals(id);
+    }
 
     void saveState(android.os.Bundle out) {
         out.putLong("downloadBook", downloadBook);
@@ -81,7 +96,12 @@ final class Sheets extends ScreenBase {
         out.putString("sheetId", sheetId);
         out.putInt("sheetReturn", sheetReturn);
         out.putStringArrayList("sheetParents", new ArrayList<>(sheetParents));
-        out.putLong("sheetBookId", sheetBook == null ? -1 : sheetBook.id);
+        long savedBookId = -1;
+        if (host.screen == SETTINGS_SHEET && isBookSheet(sheetId)) {
+            savedBookId = restoreSheetBookId >= 0 ? restoreSheetBookId
+                    : (sheetBook == null ? -1 : sheetBook.id);
+        }
+        out.putLong("sheetBookId", savedBookId);
     }
 
     void restoreState(android.os.Bundle state) {
@@ -96,6 +116,7 @@ final class Sheets extends ScreenBase {
         ArrayList<String> parents = state.getStringArrayList("sheetParents");
         if (parents != null) sheetParents.addAll(parents);
         restoreSheetBookId = state.getLong("sheetBookId", -1);
+        restoreBookLoaded = restoreSheetBookId < 0;
         glossarySource = "";
         glossaryTarget = "";
     }
@@ -120,6 +141,7 @@ final class Sheets extends ScreenBase {
     Library.BookRow sheetBook;
 
     long restoreSheetBookId = -1;
+    boolean restoreBookLoaded = true;
 
     String glossarySource = "", glossaryTarget = "";
 
@@ -181,6 +203,8 @@ final class Sheets extends ScreenBase {
             sheetReturn = returnTo;
         }
         sheetId = id;
+        restoreSheetBookId = -1;
+        restoreBookLoaded = true;
         narratorPick = null;
         sheetBook = p() == null ? null : p().book();
         if ("newdownload".equals(id)) {
@@ -197,6 +221,8 @@ final class Sheets extends ScreenBase {
             sheetReturn = returnTo;
         }
         sheetId = id;
+        restoreSheetBookId = -1;
+        restoreBookLoaded = true;
         narratorPick = null;
         sheetBook = resolveSheetBook(book);
         if ("newdownload".equals(id)) {
@@ -216,10 +242,12 @@ final class Sheets extends ScreenBase {
     }
 
     Library.BookRow sheetBook() {
+        if (restoreSheetBookId >= 0) return sheetBook;
         return resolveSheetBook(sheetBook != null ? sheetBook : (p() == null ? null : p().book()));
     }
 
     Library.BookRow resolveSheetBook(Library.BookRow book) {
+        if (restoreSheetBookId >= 0) return book;
         if (book == null) return p() == null ? null : p().book();
         if (p() != null && p().book() != null && p().book().id == book.id) return p().book();
         return book;
@@ -234,11 +262,20 @@ final class Sheets extends ScreenBase {
             addRoot(messagePage("Đang khởi động…"));
             return;
         }
+        final boolean restoring = restoreSheetBookId >= 0;
+        if (restoring && !restoreBookLoaded) {
+            addRoot(messagePage("Đang tải…"));
+            return;
+        }
+        if (restoring && sheetBook == null) {
+            showMissingRestoredBook();
+            return;
+        }
         final int token = ++loadToken;
         final String id = sheetId;
         final Playback pb = p();
-        Library.BookRow target = sheetBook != null ? sheetBook : pb.book();
-        long targetId = target == null ? 0 : target.id;
+        Library.BookRow target = restoring ? sheetBook : (sheetBook != null ? sheetBook : pb.book());
+        long targetId = restoring ? restoreSheetBookId : (target == null ? 0 : target.id);
         if ("newdownload".equals(id) && downloadBook > 0) targetId = downloadBook;
         final boolean namesOnly = "names".equals(id) || ("dictionary".equals(id) && false);
         final long scopeId = dictionaryScope == 0 ? 0 : targetId;
@@ -250,7 +287,14 @@ final class Sheets extends ScreenBase {
                     if (!alive() || host.screen != SETTINGS_SHEET || token != loadToken
                             || !id.equals(sheetId)) return;
                     bundle = data;
-                    if (data.book != null) sheetBook = data.book;
+                    if (restoring) {
+                        if (data.book == null) {
+                            sheetBook = null;
+                            showMissingRestoredBook();
+                            return;
+                        }
+                        sheetBook = data.book;
+                    } else if (data.book != null) sheetBook = data.book;
                     if ("newdownload".equals(id) && data.book != null) downloadBook = data.book.id;
                     switch (id) {
                         case "languages": pageLanguages(); break;
@@ -1537,13 +1581,18 @@ final class Sheets extends ScreenBase {
         Ui.sheet(host, pack.name, body);
     }
 
+    private void showMissingRestoredBook() {
+        bundle = null;
+        LinearLayout page = sheetPage("Cài đặt sách", null, null);
+        sheetNote(page, "Sách này không còn trong thư viện.");
+        page.addView(designButton("Về thư viện", R.drawable.library, 1, v -> host.show(LIBRARY)));
+        finishSheet(page);
+    }
+
     void pageBook() {
         Library.BookRow book = bundle == null ? null : bundle.book;
         if (book == null) {
-            LinearLayout page = sheetPage("Cài đặt sách", null, null);
-            sheetNote(page, "Sách này không còn trong thư viện.");
-            page.addView(designButton("Về thư viện", R.drawable.library, 1, v -> host.show(LIBRARY)));
-            finishSheet(page);
+            showMissingRestoredBook();
             return;
         }
         JSONObject settings = bundle.settings;

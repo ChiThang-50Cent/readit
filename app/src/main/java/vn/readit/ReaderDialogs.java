@@ -23,6 +23,8 @@ import java.io.IOException;
 
 /** Reader, player and bookmark dialogs opened from several screens. */
 final class ReaderDialogs extends ScreenBase {
+    private int chapterListToken;
+
     ReaderDialogs(Reader host) {
         super(host);
     }
@@ -46,15 +48,17 @@ final class ReaderDialogs extends ScreenBase {
     void chapterList() {
         if (p() == null || p().book() == null || repo() == null) return;
         final long bookId = p().book().id;
+        final int token = ++chapterListToken;
         repo().chapterList(bookId, chapters -> {
-            if (!alive()) return;
-            showChapterList(chapters);
+            if (!alive() || token != chapterListToken || p() == null || p().book() == null
+                    || p().book().id != bookId) return;
+            showChapterList(bookId, chapters);
         });
     }
 
-    private void showChapterList(List<Library.ChapterRow> chapters) {
+    private void showChapterList(long bookId, List<Library.ChapterRow> chapters) {
         Playback pb = p();
-        if (pb == null || pb.book() == null) return;
+        if (!alive() || pb == null || pb.book() == null || pb.book().id != bookId) return;
         List<String> names = new ArrayList<>(chapters.size());
         int ordinal = 0;
         long activeChapterId = p().chapter() == null ? -1 : p().chapter().id;
@@ -125,9 +129,13 @@ final class ReaderDialogs extends ScreenBase {
                 final int which = position;
                 row.setOnClickListener(v -> {
                     if (dialog[0] != null) dialog[0].dismiss();
-                    if (chapters.get(which).id == activeChapterId) return;
+                    Playback current = p();
+                    if (!alive() || current == null || current.book() == null
+                            || current.book().id != bookId) return;
+                    Library.ChapterRow chosen = chapters.get(which);
+                    if (current.chapter() != null && current.chapter().id == chosen.id) return;
                     if (!fromPlayer) host.readerScreen.setRestoreSuppressed(true);
-                    p().openChapter(chapters.get(which).id, 0, 0, 0);
+                    current.openChapter(chosen.id, 0, 0, 0);
                     if (!fromPlayer) host.show(READER);
                 });
                 return convertView;

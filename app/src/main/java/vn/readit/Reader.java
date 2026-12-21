@@ -116,10 +116,17 @@ public final class Reader extends Activity {
     boolean insetsApplied;
     volatile boolean started;
     long pendingMusicBook = -1;
+    boolean serviceVoicesReady;
+    boolean pendingServiceRefresh;
     final List<AlertDialog> progressDialogs = new ArrayList<>();
     final List<Runnable> pendingWithPlayer = new ArrayList<>();
     final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
             runnable -> new Thread(runnable, "readit-io"));
+    final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "readit-artwork");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     // Reader
     int readerOrigin = BOOK, playerOrigin = READER, bookOrigin = LIBRARY;
@@ -209,20 +216,34 @@ public final class Reader extends Activity {
             player = ((Playback.Binding) binder).get();
             if (player.library() != null) repository = new ReaderRepository(Reader.this, player.library());
             if (started) player.addListener(playerChanged);
-            if (sheets.restoreBookId() >= 0 && repository != null) {
-                final long restoreId = sheets.restoreBookId();
-                sheets.clearRestoreBookId();
-                repository.read("restoreSheetBook", lib -> lib.book(restoreId), book -> {
-                    if (alive() && book != null) sheets.setSheetBook(book);
-                });
-            }
-            player.refreshVoices();
+            final long restoreId = sheets.restoreBookId();
+            final boolean restoreSheet = restoreId >= 0 && repository != null && screen == SETTINGS_SHEET;
+            if (restoreId >= 0 && !restoreSheet) sheets.clearRestoreBookId();
+            pendingServiceRefresh = true;
+            serviceVoicesReady = false;
+            player.refreshVoices(() -> {
+                serviceVoicesReady = true;
+                refreshAfterServiceReady();
+            });
             refreshTargetLanguage();
-            show(screen);
             ensureArtwork();
+            if (restoreSheet) {
+                repository.read("restoreSheetBook", lib -> lib.book(restoreId), book -> {
+                    if (!alive()) return;
+                    if (sheets.setRestoredSheetBook(restoreId, book) && screen == SETTINGS_SHEET)
+                        show(SETTINGS_SHEET);
+                }, failure -> {
+                    if (!alive()) return;
+                    if (sheets.setRestoredSheetBook(restoreId, null) && screen == SETTINGS_SHEET)
+                        show(SETTINGS_SHEET);
+                });
+            } else {
+                show(screen);
+            }
             runPendingWithPlayer();
             readerImport.resumePaste();
             bindOperations(false);
+            refreshAfterServiceReady();
         }
         @Override public void onServiceDisconnected(android.content.ComponentName name) { player = null; }
     };
@@ -241,9 +262,12 @@ public final class Reader extends Activity {
             playerScreen.onStart();
         } else if (screen == READER) {
             readerScreen.onStart();
-        } else if (screen == LIBRARY || screen == BOOK || screen == SETTINGS) {
+        } else if (screen == LIBRARY || screen == BOOK) {
+            show(screen);
+        } else if (screen == SETTINGS && !pendingServiceRefresh) {
             show(screen);
         }
+        refreshAfterServiceReady();
         bindOperations(true);
     }
 
@@ -267,6 +291,17 @@ public final class Reader extends Activity {
                 break;
             }
             action.run();
+        }
+    }
+
+    /** Rebuilds Settings once the reconnected Playback service has restored its book and voices. */
+    void refreshAfterServiceReady() {
+        if (!alive() || !started || player == null || !pendingServiceRefresh) return;
+        if (!serviceVoicesReady || player.loading()) return;
+        pendingServiceRefresh = false;
+        if (screen == SETTINGS) show(SETTINGS);
+        else if (screen == SETTINGS_SHEET) {
+            if (sheets.restoreBookId() < 0 || sheets.isRestoreBookLoaded()) show(SETTINGS_SHEET);
         }
     }
 
@@ -647,6 +682,7 @@ public final class Reader extends Activity {
     void onPlayerChanged() {
         if (!alive()) return;
         updateMini();
+        refreshAfterServiceReady();
         Playback changedPlayback = player;
         long currentBookId = changedPlayback == null || changedPlayback.book() == null ? -1 : changedPlayback.book().id;
         if (currentBookId != targetLangBookId) {
@@ -673,31 +709,36 @@ public final class Reader extends Activity {
         final Playback bound = player;
         final Library lib = bound.library();
         final android.content.Context app = getApplicationContext();
-        io(() -> {
-            boolean changed = false;
-            java.util.List<Library.BookRow> all = lib.books();
-            for (Library.BookRow book : all) {
-                File existing = Artwork.cover(app, book);
-                if (existing != null && existing.length() > 1024) {
-                    android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    android.graphics.BitmapFactory.decodeFile(existing.getAbsolutePath(), bounds);
-                    if (bounds.outWidth > 0) {
-                        continue;
+        if (artworkExecutor.isShutdown()) return;
+        try {
+            artworkExecutor.execute(() -> {
+                boolean changed = false;
+                java.util.List<Library.BookRow> all = lib.books();
+                for (Library.BookRow book : all) {
+                    File existing = Artwork.cover(app, book);
+                    if (existing != null && existing.length() > 1024) {
+                        android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                        bounds.inJustDecodeBounds = true;
+                        android.graphics.BitmapFactory.decodeFile(existing.getAbsolutePath(), bounds);
+                        if (bounds.outWidth > 0) {
+                            continue;
+                        }
+                    }
+                    if (!artworkAttempted.add(book.id)) continue;
+                    try {
+                        if (Artwork.fetch(app, lib, book)) changed = true;
+                    } catch (Exception ignored) {
+                        // Offline or the source removed the image: the generated fallback remains.
                     }
                 }
-                if (!artworkAttempted.add(book.id)) continue;
-                try {
-                    if (Artwork.fetch(app, lib, book)) changed = true;
-                } catch (Exception ignored) {
-                    // Offline or the source removed the image: the generated fallback remains.
-                }
-            }
-            if (changed) post(() -> {
-                if (screen == LIBRARY) show(LIBRARY);
-                else if (screen == BOOK && player != null && player.book() != null) show(BOOK);
+                if (changed) post(() -> {
+                    if (screen == LIBRARY) show(LIBRARY);
+                    else if (screen == BOOK && player != null && player.book() != null) show(BOOK);
+                });
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // Activity is being torn down.
+        }
     }
 
     // ------------------------------------------------------------------- navigation
@@ -1141,6 +1182,7 @@ public final class Reader extends Activity {
         sheets.onDestroy();
         if (player != null) player.removeListener(playerChanged);
         ioExecutor.shutdown();
+        artworkExecutor.shutdownNow();
         try {
             unbindService(connection);
         } catch (IllegalArgumentException ignored) {

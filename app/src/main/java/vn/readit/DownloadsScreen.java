@@ -27,6 +27,7 @@ import java.util.Set;
 /** Downloads screen: active jobs, offline books and storage summary. */
 final class DownloadsScreen extends ScreenBase {
     private boolean downloadsLoading;
+    private boolean downloadsRefreshPending;
     private int downloadsLoadToken;
     private final Map<Long, ReaderRepository.OfflineMeta> offlineMeta = new HashMap<>();
 
@@ -61,6 +62,7 @@ final class DownloadsScreen extends ScreenBase {
         downloadsMetaToken++;
         downloadsLoadToken++;
         downloadsLoading = false;
+        downloadsRefreshPending = false;
         downloadsSignature = "";
     }
 
@@ -154,7 +156,7 @@ final class DownloadsScreen extends ScreenBase {
         ScrollView scroll = Ui.scroll(host, downloadsJobs);
         scroll.setFillViewport(false);
         page.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        downloadsSignature = "";
+        invalidate();
         downloadCardHolders.clear();
         offlineCardHolders.clear();
         refreshDownloads();
@@ -162,102 +164,125 @@ final class DownloadsScreen extends ScreenBase {
 
     void refreshDownloads() {
         if (downloadsJobs == null || p() == null || repo() == null || host.screen != DOWNLOADS) return;
-        if (downloadsLoading) return;
+        if (downloadsLoading) {
+            downloadsRefreshPending = true;
+            return;
+        }
         downloadsLoading = true;
+        downloadsRefreshPending = false;
         final int filter = downloadsFilter;
         final int loadToken = ++downloadsLoadToken;
         repo().downloadsData(filter, data -> {
             if (loadToken != downloadsLoadToken) return;
             downloadsLoading = false;
-            if (!alive() || host.screen != DOWNLOADS || downloadsJobs == null) return;
-            String key = RepositoryLogic.downloadsSignature(filter, data.active, data.offline);
-            if (key.equals(downloadsSignature) && downloadsJobs.getChildCount() > 0) {
-                for (Library.JobRow job : data.active) {
-                    DownloadCardHolder holder = downloadCardHolders.get(job.id);
-                    if (holder != null) bindDownloadCard(holder, job);
-                }
+            if (!alive() || host.screen != DOWNLOADS || downloadsJobs == null) {
+                resumeDownloadsRefresh();
                 return;
             }
-            downloadsSignature = key;
-            final int token = ++downloadsMetaToken;
-            downloadsJobs.removeAllViews();
-            downloadCardHolders.clear();
-            offlineCardHolders.clear();
-            offlineMeta.clear();
-            downloadsStorageValue = null;
-            downloadsStorageSub = null;
-            downloadsStorageMeter = null;
-            boolean any = false;
-            Map<Long, Library.BookRow> books = new HashMap<>();
-            for (Library.BookRow book : data.allBooks) books.put(book.id, book);
-            if (!data.active.isEmpty()) {
-                any = true;
-                downloadsJobs.addView(downloadHeading("Đang tải"));
-                for (Library.JobRow job : data.active) downloadsJobs.addView(downloadCard(books, job));
-            } else if (filter == DOWNLOAD_FILTER_ACTIVE) {
-                downloadsJobs.addView(downloadEmpty("Không có bản tải nào đang chạy."));
-                return;
-            }
-            if (filter == DOWNLOAD_FILTER_ALL) {
-                downloadsJobs.addView(downloadHeading("Trên thiết bị"));
-                if (!data.offline.isEmpty()) {
-                    any = true;
-                    for (Library.BookRow book : data.offline) downloadsJobs.addView(offlineCard(book));
-                }
-                if (!any) {
-                    downloadsJobs.addView(downloadEmpty("Chưa có bản tải nào. Tạo bản tải để đọc ngoại tuyến."));
-                }
-                downloadsStorageUsed = 0;
-                downloadsStorageTotal = 0;
-                downloadsStorageFree = 0;
-                LinearLayout storageRow = (LinearLayout) downloadsRow(R.drawable.folder, "Dung lượng", "…",
-                        "Đang tính…", v -> storageSheet(downloadsStorageUsed, downloadsStorageTotal,
-                                downloadsStorageFree));
-                downloadsJobs.addView(storageRow);
-                if (storageRow.getTag() instanceof RowViews) {
-                    RowViews views = (RowViews) storageRow.getTag();
-                    downloadsStorageValue = views.value;
-                    downloadsStorageSub = views.sub;
-                }
-                Ui.Meter meter = Ui.meter(host, 4);
-                downloadsStorageMeter = meter;
-                meter.colors(Ui.LINE, Ui.PEACH);
-                LinearLayout.LayoutParams meterParams = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 4));
-                meterParams.topMargin = Ui.dp(host, 2);
-                meterParams.bottomMargin = Ui.dp(host, 6);
-                downloadsJobs.addView(meter, meterParams);
-                View divider = new View(host);
-                divider.setBackgroundColor(Ui.LINE);
-                downloadsJobs.addView(divider, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 1));
-
-                boolean wifi = host.getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
-                boolean charging = host.getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
-                String network = (wifi ? "Wi-Fi" : "Mạng bất kỳ") + (charging ? " · khi sạc" : "");
-                downloadsJobs.addView(downloadsRow(R.drawable.tune, "Tùy chọn tải", network,
-                        "Mạng và sạc", v -> host.openSheet("downloads", DOWNLOADS)));
-
-                if (!any) {
-                    TextView create = Ui.button(host, "Tạo bản tải", R.drawable.download, true,
-                            v -> newDownload(null));
-                    LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
-                    createParams.topMargin = Ui.dp(host, 14);
-                    downloadsJobs.addView(create, createParams);
-                }
-                final List<Library.BookRow> offlineSnapshot = new ArrayList<>(data.offline);
-                final List<Library.BookRow> allSnapshot = new ArrayList<>(data.allBooks);
-                repo().downloadsMetadata(offlineSnapshot, allSnapshot, meta -> {
-                    if (token != downloadsMetaToken || host.screen != DOWNLOADS) return;
-                    applyDownloadsMetadata(meta);
-                }, failure -> {
-                    if (token == downloadsMetaToken) downloadsLoading = false;
-                });
-            }
+            applyDownloadsData(filter, data);
+            resumeDownloadsRefresh();
         }, failure -> {
             if (loadToken == downloadsLoadToken) downloadsLoading = false;
+            resumeDownloadsRefresh();
         });
+    }
+
+    private void resumeDownloadsRefresh() {
+        if (!downloadsRefreshPending) return;
+        if (downloadsJobs == null || p() == null || repo() == null || host.screen != DOWNLOADS) {
+            downloadsRefreshPending = false;
+            return;
+        }
+        downloadsRefreshPending = false;
+        refreshDownloads();
+    }
+
+    private void applyDownloadsData(int filter, ReaderRepository.DownloadsData data) {
+        String key = RepositoryLogic.downloadsSignature(filter, data.active, data.offline);
+        if (key.equals(downloadsSignature) && downloadsJobs.getChildCount() > 0) {
+            for (Library.JobRow job : data.active) {
+                DownloadCardHolder holder = downloadCardHolders.get(job.id);
+                if (holder != null) bindDownloadCard(holder, job);
+            }
+            return;
+        }
+        downloadsSignature = key;
+        final int token = ++downloadsMetaToken;
+        downloadsJobs.removeAllViews();
+        downloadCardHolders.clear();
+        offlineCardHolders.clear();
+        offlineMeta.clear();
+        downloadsStorageValue = null;
+        downloadsStorageSub = null;
+        downloadsStorageMeter = null;
+        boolean any = false;
+        Map<Long, Library.BookRow> books = new HashMap<>();
+        for (Library.BookRow book : data.allBooks) books.put(book.id, book);
+        if (!data.active.isEmpty()) {
+            any = true;
+            downloadsJobs.addView(downloadHeading("Đang tải"));
+            for (Library.JobRow job : data.active) downloadsJobs.addView(downloadCard(books, job));
+        } else if (filter == DOWNLOAD_FILTER_ACTIVE) {
+            downloadsJobs.addView(downloadEmpty("Không có bản tải nào đang chạy."));
+            return;
+        }
+        if (filter == DOWNLOAD_FILTER_ALL) {
+            downloadsJobs.addView(downloadHeading("Trên thiết bị"));
+            if (!data.offline.isEmpty()) {
+                any = true;
+                for (Library.BookRow book : data.offline) downloadsJobs.addView(offlineCard(book));
+            }
+            if (!any) {
+                downloadsJobs.addView(downloadEmpty("Chưa có bản tải nào. Tạo bản tải để đọc ngoại tuyến."));
+            }
+            downloadsStorageUsed = 0;
+            downloadsStorageTotal = 0;
+            downloadsStorageFree = 0;
+            LinearLayout storageRow = (LinearLayout) downloadsRow(R.drawable.folder, "Dung lượng", "…",
+                    "Đang tính…", v -> storageSheet(downloadsStorageUsed, downloadsStorageTotal,
+                            downloadsStorageFree));
+            downloadsJobs.addView(storageRow);
+            if (storageRow.getTag() instanceof RowViews) {
+                RowViews views = (RowViews) storageRow.getTag();
+                downloadsStorageValue = views.value;
+                downloadsStorageSub = views.sub;
+            }
+            Ui.Meter meter = Ui.meter(host, 4);
+            downloadsStorageMeter = meter;
+            meter.colors(Ui.LINE, Ui.PEACH);
+            LinearLayout.LayoutParams meterParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 4));
+            meterParams.topMargin = Ui.dp(host, 2);
+            meterParams.bottomMargin = Ui.dp(host, 6);
+            downloadsJobs.addView(meter, meterParams);
+            View divider = new View(host);
+            divider.setBackgroundColor(Ui.LINE);
+            downloadsJobs.addView(divider, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+            boolean wifi = host.getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
+            boolean charging = host.getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
+            String network = (wifi ? "Wi-Fi" : "Mạng bất kỳ") + (charging ? " · khi sạc" : "");
+            downloadsJobs.addView(downloadsRow(R.drawable.tune, "Tùy chọn tải", network,
+                    "Mạng và sạc", v -> host.openSheet("downloads", DOWNLOADS)));
+
+            if (!any) {
+                TextView create = Ui.button(host, "Tạo bản tải", R.drawable.download, true,
+                        v -> newDownload(null));
+                LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
+                createParams.topMargin = Ui.dp(host, 14);
+                downloadsJobs.addView(create, createParams);
+            }
+            final List<Library.BookRow> offlineSnapshot = new ArrayList<>(data.offline);
+            final List<Library.BookRow> allSnapshot = new ArrayList<>(data.allBooks);
+            repo().downloadsMetadata(offlineSnapshot, allSnapshot, meta -> {
+                if (token != downloadsMetaToken || host.screen != DOWNLOADS) return;
+                applyDownloadsMetadata(meta);
+            }, failure -> {
+                // Keep storage placeholders when metadata cannot be read.
+            });
+        }
     }
 
     private void applyDownloadsMetadata(ReaderRepository.DownloadsMetadata meta) {
@@ -597,7 +622,7 @@ final class DownloadsScreen extends ScreenBase {
     }
 
     void deleteDownloaded(Library.BookRow book, boolean audioOnly) {
-        if (p().book() != null && p().book().id == book.id && p().playing() && !p().paused()) {
+        if (p() != null && p().book() != null && p().book().id == book.id && p().playing() && !p().paused()) {
             Ui.toast(host, "Tạm dừng phát trước khi xóa.");
             return;
         }
@@ -610,11 +635,15 @@ final class DownloadsScreen extends ScreenBase {
                         if (audioOnly) lib.deleteBookAudio(bookId);
                         else lib.deleteBookTranslations(bookId);
                         return null;
+                    }, done -> {
+                        if (!alive()) return;
+                        Playback pb = p();
+                        if (pb != null && pb.book() != null && pb.book().id == bookId)
+                            host.invalidateReaderContent();
+                        invalidate();
+                        refreshDownloads();
+                        Ui.toast(host, audioOnly ? "Đã xóa âm thanh." : "Đã xóa bản dịch.");
                     }, error -> Ui.toast(host, errorText(error)));
-                    if (p().book() != null && p().book().id == book.id) host.invalidateReaderContent();
-                    downloadsSignature = "";
-                    refreshDownloads();
-                    Ui.toast(host, audioOnly ? "Đã xóa âm thanh." : "Đã xóa bản dịch.");
                 });
     }
 

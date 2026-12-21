@@ -3030,11 +3030,23 @@ public final class Playback extends Service {
     // -------------------------------------------------------------------- media/UI
 
     void refreshVoices() {
+        refreshVoices(null);
+    }
+
+    /** Refreshes voices and runs {@code applied} on the main thread after applyVoices+publish. */
+    void refreshVoices(Runnable applied) {
         sourceExec.execute(() -> {
-            List<Voice> voices = models.voices();
+            List<Voice> voices;
+            try {
+                voices = models.voices();
+            } catch (RuntimeException e) {
+                voices = Collections.emptyList();
+            }
+            final List<Voice> refreshed = voices;
             ui.post(() -> {
-                applyVoices(voices);
+                applyVoices(refreshed);
                 publish();
+                if (applied != null) applied.run();
             });
         });
     }
