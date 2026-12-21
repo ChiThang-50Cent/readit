@@ -1505,38 +1505,50 @@ final class Ui {
     }
 
     static AlertDialog progress(Activity activity, String title, String message) {
-        LinearLayout body = column(activity);
-        if (message != null && !message.isEmpty()) {
-            TextView label = text(activity, message, 14, MUTED);
-            label.setLineSpacing(dp(activity, 3), 1.2f);
-            label.setPadding(dp(activity, 2), dp(activity, 6), dp(activity, 2), 0);
-            body.addView(label, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-        android.widget.ProgressBar bar = new android.widget.ProgressBar(activity, null,
-                android.R.attr.progressBarStyleHorizontal);
-        bar.setIndeterminate(true);
-        bar.setIndeterminateTintList(ColorStateList.valueOf(PEACH));
-        bar.setProgressTintList(ColorStateList.valueOf(PEACH));
-        bar.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
-        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 8));
-        barParams.topMargin = dp(activity, 18);
-        body.addView(bar, barParams);
-        return sheetInternal(activity, title, body, false, false, false, 0.62f);
+        return progressUi(activity, title, message, null, null).dialog;
     }
 
     static AlertDialog progress(Activity activity, String title, String message, String cancelLabel,
                                 Runnable onCancel) {
+        return progressUi(activity, title, message, cancelLabel, onCancel).dialog;
+    }
+
+    /** Progress sheet handle whose status text and bar can be updated in place. */
+    static final class ProgressUi {
+        final AlertDialog dialog;
+        final TextView label;
+        final android.widget.ProgressBar bar;
+
+        ProgressUi(AlertDialog dialog, TextView label, android.widget.ProgressBar bar) {
+            this.dialog = dialog;
+            this.label = label;
+            this.bar = bar;
+        }
+
+        void setProgress(int done, int total, String message) {
+            if (message != null) label.setText(message);
+            if (total <= 0) {
+                if (!bar.isIndeterminate()) bar.setIndeterminate(true);
+                return;
+            }
+            if (bar.isIndeterminate()) {
+                bar.setIndeterminate(false);
+                bar.setMax(1000);
+            }
+            int progress = (int) Math.max(0, Math.min(1000, Math.round(done * 1000.0 / total)));
+            bar.setProgress(progress);
+        }
+    }
+
+    static ProgressUi progressUi(Activity activity, String title, String message, String cancelLabel,
+                                 Runnable onCancel) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = column(activity);
-        if (message != null && !message.isEmpty()) {
-            TextView label = text(activity, message, 14, MUTED);
-            label.setLineSpacing(dp(activity, 3), 1.2f);
-            label.setPadding(dp(activity, 2), dp(activity, 6), dp(activity, 2), 0);
-            body.addView(label, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
+        TextView label = text(activity, message == null ? "" : message, 14, MUTED);
+        label.setLineSpacing(dp(activity, 3), 1.2f);
+        label.setPadding(dp(activity, 2), dp(activity, 6), dp(activity, 2), 0);
+        body.addView(label, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         android.widget.ProgressBar bar = new android.widget.ProgressBar(activity, null,
                 android.R.attr.progressBarStyleHorizontal);
         bar.setIndeterminate(true);
@@ -1547,17 +1559,18 @@ final class Ui {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 8));
         barParams.topMargin = dp(activity, 18);
         body.addView(bar, barParams);
-        TextView cancel = sheetButton(activity, cancelLabel == null || cancelLabel.isEmpty() ? "Hủy" : cancelLabel,
-                0, STYLE_SUB, v -> {
-                    if (onCancel != null) onCancel.run();
-                    if (ref[0] != null) ref[0].dismiss();
-                });
-        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cancelParams.topMargin = dp(activity, 14);
-        body.addView(cancel, cancelParams);
+        if (cancelLabel != null && !cancelLabel.isEmpty()) {
+            TextView cancel = sheetButton(activity, cancelLabel, 0, STYLE_SUB, v -> {
+                if (onCancel != null) onCancel.run();
+                if (ref[0] != null) ref[0].dismiss();
+            });
+            LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cancelParams.topMargin = dp(activity, 14);
+            body.addView(cancel, cancelParams);
+        }
         ref[0] = sheetInternal(activity, title, body, false, false, false, 0.62f);
-        return ref[0];
+        return new ProgressUi(ref[0], label, bar);
     }
 
     /** Bottom sheet whose content is a recycling ListView (used for long tables of contents). */

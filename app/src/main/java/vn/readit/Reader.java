@@ -415,24 +415,34 @@ public final class Reader extends Activity {
         Object run(BackgroundOperation op) throws Exception;
     }
 
+    private interface OperationSuccess {
+        /** Runs on the host UI thread; returning true keeps a host-bound prompt pending. */
+        boolean accept(Reader host, Object result, BackgroundOperation op);
+    }
+
     private static final class BackgroundOperation {
         final String title, message, cancelMessage;
         final boolean cancelable;
         final java.util.concurrent.atomic.AtomicBoolean cancelled =
                 new java.util.concurrent.atomic.AtomicBoolean();
         final OperationBody body;
-        final java.util.function.BiConsumer<Reader, Object> onSuccess;
+        final OperationSuccess onSuccess;
         final java.util.function.BiConsumer<Reader, Throwable> onError;
         volatile Object result;
         volatile Throwable failure;
         volatile boolean cancelledByUser;
+        volatile int progressDone, progressTotal;
+        volatile String progressText;
+        volatile boolean awaitingConfirmation;
         boolean finished;
         Reader host;
+        Ui.ProgressUi progressUi;
+        boolean[] dialogSuppress;
         AlertDialog dialog;
 
         BackgroundOperation(String title, String message, boolean cancelable, String cancelMessage,
                             OperationBody body,
-                            java.util.function.BiConsumer<Reader, Object> onSuccess,
+                            OperationSuccess onSuccess,
                             java.util.function.BiConsumer<Reader, Throwable> onError) {
             this.title = title;
             this.message = message;
@@ -450,7 +460,7 @@ public final class Reader extends Activity {
      */
     private void runOperation(String title, String message, boolean cancelable, String cancelMessage,
                               OperationBody body,
-                              java.util.function.BiConsumer<Reader, Object> onSuccess,
+                              OperationSuccess onSuccess,
                               java.util.function.BiConsumer<Reader, Throwable> onError) {
         BackgroundOperation op = new BackgroundOperation(title, message, cancelable, cancelMessage,
                 body, onSuccess, onError);
@@ -478,17 +488,25 @@ public final class Reader extends Activity {
     private void showOperationProgress(BackgroundOperation op) {
         if (!alive() || player == null || op.dialog != null) return;
         op.host = this;
-        if (op.cancelable) {
-            if (op.cancelled.get()) op.dialog = showProgress(op.title, "Đang hủy…");
-            else op.dialog = showProgress(op.title, op.message, "Hủy", () -> op.cancelled.set(true));
-        } else {
-            op.dialog = showProgress(op.title, op.message);
-        }
+        boolean canCancel = op.cancelable && !op.cancelled.get();
+        String message = op.cancelable && op.cancelled.get() ? "Đang hủy…"
+                : (op.progressText != null ? op.progressText : op.message);
+        Ui.ProgressUi ui = Ui.progressUi(this, op.title, message, canCancel ? "Hủy" : null,
+                canCancel ? () -> {
+                    op.cancelled.set(true);
+                    dismissOperationProgress(op);
+                } : null);
+        op.dialog = ui.dialog;
+        op.progressUi = ui;
+        progressDialogs.add(ui.dialog);
+        if (op.progressTotal > 0) ui.setProgress(op.progressDone, op.progressTotal, message);
     }
 
     private void dismissOperationProgress(BackgroundOperation op) {
+        if (op.dialogSuppress != null) op.dialogSuppress[0] = true;
         AlertDialog dialog = op.dialog;
         op.dialog = null;
+        op.progressUi = null;
         if (dialog != null) dismissProgress(dialog);
     }
 
@@ -503,9 +521,18 @@ public final class Reader extends Activity {
         if (host == null) return;
         if (!host.started) return;
         if (host.player == null) return;
-        host.dismissOperationProgress(op);
-        OPERATIONS.remove(op);
-        host.applyOperationResult(op);
+        if (op.awaitingConfirmation) {
+            if (op.dialog != null) return;
+        } else {
+            host.dismissOperationProgress(op);
+        }
+        boolean keep = host.applyOperationResult(op);
+        if (keep) {
+            op.awaitingConfirmation = true;
+        } else {
+            op.awaitingConfirmation = false;
+            OPERATIONS.remove(op);
+        }
     }
 
     private static void detachOperations(Reader activity) {
@@ -535,15 +562,29 @@ public final class Reader extends Activity {
         }
     }
 
-    private void applyOperationResult(BackgroundOperation op) {
+    private boolean applyOperationResult(BackgroundOperation op) {
         if (op.cancelledByUser) {
             if (op.cancelMessage != null) Ui.toast(this, op.cancelMessage);
+            return false;
         } else if (op.failure != null) {
             if (op.onError != null) op.onError.accept(this, op.failure);
             else Ui.toast(this, errorText(op.failure));
+            return false;
         } else if (op.onSuccess != null) {
-            op.onSuccess.accept(this, op.result);
+            return op.onSuccess.accept(this, op.result, op);
         }
+        return false;
+    }
+
+    private static void setOperationProgress(BackgroundOperation op, long done, long total, String text) {
+        int value = total <= 0 ? 0 : (int) Math.max(0, Math.min(1000, Math.round(done * 1000.0 / total)));
+        int max = total <= 0 ? 0 : 1000;
+        op.progressDone = value;
+        op.progressTotal = max;
+        op.progressText = text;
+        MAIN.post(() -> {
+            if (op.progressUi != null) op.progressUi.setProgress(value, max, text);
+        });
     }
 
     private static void postOperationProgress(BackgroundOperation op, java.util.function.Consumer<Reader> action) {
@@ -551,6 +592,97 @@ public final class Reader extends Activity {
             Reader host = op.host;
             if (host != null && host.alive()) action.accept(host);
         });
+    }
+
+    static void installModel(Activity activity, Playback player, ModelStore.Pack pack) {
+        if (!(activity instanceof Reader)) return;
+        Reader reader = (Reader) activity;
+        if (pack == null || player == null || player.models == null || reader.player == null) return;
+        reader.startModelInstall(pack);
+    }
+
+    static void inspectModelUrl(Activity activity, Playback player, String url) {
+        if (!(activity instanceof Reader)) return;
+        Reader reader = (Reader) activity;
+        if (url == null || player == null || player.models == null || reader.player == null) return;
+        reader.startModelInspectUrl(url);
+    }
+
+    static void inspectModelZip(Activity activity, Playback player, Uri uri) {
+        if (!(activity instanceof Reader)) return;
+        Reader reader = (Reader) activity;
+        if (uri == null || player == null || player.models == null || reader.player == null) return;
+        reader.startModelInspectZip(uri);
+    }
+
+    private void startModelInspectUrl(final String url) {
+        if (player == null || player.models == null) return;
+        final ModelStore models = player.models;
+        runOperation("Đang kiểm tra model", "Đang đọc liên kết model…", false, null,
+                op -> models.inspectUrl(url),
+                (activity, result, op) -> showModelConfirm(activity, op, (ModelStore.Pack) result, models),
+                (activity, error) -> Ui.toast(activity, ErrorCodes.message(error)));
+    }
+
+    private void startModelInspectZip(final Uri uri) {
+        if (player == null || player.models == null) return;
+        final ModelStore models = player.models;
+        runOperation("Đang kiểm tra gói model", "Đang đọc tệp ZIP…", false, null,
+                op -> models.inspectZip(uri),
+                (activity, result, op) -> showModelConfirm(activity, op, (ModelStore.Pack) result, models),
+                (activity, error) -> Models.showError(activity, "Không thể nhập tệp ZIP",
+                        ErrorCodes.message(error)));
+    }
+
+    private static boolean showModelConfirm(Reader activity, BackgroundOperation op, ModelStore.Pack pack,
+                                            ModelStore models) {
+        boolean[] suppress = new boolean[1];
+        AlertDialog dialog = Models.confirmPack(activity, pack, suppress,
+                () -> activity.confirmModelInspection(op, pack),
+                () -> activity.cancelModelInspection(op, pack, models));
+        op.dialogSuppress = suppress;
+        op.dialog = dialog;
+        return true;
+    }
+
+    private void confirmModelInspection(BackgroundOperation op, ModelStore.Pack pack) {
+        op.awaitingConfirmation = false;
+        op.dialogSuppress = null;
+        op.dialog = null;
+        OPERATIONS.remove(op);
+        startModelInstall(pack);
+    }
+
+    private void cancelModelInspection(BackgroundOperation op, ModelStore.Pack pack, ModelStore models) {
+        op.awaitingConfirmation = false;
+        op.dialogSuppress = null;
+        op.dialog = null;
+        OPERATIONS.remove(op);
+        models.discard(pack);
+    }
+
+    private void startModelInstall(final ModelStore.Pack pack) {
+        if (player == null || player.models == null || pack == null) return;
+        final Playback bound = player;
+        final ModelStore models = bound.models;
+        runOperation("Đang cài " + pack.name, "Đang bắt đầu…", true, "Đã hủy cài đặt.",
+                op -> {
+                    try {
+                        models.install(pack, (done, total) -> setOperationProgress(op, done, total,
+                                Models.size(done) + " / " + Models.size(total)), op.cancelled::get);
+                    } catch (ModelStore.Cancelled e) {
+                        throw new java.util.concurrent.CancellationException();
+                    }
+                    bound.refreshVoices();
+                    return null;
+                },
+                (activity, result, op) -> {
+                    if (activity.player != null) activity.player.update();
+                    activity.refreshSheet();
+                    return false;
+                },
+                (activity, error) -> Models.showError(activity, "Không thể cài " + pack.name,
+                        ErrorCodes.message(error)));
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -1902,9 +2034,10 @@ public final class Reader extends Activity {
         final Library lib = player.library;
         runOperation("Đang tải chương tiếp theo", "Đang tải chương tiếp theo…", false, null,
                 op -> Importer.addNextChapter(lib, book),
-                (activity, result) -> {
+                (activity, result, op) -> {
                     if (result == null) Ui.toast(activity, "Không có chương tiếp theo.");
                     activity.show(BOOK);
+                    return false;
                 },
                 (activity, error) -> Ui.toast(activity, activity.errorText(error)));
     }
@@ -1926,7 +2059,7 @@ public final class Reader extends Activity {
                                 lib.deleteBook(bookId);
                                 return null;
                             },
-                            (activity, result) -> {
+                            (activity, result, op) -> {
                                 if (activity.screen == READER
                                         && (activity.player == null || activity.player.book == null))
                                     activity.show(LIBRARY);
@@ -1935,6 +2068,7 @@ public final class Reader extends Activity {
                                 else if (activity.screen == LIBRARY || activity.screen == DOWNLOADS)
                                     activity.show(activity.screen);
                                 Ui.toast(activity, "Đã xóa sách.");
+                                return false;
                             },
                             (activity, error) -> Ui.toast(activity, activity.errorText(error)));
                 });
@@ -7305,10 +7439,11 @@ public final class Reader extends Activity {
                     }
                     return Transfer.importZip(app, lib, uri);
                 },
-                (activity, result) -> {
+                (activity, result, op) -> {
                     if (!export) Ui.toast(activity, (Integer) result + " bản dịch đã được nhập.");
                     Ui.toast(activity, export ? "Xuất hoàn tất." : "Nhập hoàn tất.");
                     activity.show(SETTINGS);
+                    return false;
                 },
                 (activity, error) -> Ui.toast(activity, activity.errorText(error)));
     }
@@ -7516,10 +7651,11 @@ public final class Reader extends Activity {
         final Library lib = player.library;
         runOperation(label, "Vui lòng chờ…", cancelable, cancelable ? "Đã hủy nhập." : null,
                 op -> task.run(lib, op),
-                (activity, result) -> {
+                (activity, result, op) -> {
                     Importer.Result imported = (Importer.Result) result;
                     activity.screenBook = imported.book.id;
                     activity.show(BOOK);
+                    return false;
                 },
                 (activity, error) -> activity.showImportError(error));
     }

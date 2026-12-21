@@ -2,22 +2,19 @@ package vn.readit;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.IOException;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Model catalog / install / update / delete UI. */
 final class Models {
-    private static final int TEXT = 0xfffaf7f4, MUTED = 0xffb6b3b4, SKY = 0xffffba88, LINE = 0xff353438;
+    private static final int TEXT = 0xfffaf7f4, MUTED = 0xffb6b3b4;
 
     private Models() {}
 
@@ -65,7 +62,7 @@ final class Models {
         return params;
     }
 
-    private static String size(long bytes) {
+    static String size(long bytes) {
         if (bytes >= 1024L * 1024 * 1024) return String.format(Locale.ROOT, "%.1f GB", bytes / 1073741824.0);
         if (bytes >= 1024L * 1024) return String.format(Locale.ROOT, "%.0f MB", bytes / 1048576.0);
         return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0);
@@ -76,20 +73,7 @@ final class Models {
                 false, false, raw -> raw != null && raw.trim().matches("(?i)https://\\S+"),
                 "Hãy dán liên kết HTTPS.", value -> {
                     String url = value == null ? "" : value.trim();
-                    new Thread(() -> {
-                        try {
-                            ModelStore.Pack pack = player.models.inspectUrl(url);
-                            activity.runOnUiThread(() -> {
-                                if (activity.isFinishing() || activity.isDestroyed()) {
-                                    player.models.discard(pack);
-                                    return;
-                                }
-                                confirmPack(activity, player, pack, () -> install(activity, player, pack));
-                            });
-                        } catch (IOException e) {
-                            Reader.post(activity, () -> toast(activity, ErrorCodes.message(e)));
-                        }
-                    }, "models-link").start();
+                    Reader.inspectModelUrl(activity, player, url);
                 });
     }
 
@@ -120,63 +104,10 @@ final class Models {
 
     static void install(Activity activity, Playback player, ModelStore.Pack pack) {
         if (activity == null || player == null || player.models == null || pack == null) return;
-        AtomicBoolean cancelled = new AtomicBoolean();
-        AtomicBoolean finished = new AtomicBoolean();
-        LinearLayout body = new LinearLayout(activity);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, dp(activity, 8), 0, dp(activity, 4));
-        TextView status = label(activity, "Đang bắt đầu…", 14, MUTED, 520);
-        ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(SKY));
-        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(LINE));
-        body.addView(status);
-        body.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        final AlertDialog[] dialogRef = new AlertDialog[1];
-        TextView cancel = action(activity, "Hủy", false, v -> {
-            cancelled.set(true);
-            if (dialogRef[0] != null) dialogRef[0].dismiss();
-        });
-        body.addView(cancel, fullWidth(activity, 12));
-        AlertDialog dialog = Ui.sheet(activity, "Đang cài " + pack.name, body);
-        dialogRef[0] = dialog;
-        dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnDismissListener(d -> {
-            if (!finished.get()) cancelled.set(true);
-        });
-        new Thread(() -> {
-            try {
-                player.models.install(pack, (done, total) -> Reader.post(activity, () -> {
-                    if (!dialog.isShowing()) return;
-                    int progress = total <= 0 ? 0 : (int) Math.min(1000, done * 1000 / total);
-                    bar.setProgress(progress);
-                    status.setText(size(done) + " / " + size(total));
-                }), cancelled::get);
-                player.refreshVoices();
-                finished.set(true);
-                Reader.post(activity, () -> {
-                    dialog.dismiss();
-                    player.update();
-                    refreshHost(activity);
-                });
-            } catch (ModelStore.Cancelled e) {
-                finished.set(true);
-                Reader.post(activity, () -> {
-                    dialog.dismiss();
-                    toast(activity, "Đã hủy cài đặt.");
-                });
-            } catch (IOException | RuntimeException e) {
-                finished.set(true);
-                Reader.post(activity, () -> {
-                    dialog.dismiss();
-                    showError(activity, "Không thể cài " + pack.name, ErrorCodes.message(e));
-                });
-            }
-        }, "models-install").start();
+        Reader.installModel(activity, player, pack);
     }
 
-    private static void showError(Activity activity, String title, String message) {
+    static void showError(Activity activity, String title, String message) {
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
@@ -193,26 +124,20 @@ final class Models {
     }
 
     static void installZip(Activity activity, Uri uri, Playback player) {
-        new Thread(() -> {
-            try {
-                ModelStore.Pack pack = player.models.inspectZip(uri);
-                activity.runOnUiThread(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed()) {
-                        player.models.discard(pack);
-                        return;
-                    }
-                    confirmPack(activity, player, pack, () -> install(activity, player, pack));
-                });
-            } catch (IOException | RuntimeException e) {
-                Reader.post(activity, () -> showError(activity, "Không thể nhập tệp ZIP",
-                        ErrorCodes.message(e)));
-            }
-        }, "models-zip").start();
+        if (activity == null || player == null || player.models == null || uri == null) return;
+        Reader.inspectModelZip(activity, player, uri);
     }
 
-    private static void confirmPack(Activity activity, Playback player, ModelStore.Pack pack, Runnable proceed) {
+    static AlertDialog confirmPack(Activity activity, ModelStore.Pack pack, boolean[] suppressDismiss,
+                                   Runnable onConfirm, Runnable onCancel) {
         final AlertDialog[] dialogRef = new AlertDialog[1];
-        boolean[] accepted = {false};
+        final boolean[] resolved = {false};
+        final Runnable cancelAction = () -> {
+            if (resolved[0]) return;
+            resolved[0] = true;
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            if (onCancel != null) onCancel.run();
+        };
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, dp(activity, 6), 0, dp(activity, 4));
@@ -223,12 +148,13 @@ final class Models {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(activity, 18), 0, 0);
         TextView cancel = action(activity, "Hủy", false, v -> {
-            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            cancelAction.run();
         });
         TextView install = action(activity, "Cài model", true, v -> {
-            accepted[0] = true;
+            if (resolved[0]) return;
+            resolved[0] = true;
             if (dialogRef[0] != null) dialogRef[0].dismiss();
-            proceed.run();
+            if (onConfirm != null) onConfirm.run();
         });
         LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -243,8 +169,12 @@ final class Models {
                 pack.thirdParty ? "Cài gói bên thứ ba?" : "Cài " + pack.name + "?", body);
         dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
-            if (!accepted[0]) player.models.discard(pack);
+            if (suppressDismiss != null && suppressDismiss[0]) return;
+            if (resolved[0]) return;
+            resolved[0] = true;
+            if (onCancel != null) onCancel.run();
         });
+        return dialog;
     }
 
     private static String packDetails(ModelStore.Pack pack) {
