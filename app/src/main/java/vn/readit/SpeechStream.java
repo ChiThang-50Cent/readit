@@ -4,6 +4,7 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.media.PlaybackParams;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.IOException;
@@ -26,7 +27,7 @@ final class SpeechStream {
     static final int HARD_CAP_BYTES = 12 * 1024 * 1024;
     private static final int TRACK_BUFFER_MS = 600;
     private static final int START_BUFFER_MS = 1100;
-    private static final int WRITE_SLICE_MS = 30;
+    private static final int WRITE_SLICE_MS = 90;
     private static final long NOTIFY_MS = 90;
 
     static final class Chunk {
@@ -318,6 +319,11 @@ final class SpeechStream {
         }
     }
 
+    /** True once every written content frame has played or the playback head stalled. */
+    static boolean audioDrained(long head, long framesWritten, long idleMs) {
+        return head >= framesWritten || idleMs > 2000;
+    }
+
     /** Stops and releases the track. Safe to call from the UI thread; waits briefly for the writer. */
     void close() {
         Thread currentWriter;
@@ -330,6 +336,7 @@ final class SpeechStream {
             if (current != null) {
                 try {
                     current.pause();
+                    current.flush();
                 } catch (IllegalStateException ignored) {
                     // Already stopped.
                 }
@@ -402,16 +409,20 @@ final class SpeechStream {
             int lastSentence = -1, lastPassage = -1;
             int slice = Math.max(256, sampleRate * WRITE_SLICE_MS / 1000);
             short[] guard = new short[Math.max(512, sampleRate / 10)];
-            long lastHead = -1, lastProgressAt = System.currentTimeMillis();
+            long lastHead = -1, lastProgressAt = SystemClock.elapsedRealtime();
+            boolean wasFinishing = false;
 
             while (true) {
                 boolean finishing;
                 boolean finishNow = false;
+                boolean wokeWhileWaiting = false;
                 synchronized (lock) {
                     while (!closed && (paused
                             || (current == null && queue.isEmpty() && spans.isEmpty() && !ended)
-                            || (current == null && spans.isEmpty() && !ended && !startupReady())))
+                            || (current == null && spans.isEmpty() && !ended && !startupReady()))) {
+                        wokeWhileWaiting = true;
                         lock.wait();
+                    }
                     if (closed) break;
                     if (current == null) {
                         current = queue.pollFirst();
@@ -431,56 +442,88 @@ final class SpeechStream {
                     finishing = current == null && ended;
                 }
                 if (closed) break;
+                if (wokeWhileWaiting) {
+                    lastProgressAt = SystemClock.elapsedRealtime();
+                    lastHead = head(created);
+                }
+                if (finishing && !wasFinishing) {
+                    lastProgressAt = SystemClock.elapsedRealtime();
+                    lastHead = head(created);
+                }
+                wasFinishing = finishing;
 
                 if (finishing) {
                     long head = head(created);
+                    long now = SystemClock.elapsedRealtime();
                     if (head != lastHead) {
                         lastHead = head;
-                        lastProgressAt = System.currentTimeMillis();
+                        lastProgressAt = now;
                     }
-                    if (head >= framesWritten || System.currentTimeMillis() - lastProgressAt > 2000) {
+                    if (audioDrained(head, framesWritten, now - lastProgressAt)) {
                         try {
                             created.pause();
                         } catch (IllegalStateException ignored) {
                             // Already stopped.
                         }
                         finishNow = true;
-                    } else if (!paused) {
+                    } else {
                         // Keep the sink fed with silent guard frames while the final content plays.
-                        // Without this the 15ms poll gap lets the track starve after the last sample,
-                        // producing one trailing underrun right before close. The guard is never
+                        // Without this the track starves after the last sample while we wait for
+                        // the head to catch up, producing one trailing underrun right before close. The guard is never
                         // counted in framesWritten, so the stream still ends at the last content frame.
-                        int fed = created.write(guard, 0, guard.length, AudioTrack.WRITE_NON_BLOCKING);
-                        if (fed < 0) throw new IOException("AudioTrack write failed: " + fed);
-                    }
-                }
-
-                // Even with no pending write, the track may be playing the next passage already.
-                int want = current == null ? 0 : Math.min(current.pcm.length - offset, slice);
-                int wrote = want <= 0 ? 0
-                        : created.write(current.pcm, offset, want, AudioTrack.WRITE_NON_BLOCKING);
-                if (wrote > 0) {
-                    offset += wrote;
-                    framesWritten += wrote;
-                    if (offset >= current.pcm.length) current = null;
-                    if (!audioStarted) {
-                        synchronized (lock) {
-                            if (closed) throw new CancellationException();
-                            if (!paused && !audioStarted) {
-                                try {
-                                    applySpeedLocked(created, speed);
-                                } catch (RuntimeException ignored) {
-                                    // Keep the initial speed if this device rejects the change.
-                                }
-                                created.play();
-                                audioStarted = true;
+                        int fed = created.write(guard, 0, Math.min(guard.length, slice),
+                                AudioTrack.WRITE_BLOCKING);
+                        if (fed < 0) {
+                            if (!isClosed()) throw new IOException("AudioTrack write failed: " + fed);
+                            break;
+                        } else if (fed == 0) {
+                            if (isClosed()) break;
+                            synchronized (lock) {
+                                if (!closed && !paused) lock.wait(5);
                             }
                         }
                     }
-                } else if (wrote < 0) {
-                    throw new IOException("AudioTrack write failed: " + wrote);
-                } else if (!finishNow) {
-                    Thread.sleep(finishing ? 2 : (current == null ? 15 : Math.max(4, (long) (WRITE_SLICE_MS / speed))));
+                } else if (current != null) {
+                    int want = Math.min(current.pcm.length - offset, slice);
+                    if (want > 0) {
+                        int wrote = created.write(current.pcm, offset, want, AudioTrack.WRITE_BLOCKING);
+                        if (wrote > 0) {
+                            offset += wrote;
+                            framesWritten += wrote;
+                            if (offset >= current.pcm.length) current = null;
+                            if (!audioStarted) {
+                                synchronized (lock) {
+                                    if (closed) throw new CancellationException();
+                                    if (!paused && !audioStarted) {
+                                        try {
+                                            applySpeedLocked(created, speed);
+                                        } catch (RuntimeException ignored) {
+                                            // Keep the initial speed if this device rejects the change.
+                                        }
+                                        created.play();
+                                        audioStarted = true;
+                                    }
+                                }
+                            }
+                        } else if (wrote < 0) {
+                            if (!isClosed()) throw new IOException("AudioTrack write failed: " + wrote);
+                            break;
+                        } else if (isClosed()) {
+                            break;
+                        } else {
+                            // A zero-length return while the track is still open: wait briefly so a
+                            // sticky state cannot spin, and let close/pause wake us.
+                            synchronized (lock) {
+                                if (!closed && !paused) lock.wait(5);
+                            }
+                        }
+                    }
+                } else {
+                    // The buffered tail is still playing while the producer prepares the next chunk.
+                    synchronized (lock) {
+                        if (!closed && !paused && current == null && queue.isEmpty() && !ended)
+                            lock.wait(15);
+                    }
                 }
 
                 int nowUnderruns = created.getUnderrunCount();
@@ -502,7 +545,7 @@ final class SpeechStream {
                     long elapsed = Math.min(span.frames, Math.max(0, head - span.startFrame));
                     long sentenceMs = span.startOffsetMs + elapsed * 1000 / sampleRate;
                     long passageMs = span.passageStartMs + elapsed * 1000 / sampleRate;
-                    long now = System.currentTimeMillis();
+                    long now = SystemClock.elapsedRealtime();
                     if (completed != null || span.sentenceIndex != lastSentence
                             || span.passageIndex != lastPassage || now - lastNotify >= NOTIFY_MS) {
                         lastSentence = span.sentenceIndex;

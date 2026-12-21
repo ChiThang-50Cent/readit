@@ -711,7 +711,23 @@ final class ModelStore {
     }
 
     synchronized void release(Engine engine) {
-        if (engine != null && engine == active && leases > 0) leases--;
+        if (engine != null && engine == active && leases > 0) {
+            leases--;
+            if (leases == 0) notifyAll();
+        }
+    }
+
+    /**
+     * Waits up to {@code timeoutMs} for every caller holding a lease on the active engine to
+     * release it. Waiting happens without blocking {@link #release(Engine)}.
+     */
+    synchronized void awaitIdle(long timeoutMs) throws InterruptedException {
+        long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
+        while (active != null && leases > 0) {
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) return;
+            wait(Math.max(1L, Math.min(remaining / 1_000_000L, 200L)));
+        }
     }
 
     /** Closes the engine only if it is still the active one and nobody is using it. */
