@@ -948,6 +948,33 @@ final class Library {
         db.insertWithOnConflict("audio", null, values, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
+    /** Inserts an audio row only while its chapter still exists; returns false when deleted. */
+    boolean saveAudioIfChapterExists(AudioRow row) {
+        db.beginTransaction();
+        try {
+            try (Cursor cursor = db.rawQuery("SELECT 1 FROM chapters WHERE id=?",
+                    new String[]{Long.toString(row.chapterId)})) {
+                if (!cursor.moveToFirst()) return false;
+            }
+            ContentValues values = new ContentValues();
+            values.put("chapter_id", row.chapterId);
+            values.put("passage_index", row.passageIndex);
+            values.put("sentence_index", row.sentenceIndex);
+            values.put("translation_revision", row.translationRevision);
+            values.put("pronunciation_revision", row.pronunciationRevision);
+            values.put("model_id", row.modelId);
+            values.put("voice_id", row.voiceId);
+            values.put("file", row.file);
+            values.put("duration_ms", row.durationMs);
+            values.put("created", System.currentTimeMillis());
+            db.insertWithOnConflict("audio", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     void deleteAudio(long chapterId, int passageIndex) {
         db.delete("audio", "chapter_id=? AND passage_index=?",
                 new String[]{Long.toString(chapterId), Integer.toString(passageIndex)});

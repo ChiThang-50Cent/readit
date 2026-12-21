@@ -43,6 +43,7 @@ public final class PlaybackReliabilityTest {
         asyncApplyOnlyWhenGenerationCurrent();
         destroyCancelsPendingMainApply();
         engineLeaseReleasedOnlyAfterProducerUse();
+        stopRacingInstallHandleDoesNotLeakUse();
         System.out.println("PlaybackReliabilityTest: ALL PASS");
     }
 
@@ -339,6 +340,25 @@ public final class PlaybackReliabilityTest {
         check(idle.retire(), "retiring an idle handle releases it immediately");
         check(idle.released(), "idle retire marks the lease released");
         check(!idle.acquireUse(), "a retired idle handle cannot be re-acquired");
+    }
+
+    private static void stopRacingInstallHandleDoesNotLeakUse() {
+        Playback.EngineLeaseGate stale = new Playback.EngineLeaseGate();
+        check(!Playback.installHandleUse(stale, 5, 6),
+                "an install whose generation was superseded acquires no producer use");
+        check(stale.retire(), "a stale installed handle retires and releases its lease immediately");
+        check(stale.released(), "stale install leaves no leaked use behind");
+
+        Playback.EngineLeaseGate raced = new Playback.EngineLeaseGate();
+        check(Playback.installHandleUse(raced, 7, 7),
+                "a current-generation install acquires one producer use");
+        // Stop bumps the generation and retires the handle while the producer still holds its use.
+        check(!raced.retire(), "stop cannot release the lease while the installed use is held");
+        boolean cancelled = 7 != 8;
+        if (cancelled) check(raced.releaseUse(), "producer finally releases the install use on stop");
+        check(cancelled && raced.released(), "stop racing install releases the model lease exactly once");
+        check(!raced.releaseUse(), "no second release occurs after the race");
+        check(!raced.acquireUse(), "the stopped handle cannot be acquired again");
     }
 
     private static void check(boolean condition, String message) {
