@@ -39,6 +39,11 @@ final class Library {
                     + "\"speed\":1.0,\"sourceLang\":\"auto\",\"targetLang\":\"vi\","
                     + "\"style\":{\"register\":\"natural\",\"pronouns\":\"auto\",\"note\":\"\",\"names\":\"keep\"}}";
 
+    /** Export failure the user can act on; the message names the book and chapter in Vietnamese. */
+    static final class ExportError extends IOException {
+        ExportError(String message, Throwable cause) { super(message, cause); }
+    }
+
     static final class BookRow {
         long id;
         String title, author, cover, source, kind, settings, nextUrl, uid;
@@ -1468,12 +1473,13 @@ final class Library {
                 try {
                     item.text = chapterText(chapter);
                 } catch (IOException e) {
-                    throw new IOException("Cannot export chapter \"" + chapter.title + "\" of \""
-                            + book.title + "\".", e);
+                    throw new ExportError("Không đọc được chương \"" + chapter.title + "\" của sách \""
+                            + book.title + "\". Hãy mở lại hoặc xoá chương này rồi xuất lại.", e);
                 }
                 if (item.text != null && item.text.length() > BackupFormat.MAX_STRING_CHARS)
-                    throw new IOException("Cannot export chapter \"" + chapter.title + "\" of \"" + book.title
-                            + "\": text exceeds " + BackupFormat.MAX_STRING_CHARS + " characters.");
+                    throw new ExportError("Chương \"" + chapter.title + "\" của sách \"" + book.title
+                            + "\" dài hơn " + BackupFormat.MAX_STRING_CHARS
+                            + " ký tự nên không thể sao lưu. Hãy chia nhỏ hoặc xoá chương này rồi xuất lại.", null);
                 consumer.accept(item);
             }
         };
@@ -1498,9 +1504,9 @@ final class Library {
                         item.updated = cursor.getLong(9);
                         item.errorCode = cursor.isNull(10) ? null : cursor.getString(10);
                         if (item.text != null && item.text.length() > BackupFormat.MAX_STRING_CHARS)
-                            throw new IOException("Cannot export translation of chapter \"" + chapter.title
-                                    + "\" of \"" + book.title + "\": text exceeds "
-                                    + BackupFormat.MAX_STRING_CHARS + " characters.");
+                            throw new ExportError("Bản dịch của chương \"" + chapter.title + "\" trong sách \""
+                                    + book.title + "\" dài hơn " + BackupFormat.MAX_STRING_CHARS
+                                    + " ký tự nên không thể sao lưu. Hãy dịch lại chương này rồi xuất lại.", null);
                         consumer.accept(item);
                     }
                 }

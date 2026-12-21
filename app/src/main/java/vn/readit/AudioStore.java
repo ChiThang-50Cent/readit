@@ -191,18 +191,14 @@ final class AudioStore {
             throw e;
         } finally {
             temporary.delete();
-            String[] remaining = directory.list();
-            if (remaining != null && remaining.length == 0) directory.delete();
         }
     }
 
+    // Empty chapter directories are left in place: another producer may be about to write into
+    // the same directory. Directories of deleted chapters are removed by deleteBook and by the
+    // startup orphan sweep in Library.
     private static void deletePublished(File target) {
         if (target.isFile() && !target.delete()) target.deleteOnExit();
-        File directory = target.getParentFile();
-        if (directory != null) {
-            String[] remaining = directory.list();
-            if (remaining != null && remaining.length == 0) directory.delete();
-        }
     }
 
     /** Removes every cached sentence file for a passage. */
