@@ -15,7 +15,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +27,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Space;
@@ -35,6 +39,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /** Programmatic view helpers for the approved dark charcoal and peach interface. */
@@ -58,6 +64,19 @@ final class Ui {
             STYLE_SELECTED = 4;
 
     private static final Map<String, Typeface> FONTS = new HashMap<>();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService COVER_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "readit-cover");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final LruCache<String, Bitmap> COVER_CACHE = new LruCache<>(
+            (int) Math.min(32L * 1024 * 1024, Math.max(4L * 1024 * 1024,
+                    Runtime.getRuntime().maxMemory() / 8))) {
+        @Override protected int sizeOf(String key, Bitmap value) {
+            return value.getByteCount();
+        }
+    };
 
     private Ui() {}
 
@@ -582,31 +601,74 @@ final class Ui {
         frame.setBackground(background(context, SOFT, radiusDp));
         frame.setClipToOutline(true);
         boolean drawn = false;
+        int coverWidth = dp(context, widthDp);
+        int coverHeight = dp(context, heightDp);
         if (book != null && book.cover != null && !book.cover.isEmpty()) {
             File file = new File(context.getFilesDir(), book.cover);
             if (file.isFile()) {
-                Bitmap bitmap = decode(file, dp(context, widthDp), dp(context, heightDp));
-                if (bitmap != null) {
-                    ImageView image = new ImageView(context);
-                    image.setImageBitmap(bitmap);
-                    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                    frame.addView(image, new FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                String key = coverKey(file, coverWidth, coverHeight);
+                Bitmap cached = COVER_CACHE.get(key);
+                if (cached != null) {
+                    addCoverImage(frame, cached);
+                    drawn = true;
+                } else {
+                    addFallbackCover(frame, book);
+                    loadCover(frame, file, key, coverWidth, coverHeight);
                     drawn = true;
                 }
             }
         }
         if (!drawn) {
-            String title = book == null || book.title == null || book.title.trim().isEmpty()
-                    ? "ReadIt" : book.title.trim();
-            String author = book == null || book.author == null ? "" : book.author.trim();
-            CoverArt art = new CoverArt(context, title, author);
-            frame.addView(art, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            frame.setContentDescription("Bìa sách " + title);
+            addFallbackCover(frame, book);
         }
         frame.setLayoutParams(new LinearLayout.LayoutParams(dp(context, widthDp), dp(context, heightDp)));
         return frame;
+    }
+
+    private static String coverKey(File file, int width, int height) {
+        return file.getAbsolutePath() + "|" + width + "x" + height + "|" + file.length() + "|"
+                + file.lastModified();
+    }
+
+    private static void addCoverImage(FrameLayout frame, Bitmap bitmap) {
+        ImageView image = new ImageView(frame.getContext());
+        image.setImageBitmap(bitmap);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.removeAllViews();
+        frame.addView(image, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private static void addFallbackCover(FrameLayout frame, Library.BookRow book) {
+        String title = book == null || book.title == null || book.title.trim().isEmpty()
+                ? "ReadIt" : book.title.trim();
+        String author = book == null || book.author == null ? "" : book.author.trim();
+        CoverArt art = new CoverArt(frame.getContext(), title, author);
+        frame.addView(art, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.setContentDescription("Bìa sách " + title);
+    }
+
+    private static void loadCover(final FrameLayout frame, final File file, final String key,
+                                  final int width, final int height) {
+        COVER_EXECUTOR.execute(() -> {
+            Bitmap bitmap = COVER_CACHE.get(key);
+            if (bitmap == null) {
+                bitmap = decode(file, width, height);
+                if (bitmap != null) COVER_CACHE.put(key, bitmap);
+            }
+            if (bitmap == null) return;
+            final Bitmap loaded = bitmap;
+            MAIN.post(() -> {
+                Context context = frame.getContext();
+                if (context instanceof Activity) {
+                    Activity activity = (Activity) context;
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                }
+                addCoverImage(frame, loaded);
+            });
+        });
     }
 
     /**
@@ -614,11 +676,24 @@ final class Ui {
      * book title, following the approved illustration's four dusk palettes.
      */
     private static final class CoverArt extends View {
+        private static final int[][] PALETTES = {
+                {0xff323441, 0xffd29273, 0xff7c5354, 0xff251f2b, 0xffffe2a6},
+                {0xff212d3b, 0xffa8c3c1, 0xff51737d, 0xff132536, 0xfff8e7bd},
+                {0xff3e2943, 0xffd491a1, 0xff895873, 0xff2f2137, 0xffffddc6},
+                {0xff18343c, 0xffa3b393, 0xff436562, 0xff142d33, 0xffffdc97}
+        };
         private final String title;
         private final String author;
         private final int variant;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
+        private final LinearGradient skyShader;
+        private final android.text.TextPaint authorPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final android.text.TextPaint titlePaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final float[] breakWidth = new float[1];
+        private String authorLine;
+        private android.text.StaticLayout titleLayout;
+        private float titleTop;
 
         CoverArt(Context context, String title, String author) {
             super(context);
@@ -626,28 +701,67 @@ final class Ui {
             this.author = author;
             this.variant = Math.abs((title == null ? "" : title).hashCode()) % 4;
             setContentDescription("Bìa sách " + title);
+            int[] palette = PALETTES[variant];
+            skyShader = new LinearGradient(0, 0, 0, 230f * 0.67f, new int[]{palette[0], palette[1]},
+                    new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+            prepareText(context);
+        }
+
+        private void prepareText(Context context) {
+            Typeface serif = Ui.serifTypeface(context, 620);
+            authorPaint.setTypeface(serif);
+            authorPaint.setColor(0xfff7eedf);
+            authorPaint.setTextSize(7.2f);
+            if (author != null && !author.isEmpty()) {
+                String upper = author.toUpperCase(Locale.ROOT);
+                float size = 7.2f;
+                while (size > 4.4f && authorPaint.measureText(upper) > 140f) {
+                    size -= 0.4f;
+                    authorPaint.setTextSize(size);
+                }
+                if (authorPaint.measureText(upper) > 140f) {
+                    int fits = authorPaint.breakText(upper, true, 136f, breakWidth);
+                    upper = upper.substring(0, Math.max(0, fits)) + "…";
+                }
+                authorLine = upper;
+            }
+            boolean hasAuthor = authorLine != null && !authorLine.isEmpty();
+            titleTop = hasAuthor ? 23f : 30f;
+            float maxHeight = hasAuthor ? 60f : 64f;
+            String value = title == null || title.isEmpty() ? "ReadIt" : title;
+            float[] sizes = {17f, 16f, 15f, 14f, 13f, 12f, 11f, 10f, 9f};
+            titlePaint.setTypeface(serif);
+            titlePaint.setColor(0xfff7eedf);
+            for (int i = 0; i < sizes.length; i++) {
+                titlePaint.setTextSize(sizes[i]);
+                android.text.StaticLayout layout = android.text.StaticLayout.Builder
+                        .obtain(value, 0, value.length(), titlePaint, 140)
+                        .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+                        .setIncludePad(false)
+                        .setLineSpacing(0f, 1.12f)
+                        .setMaxLines(3)
+                        .setEllipsize(android.text.TextUtils.TruncateAt.END)
+                        .build();
+                if ((layout.getLineCount() <= 3 && layout.getHeight() <= maxHeight) || i == sizes.length - 1) {
+                    titleLayout = layout;
+                    break;
+                }
+            }
         }
 
         @Override protected void onDraw(Canvas canvas) {
             int width = getWidth();
             int height = getHeight();
             if (width <= 0 || height <= 0) return;
-            final int[][] palettes = {
-                    {0xff323441, 0xffd29273, 0xff7c5354, 0xff251f2b, 0xffffe2a6},
-                    {0xff212d3b, 0xffa8c3c1, 0xff51737d, 0xff132536, 0xfff8e7bd},
-                    {0xff3e2943, 0xffd491a1, 0xff895873, 0xff2f2137, 0xffffddc6},
-                    {0xff18343c, 0xffa3b393, 0xff436562, 0xff142d33, 0xffffdc97}
-            };
-            int[] palette = palettes[variant];
-            int sky = palette[0], fog = palette[1], mountain = palette[2], ink = palette[3], sun = palette[4];
+            int[] palette = PALETTES[variant];
+            int mountain = palette[2], ink = palette[3], sun = palette[4];
             float scale = Math.max(width / 160f, height / 230f);
             canvas.save();
             canvas.translate((width - 160f * scale) / 2f, (height - 230f * scale) / 2f);
             canvas.scale(scale, scale);
 
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(0, 0, 0, 230f * 0.67f, new int[]{sky, fog},
-                    new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+            paint.setShader(skyShader);
             canvas.drawRect(0, 0, 160, 230, paint);
             paint.setShader(null);
 
@@ -785,48 +899,14 @@ final class Ui {
         }
 
         private void drawCoverText(Canvas canvas) {
-            android.text.TextPaint authorPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
-            authorPaint.setTypeface(Ui.serifTypeface(getContext(), 620));
-            authorPaint.setColor(0xfff7eedf);
-            authorPaint.setTextSize(7.2f);
-            if (author != null && !author.isEmpty()) {
-                String upper = author.toUpperCase(Locale.ROOT);
-                float size = 7.2f;
-                while (size > 4.4f && authorPaint.measureText(upper) > 140f) {
-                    size -= 0.4f;
-                    authorPaint.setTextSize(size);
-                }
-                if (authorPaint.measureText(upper) > 140f) {
-                    int fits = authorPaint.breakText(upper, true, 136f, new float[1]);
-                    upper = upper.substring(0, Math.max(0, fits)) + "…";
-                }
-                canvas.drawText(upper, 80f, 16.5f, authorPaint);
+            if (authorLine != null && !authorLine.isEmpty()) {
+                canvas.drawText(authorLine, 80f, 16.5f, authorPaint);
             }
-            boolean hasAuthor = author != null && !author.isEmpty();
-            float top = hasAuthor ? 23f : 30f;
-            float maxHeight = hasAuthor ? 60f : 64f;
-            String value = title == null || title.isEmpty() ? "ReadIt" : title;
-            float[] sizes = {17f, 16f, 15f, 14f, 13f, 12f, 11f, 10f, 9f};
-            for (int i = 0; i < sizes.length; i++) {
-                android.text.TextPaint textPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
-                textPaint.setTypeface(Ui.serifTypeface(getContext(), 620));
-                textPaint.setColor(0xfff7eedf);
-                textPaint.setTextSize(sizes[i]);
-                android.text.StaticLayout layout = android.text.StaticLayout.Builder
-                        .obtain(value, 0, value.length(), textPaint, 140)
-                        .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
-                        .setIncludePad(false)
-                        .setLineSpacing(0f, 1.12f)
-                        .setMaxLines(3)
-                        .setEllipsize(android.text.TextUtils.TruncateAt.END)
-                        .build();
-                if ((layout.getLineCount() <= 3 && layout.getHeight() <= maxHeight) || i == sizes.length - 1) {
-                    canvas.save();
-                    canvas.translate(10f, top);
-                    layout.draw(canvas);
-                    canvas.restore();
-                    break;
-                }
+            if (titleLayout != null) {
+                canvas.save();
+                canvas.translate(10f, titleTop);
+                titleLayout.draw(canvas);
+                canvas.restore();
             }
         }
     }
@@ -1088,19 +1168,25 @@ final class Ui {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         View body = content == null ? column(activity) : content;
-        final ScrollView scroll;
+        final View scroll;
         final int extraTop;
         final int extraBottom;
         final int[] bottomInset = {0};
         if (body instanceof ScrollView) {
-            scroll = (ScrollView) body;
-            extraTop = scroll.getPaddingTop();
-            extraBottom = scroll.getPaddingBottom();
+            ScrollView scrollView = (ScrollView) body;
+            scroll = scrollView;
+            extraTop = scrollView.getPaddingTop();
+            extraBottom = scrollView.getPaddingBottom();
+        } else if (body instanceof ListView) {
+            scroll = body;
+            ((ListView) body).setClipToPadding(false);
+            extraTop = 0;
+            extraBottom = 0;
         } else {
             final int maxContent = Math.max(dp(activity, 160),
                     (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.88f)
                             - dp(activity, 130));
-            scroll = new ScrollView(activity) {
+            ScrollView scrollView = new ScrollView(activity) {
                 @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                     int cap = maxContent + bottomInset[0];
                     if (View.MeasureSpec.getMode(heightMeasureSpec) != View.MeasureSpec.UNSPECIFIED)
@@ -1109,21 +1195,25 @@ final class Ui {
                             View.MeasureSpec.makeMeasureSpec(cap, View.MeasureSpec.AT_MOST));
                 }
             };
-            scroll.setFillViewport(false);
-            scroll.setVerticalScrollBarEnabled(true);
-            scroll.setScrollbarFadingEnabled(false);
-            scroll.setClipToPadding(false);
-            scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-            scroll.addView(body, new FrameLayout.LayoutParams(
+            scrollView.setFillViewport(false);
+            scrollView.setVerticalScrollBarEnabled(true);
+            scrollView.setScrollbarFadingEnabled(false);
+            scrollView.setClipToPadding(false);
+            scrollView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            scrollView.addView(body, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            scroll = scrollView;
             extraTop = 0;
             extraBottom = 0;
         }
         final int baseTop = dp(activity, 6);
         final int baseBottom = dp(activity, 24);
         scroll.setPadding(0, extraTop + baseTop, 0, extraBottom + baseBottom);
+        int contentHeight = body instanceof ListView ? Math.max(dp(activity, 200),
+                Math.round(activity.getResources().getDisplayMetrics().heightPixels * 0.72f))
+                : ViewGroup.LayoutParams.WRAP_CONTENT;
         root.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, contentHeight));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int insetBottom;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -1165,8 +1255,10 @@ final class Ui {
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             root.requestApplyInsets();
         });
-        dialog.show();
-        openSheet = new java.lang.ref.WeakReference<>(dialog);
+        if (!activity.isFinishing() && !activity.isDestroyed()) {
+            dialog.show();
+            openSheet = new java.lang.ref.WeakReference<>(dialog);
+        }
         return dialog;
     }
 
@@ -1432,6 +1524,45 @@ final class Ui {
         barParams.topMargin = dp(activity, 18);
         body.addView(bar, barParams);
         return sheetInternal(activity, title, body, false, false, false, 0.62f);
+    }
+
+    static AlertDialog progress(Activity activity, String title, String message, String cancelLabel,
+                                Runnable onCancel) {
+        final AlertDialog[] ref = new AlertDialog[1];
+        LinearLayout body = column(activity);
+        if (message != null && !message.isEmpty()) {
+            TextView label = text(activity, message, 14, MUTED);
+            label.setLineSpacing(dp(activity, 3), 1.2f);
+            label.setPadding(dp(activity, 2), dp(activity, 6), dp(activity, 2), 0);
+            body.addView(label, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(activity, null,
+                android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(ColorStateList.valueOf(PEACH));
+        bar.setProgressTintList(ColorStateList.valueOf(PEACH));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(TRACK));
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 8));
+        barParams.topMargin = dp(activity, 18);
+        body.addView(bar, barParams);
+        TextView cancel = sheetButton(activity, cancelLabel == null || cancelLabel.isEmpty() ? "Hủy" : cancelLabel,
+                0, STYLE_SUB, v -> {
+                    if (onCancel != null) onCancel.run();
+                    if (ref[0] != null) ref[0].dismiss();
+                });
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cancelParams.topMargin = dp(activity, 14);
+        body.addView(cancel, cancelParams);
+        ref[0] = sheetInternal(activity, title, body, false, false, false, 0.62f);
+        return ref[0];
+    }
+
+    /** Bottom sheet whose content is a recycling ListView (used for long tables of contents). */
+    static AlertDialog listSheet(Activity activity, String title, ListView list) {
+        return sheetInternal(activity, title, list, true, true, false, 0.62f);
     }
 
     static LinearLayout dialogBody(Activity activity) {

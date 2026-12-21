@@ -21,11 +21,20 @@ final class WaveView extends View {
     private Consumer<Float> seek;
     private final float barWidth;
     private final int height;
+    private final float railInset, railStroke, progressStroke, minBarHeight, barRange,
+            playheadInset, playheadRadius;
 
     WaveView(Context context) {
         super(context);
         height = Ui.dp(context, 50);
         barWidth = Math.max(Ui.dp(context, 2), 2.7f * context.getResources().getDisplayMetrics().density);
+        railInset = Ui.dp(context, 1);
+        railStroke = Ui.dp(context, 2);
+        progressStroke = Ui.dp(context, 2.5f);
+        minBarHeight = Ui.dp(context, 4);
+        barRange = Math.max(0, height - Ui.dp(context, 12));
+        playheadInset = Ui.dp(context, 4);
+        playheadRadius = Ui.dp(context, 2.5f);
         setClickable(true);
         setFocusable(true);
         setContentDescription("Vị trí trong chương");
@@ -53,7 +62,7 @@ final class WaveView extends View {
         super.onInitializeAccessibilityNodeInfo(info);
         info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
         info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
-                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 1f, progress));
+                AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 100f, progress * 100f));
         if (isEnabled() && seek != null) {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
             if (progress > 0f) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
@@ -64,7 +73,7 @@ final class WaveView extends View {
     @Override public boolean performAccessibilityAction(int action, Bundle args) {
         if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId()
                 && args != null && args.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
-            return seekTo(args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE));
+            return seekTo(args.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE) / 100f);
         }
         if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) return seekTo(progress + 0.05f);
         if (action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) return seekTo(progress - 0.05f);
@@ -99,12 +108,12 @@ final class WaveView extends View {
         // Honest continuous rail: always visible, even before any narration is cached.
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(Ui.dp(getContext(), 2));
+        paint.setStrokeWidth(railStroke);
         paint.setColor(0xff414045);
-        canvas.drawLine(Ui.dp(getContext(), 1), center, width - Ui.dp(getContext(), 1), center, paint);
-        paint.setStrokeWidth(Ui.dp(getContext(), 2.5f));
+        canvas.drawLine(railInset, center, width - railInset, center, paint);
+        paint.setStrokeWidth(progressStroke);
         paint.setColor(Ui.PEACH);
-        canvas.drawLine(Ui.dp(getContext(), 1), center, Math.max(Ui.dp(getContext(), 1), width * shown),
+        canvas.drawLine(railInset, center, Math.max(railInset, width * shown),
                 center, paint);
 
         // Real cached narration bars only. Missing positions stay empty; no invented samples.
@@ -114,8 +123,7 @@ final class WaveView extends View {
             for (int i = 0; i < levels.length; i++) {
                 float level = levels[i];
                 if (level > 0.015f) {
-                    float barHeight = Math.max(Ui.dp(getContext(), 4),
-                            Ui.dp(getContext(), 4) + level * (height - Ui.dp(getContext(), 12)));
+                    float barHeight = Math.max(minBarHeight, minBarHeight + level * barRange);
                     paint.setColor((i + 0.5f) / levels.length <= shown ? Ui.PEACH : Ui.DIM);
                     canvas.drawLine(x + barWidth / 2f, center - barHeight / 2f,
                             x + barWidth / 2f, center + barHeight / 2f, paint);
@@ -126,15 +134,16 @@ final class WaveView extends View {
 
         float playhead = width * shown;
         paint.setColor(0xffffffff);
-        paint.setStrokeWidth(Ui.dp(getContext(), 2));
-        canvas.drawLine(playhead, Ui.dp(getContext(), 4), playhead, height - Ui.dp(getContext(), 4), paint);
+        paint.setStrokeWidth(railStroke);
+        canvas.drawLine(playhead, playheadInset, playhead, height - playheadInset, paint);
         paint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(playhead, center, Ui.dp(getContext(), 2.5f), paint);
+        canvas.drawCircle(playhead, center, playheadRadius, paint);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 dragging = true;
                 dragFraction = clamp(event.getX());
                 invalidate();
@@ -147,6 +156,7 @@ final class WaveView extends View {
             case MotionEvent.ACTION_UP:
                 if (!dragging) return false;
                 dragging = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 seekTo(clamp(event.getX()));
                 invalidate();
                 performClick();
@@ -154,6 +164,7 @@ final class WaveView extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (!dragging) return false;
                 dragging = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 invalidate();
                 return true;
             default:

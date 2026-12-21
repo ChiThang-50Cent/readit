@@ -51,6 +51,10 @@ final class Library {
         String title, sourceUrl, sourceRevision, state, textFile;
     }
 
+    static final class ChapterCount {
+        int audio, translations;
+    }
+
     static final class Translation {
         long revision;
         String state, text;
@@ -557,6 +561,29 @@ final class Library {
         return text;
     }
 
+    /** Reads at most maxChars from the start of a chapter, used for language samples. */
+    String chapterTextPrefix(ChapterRow chapter, int maxChars) throws IOException {
+        if (maxChars <= 0) return "";
+        String key = Long.toString(chapter.id);
+        synchronized (textCache) {
+            String cached = textCache.get(key);
+            if (cached != null) return cached.length() > maxChars ? cached.substring(0, maxChars) : cached;
+        }
+        File file = new File(filesDir, chapter.textFile);
+        if (!file.isFile()) throw new IOException("Chapter text is missing. Import the book again.");
+        StringBuilder result = new StringBuilder(Math.min(maxChars, 4096));
+        try (java.io.Reader reader = new java.io.InputStreamReader(
+                new FileInputStream(file), StandardCharsets.UTF_8)) {
+            char[] buffer = new char[Math.min(4096, maxChars)];
+            while (result.length() < maxChars) {
+                int read = reader.read(buffer, 0, Math.min(buffer.length, maxChars - result.length()));
+                if (read < 0) break;
+                result.append(buffer, 0, read);
+            }
+        }
+        return result.toString();
+    }
+
     List<String> passages(ChapterRow chapter) throws IOException {
         return Passages.split(chapterText(chapter));
     }
@@ -846,6 +873,28 @@ final class Library {
                 new String[]{Long.toString(chapterId)})) {
             return cursor.moveToFirst() ? cursor.getInt(0) : 0;
         }
+    }
+
+    /** Audio and finished-translation counts for a book's chapters in one grouped query. */
+    Map<Long, ChapterCount> chapterCounts(long bookId) {
+        Map<Long, ChapterCount> result = new LinkedHashMap<>();
+        String book = Long.toString(bookId);
+        try (Cursor cursor = db.rawQuery(
+                "SELECT chapter_id, SUM(audio), SUM(translations) FROM ("
+                        + "SELECT chapter_id, COUNT(*) AS audio, 0 AS translations FROM audio"
+                        + " WHERE chapter_id IN (SELECT id FROM chapters WHERE book_id=?) GROUP BY chapter_id"
+                        + " UNION ALL "
+                        + "SELECT chapter_id, 0, COUNT(*) FROM translations"
+                        + " WHERE state='done' AND chapter_id IN (SELECT id FROM chapters WHERE book_id=?)"
+                        + " GROUP BY chapter_id) GROUP BY chapter_id", new String[]{book, book})) {
+            while (cursor.moveToNext()) {
+                ChapterCount count = new ChapterCount();
+                count.audio = cursor.getInt(1);
+                count.translations = cursor.getInt(2);
+                result.put(cursor.getLong(0), count);
+            }
+        }
+        return result;
     }
 
     List<AudioRow> passageAudio(long chapterId, int passageIndex, long translationRevision,

@@ -3,16 +3,27 @@ package vn.readit;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.View;
 
 /** Circular rewind/forward control with the seconds drawn inside, as in the design. */
 final class SeekControl extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF oval = new RectF();
+    private final Path head = new Path();
     private final int seconds;
     private final boolean forward;
     private final float size;
     private final int color;
+    private final float strokeWidth;
+    private final float textSize;
+    private final Typeface typeface;
+    private final String value;
+    private float centerX, centerY, radius;
+    private float baseline;
+    private float headTipX, headTipY, headLeft, headRight, headDrop;
 
     SeekControl(Context context, int seconds, boolean forward, int color, View.OnClickListener click) {
         super(context);
@@ -20,6 +31,10 @@ final class SeekControl extends View {
         this.forward = forward;
         this.color = color;
         this.size = Ui.dp(context, 40);
+        this.strokeWidth = Ui.dp(context, 1.9f);
+        this.textSize = Ui.dp(context, 10.5f);
+        this.typeface = Ui.sans(context, 800);
+        this.value = Integer.toString(this.seconds);
         setOnClickListener(click);
         setClickable(true);
         setFocusable(true);
@@ -30,38 +45,44 @@ final class SeekControl extends View {
         setMeasuredDimension(Math.round(size), Math.round(size));
     }
 
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        centerX = width / 2f;
+        centerY = height / 2f;
+        radius = Ui.dp(getContext(), 15.5f);
+        oval.set(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+        float tipAngle = (float) Math.toRadians(42f);
+        headTipX = centerX + radius * (float) Math.cos(tipAngle);
+        headTipY = centerY + radius * (float) Math.sin(tipAngle);
+        headLeft = Ui.dp(getContext(), 5);
+        headRight = Ui.dp(getContext(), 3);
+        headDrop = Ui.dp(getContext(), 4);
+        head.reset();
+        head.moveTo(headTipX, headTipY);
+        head.lineTo(headTipX - headLeft, headTipY + headDrop);
+        head.lineTo(headTipX + headRight, headTipY + headDrop);
+        head.close();
+        Paint.FontMetrics metrics = paint.getFontMetrics();
+        baseline = centerY - (metrics.ascent + metrics.descent) / 2f;
+    }
+
     @Override protected void onDraw(Canvas canvas) {
-        float centerX = getWidth() / 2f;
-        float centerY = getHeight() / 2f;
-        float radius = Ui.dp(getContext(), 15.5f);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Ui.dp(getContext(), 1.9f));
+        paint.setStrokeWidth(strokeWidth);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(color);
         canvas.save();
         if (forward) canvas.scale(-1f, 1f, centerX, centerY);
-        RectF oval = new RectF(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
         float startAngle = 42f;
         float sweepAngle = 276f;
         canvas.drawArc(oval, startAngle, sweepAngle, false, paint);
-        float endAngle = (float) Math.toRadians(startAngle);
-        float tipX = centerX + radius * (float) Math.cos(endAngle);
-        float tipY = centerY + radius * (float) Math.sin(endAngle);
-        android.graphics.Path head = new android.graphics.Path();
-        head.moveTo(tipX, tipY);
-        head.lineTo(tipX - Ui.dp(getContext(), 5), tipY + Ui.dp(getContext(), 4));
-        head.lineTo(tipX + Ui.dp(getContext(), 3), tipY + Ui.dp(getContext(), 4));
-        head.close();
         paint.setStyle(Paint.Style.FILL);
         canvas.drawPath(head, paint);
         canvas.restore();
         paint.setStyle(Paint.Style.FILL);
-        paint.setTypeface(Ui.sans(getContext(), 800));
-        paint.setTextSize(Ui.dp(getContext(), 10.5f));
+        paint.setTypeface(typeface);
+        paint.setTextSize(textSize);
         paint.setTextAlign(Paint.Align.CENTER);
-        String value = Integer.toString(seconds);
-        Paint.FontMetrics metrics = paint.getFontMetrics();
-        float baseline = centerY - (metrics.ascent + metrics.descent) / 2f;
         canvas.drawText(value, centerX, baseline, paint);
     }
 }
