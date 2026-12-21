@@ -136,7 +136,8 @@ public final class Playback extends Service {
     volatile int generation;
     volatile long sleepDeadline;
     volatile boolean sleepAtChapterEnd;
-    Runnable listener;
+    private final java.util.Set<Runnable> listeners =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
     private Shared prefs;
     private Engine engine;
@@ -396,8 +397,16 @@ public final class Playback extends Service {
     }
 
     void update() {
-        if (listener != null) listener.run();
+        for (Runnable listener : listeners) listener.run();
         updateSession();
+    }
+
+    void addListener(Runnable listener) {
+        if (listener != null) listeners.add(listener);
+    }
+
+    void removeListener(Runnable listener) {
+        if (listener != null) listeners.remove(listener);
     }
 
     private final Runnable idleRelease = new Runnable() {
@@ -2446,7 +2455,7 @@ public final class Playback extends Service {
     }
 
     @Override public void onDestroy() {
-        listener = null;
+        listeners.clear();
         generation++;
         playing = false;
         paused = false;
