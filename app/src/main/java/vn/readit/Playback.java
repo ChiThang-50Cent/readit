@@ -865,6 +865,11 @@ public final class Playback extends Service {
                         loading = false;
                         status = "";
                     })) return;
+                    if (pendingSettingsReload == bookId) {
+                        // A settings write committed after this open read the row; apply it now.
+                        pendingSettingsReload = 0;
+                        reloadBookSettings();
+                    }
                     publish();
                     rememberLastBook(bookId);
                 });
@@ -2057,9 +2062,14 @@ public final class Playback extends Service {
             ui.post(() -> reloadBookSettingsFor(expectedBookId));
             return;
         }
+        // An open in flight may have read the row before this write; it re-reads when it applies.
+        if (loading) pendingSettingsReload = expectedBookId;
         if (book == null || book.id != expectedBookId) return;
         reloadBookSettings();
     }
+
+    /** Book whose settings changed while an open was in flight (main thread only). */
+    private long pendingSettingsReload;
 
     /** Applies a language, mode or translation-profile change and restarts narration if needed. */
     void reloadBookSettings() {
