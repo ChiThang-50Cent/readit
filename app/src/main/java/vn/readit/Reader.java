@@ -313,7 +313,7 @@ public final class Reader extends Activity {
                 pasteDraftText = "";
                 importPaste(title, text);
             }
-            bindOperations();
+            bindOperations(false);
         }
         @Override public void onServiceDisconnected(android.content.ComponentName name) { player = null; }
     };
@@ -322,7 +322,10 @@ public final class Reader extends Activity {
         super.onStart();
         started = true;
         if (player != null) player.addListener(playerChanged);
-        if (player == null) return;
+        if (player == null) {
+            bindOperations(true);
+            return;
+        }
         if (screen == DOWNLOADS) {
             refreshDownloads();
             startDownloadsTicker();
@@ -334,7 +337,7 @@ public final class Reader extends Activity {
         } else if (screen == LIBRARY || screen == BOOK || screen == SETTINGS) {
             show(screen);
         }
-        bindOperations();
+        bindOperations(true);
     }
 
     @Override protected void onStop() {
@@ -499,6 +502,7 @@ public final class Reader extends Activity {
         }
         if (host == null) return;
         if (!host.started) return;
+        if (host.player == null) return;
         host.dismissOperationProgress(op);
         OPERATIONS.remove(op);
         host.applyOperationResult(op);
@@ -512,17 +516,22 @@ public final class Reader extends Activity {
         }
     }
 
-    private void bindOperations() {
-        if (!alive() || player == null) return;
+    private void bindOperations(boolean claim) {
+        if (!alive() || !started) return;
         for (BackgroundOperation op : new ArrayList<>(OPERATIONS)) {
-            if (op.host != null && op.host != this && op.host.alive()) continue;
-            if (op.finished) {
-                if (op.host == null || !op.host.alive()) op.host = this;
-                completeOperation(op);
-            } else if (op.host == null || op.host != this) {
+            if (claim) {
+                if (op.host != this) {
+                    if (op.host != null) op.host.dismissOperationProgress(op);
+                    op.host = this;
+                }
+            } else if (op.host == null || !op.host.alive()) {
                 op.host = this;
-                showOperationProgress(op);
+            } else if (op.host != this) {
+                continue;
             }
+            if (player == null) continue;
+            if (op.finished) completeOperation(op);
+            else if (op.dialog == null) showOperationProgress(op);
         }
     }
 
@@ -3732,23 +3741,34 @@ public final class Reader extends Activity {
         if (player == null || player.chapter == null || player.library == null || waveLoading) return;
         Library.ChapterRow chapter = player.chapter;
         int count = player.library.chapterAudioCount(chapter.id);
-        if (waveChapterId == chapter.id && waveAudioCount == count) return;
-        waveChapterId = chapter.id;
-        waveAudioCount = count;
+        final long chapterId = chapter.id;
+        if (waveChapterId == chapterId && waveAudioCount == count) return;
         waveLoading = true;
         final Library lib = player.library;
         io(() -> {
             float[] levels = new float[0];
+            boolean loadedOk = false;
             try {
-                levels = Waveform.load(lib, chapter, 56);
-            } catch (RuntimeException ignored) {
-                // Keep the empty rail; the next tick can retry.
+                try {
+                    levels = Waveform.load(lib, chapter, 56);
+                    loadedOk = true;
+                } catch (RuntimeException ignored) {
+                    // Keep the empty rail; the next tick can retry.
+                }
             } finally {
                 final float[] loaded = levels;
+                final boolean loadFailed = !loadedOk;
                 post(() -> {
                     waveLoading = false;
+                    if (loadFailed) {
+                        waveChapterId = -1;
+                        waveAudioCount = -1;
+                    } else {
+                        waveChapterId = chapterId;
+                        waveAudioCount = count;
+                    }
                     if (screen == PLAYER && playerWave != null && player != null
-                            && player.chapter != null && player.chapter.id == chapter.id) {
+                            && player.chapter != null && player.chapter.id == chapterId) {
                         playerWave.setLevels(loaded);
                         long position = player.chapterPositionMs();
                         playerWave.setProgress((float) position / Math.max(1, player.chapterDurationMs()));
