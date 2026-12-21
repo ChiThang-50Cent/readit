@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -30,16 +31,15 @@ import java.util.Set;
  * and of the chapter text files. All mutations are synchronous and safe to call from a worker.
  */
 final class Library {
-    static final int SCHEMA_VERSION = 3;
+    static final int SCHEMA_VERSION = 4;
     static final String DEFAULT_SETTINGS =
             "{\"voiceId\":\"\",\"music\":[],\"musicVolume\":0.25,\"musicLoop\":true,\"mode\":\"vietnamese\","
                     + "\"speed\":1.0,\"sourceLang\":\"auto\",\"targetLang\":\"vi\","
-                    + "\"style\":{\"register\":\"natural\",\"pronouns\":\"auto\",\"note\":\"\",\"names\":\"keep\"},"
-                    + "\"nextUrl\":\"\"}";
+                    + "\"style\":{\"register\":\"natural\",\"pronouns\":\"auto\",\"note\":\"\",\"names\":\"keep\"}}";
 
     static final class BookRow {
         long id;
-        String title, author, cover, source, kind, settings;
+        String title, author, cover, source, kind, settings, nextUrl;
         long created, lastOpened;
     }
 
@@ -177,12 +177,46 @@ final class Library {
             if (version < 3) {
                 db.delete("audio", null, null);
             }
+            if (version < 4) {
+                db.execSQL("ALTER TABLE books ADD COLUMN next_url TEXT NOT NULL DEFAULT ''");
+                migrateNextUrl();
+            }
             db.execSQL("PRAGMA user_version=" + SCHEMA_VERSION);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
         if (clearLegacyAudio) deleteTree(new File(filesDir, "audio"));
+    }
+
+    /** Moves the old settings.nextUrl field into its own column without rewriting damaged JSON. */
+    private void migrateNextUrl() {
+        List<Long> ids = new ArrayList<>();
+        List<String> rows = new ArrayList<>();
+        try (Cursor cursor = db.rawQuery("SELECT id,settings FROM books", null)) {
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0));
+                rows.add(cursor.getString(1));
+            }
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            String raw = rows.get(i);
+            if (raw == null || raw.trim().isEmpty()) continue;
+            JSONObject parsed;
+            try {
+                parsed = new JSONObject(raw);
+            } catch (JSONException damaged) {
+                Log.e("ReadIt", "Keeping damaged settings for book " + ids.get(i), damaged);
+                continue;
+            }
+            String next = parsed.optString("nextUrl", "");
+            if (!parsed.has("nextUrl")) continue;
+            parsed.remove("nextUrl");
+            ContentValues values = new ContentValues();
+            values.put("next_url", next == null ? "" : next);
+            values.put("settings", parsed.toString());
+            db.update("books", values, "id=?", new String[]{Long.toString(ids.get(i))});
+        }
     }
 
     // ------------------------------------------------------------------- metadata
@@ -215,6 +249,7 @@ final class Library {
         values.put("created", now);
         values.put("last_opened", now);
         values.put("settings", defaultSettings());
+        values.put("next_url", "");
         long id = db.insertOrThrow("books", null, values);
         return book(id);
     }
@@ -243,7 +278,7 @@ final class Library {
     }
 
     BookRow book(long id) {
-        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings"
+        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings,next_url"
                 + " FROM books WHERE id=?", new String[]{Long.toString(id)})) {
             return cursor.moveToFirst() ? readBook(cursor) : null;
         }
@@ -260,12 +295,13 @@ final class Library {
         row.created = cursor.getLong(6);
         row.lastOpened = cursor.getLong(7);
         row.settings = cursor.getString(8);
+        row.nextUrl = cursor.isNull(9) ? "" : cursor.getString(9);
         return row;
     }
 
     List<BookRow> books() {
         List<BookRow> result = new ArrayList<>();
-        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings"
+        try (Cursor cursor = db.rawQuery("SELECT id,title,author,cover,source,kind,created,last_opened,settings,next_url"
                 + " FROM books ORDER BY last_opened DESC", null)) {
             while (cursor.moveToNext()) result.add(readBook(cursor));
         }
@@ -278,10 +314,20 @@ final class Library {
         db.update("books", values, "id=?", new String[]{Long.toString(id)});
     }
 
+    private String settingsRaw(long bookId) {
+        try (Cursor cursor = db.rawQuery("SELECT settings FROM books WHERE id=?",
+                new String[]{Long.toString(bookId)})) {
+            return cursor.moveToFirst() ? cursor.getString(0) : null;
+        }
+    }
+
     JSONObject settings(BookRow book) {
+        String raw = book == null ? null : settingsRaw(book.id);
+        if (raw == null && book != null) raw = book.settings;
         try {
-            return new JSONObject(book.settings == null || book.settings.isEmpty() ? DEFAULT_SETTINGS : book.settings);
+            return SettingsMerge.parse(raw, DEFAULT_SETTINGS);
         } catch (JSONException e) {
+            Log.e("ReadIt", "Keeping damaged settings for book " + (book == null ? 0 : book.id), e);
             try {
                 return new JSONObject(DEFAULT_SETTINGS);
             } catch (JSONException impossible) {
@@ -290,11 +336,35 @@ final class Library {
         }
     }
 
-    void saveSettings(BookRow book, JSONObject settings) {
-        book.settings = settings.toString();
+    /** Applies only the supplied keys to the latest stored settings under a lock. */
+    synchronized void updateSettings(long bookId, JSONObject changes) throws JSONException {
+        String current = settingsRaw(bookId);
+        if (current == null) throw new JSONException("Book not found.");
+        String merged = SettingsMerge.merge(current, DEFAULT_SETTINGS, changes);
         ContentValues values = new ContentValues();
-        values.put("settings", book.settings);
-        db.update("books", values, "id=?", new String[]{Long.toString(book.id)});
+        values.put("settings", merged);
+        db.update("books", values, "id=?", new String[]{Long.toString(bookId)});
+    }
+
+    synchronized void updateSetting(long bookId, String key, Object value) throws JSONException {
+        JSONObject changes = new JSONObject();
+        changes.put(key, value);
+        updateSettings(bookId, changes);
+    }
+
+    String nextUrl(long bookId) {
+        try (Cursor cursor = db.rawQuery("SELECT next_url FROM books WHERE id=?",
+                new String[]{Long.toString(bookId)})) {
+            if (!cursor.moveToFirst() || cursor.isNull(0)) return "";
+            String value = cursor.getString(0);
+            return value == null ? "" : value;
+        }
+    }
+
+    void setNextUrl(long bookId, String url) {
+        ContentValues values = new ContentValues();
+        values.put("next_url", url == null ? "" : url);
+        db.update("books", values, "id=?", new String[]{Long.toString(bookId)});
     }
 
     void updateBookDetails(long id, String title, String author, String cover) {
@@ -1202,7 +1272,7 @@ final class Library {
             item.put("kind", book.kind);
             item.put("created", book.created);
             item.put("lastOpened", book.lastOpened);
-            item.put("settings", new JSONObject(book.settings));
+            item.put("settings", settings(book));
             JSONArray chapters = new JSONArray();
             for (ChapterRow chapter : chapters(book.id)) {
                 JSONObject entry = new JSONObject();

@@ -101,7 +101,7 @@ final class Downloads {
         List<Library.ChapterRow> targets = targetChapters(library, book, job.scope);
         org.json.JSONObject settings = library.settings(book);
         if (!WHOLE.equals(job.scope) && targets.size() < targetCount(library, book, job.scope)
-                && !settings.optString("nextUrl", "").isEmpty()) return true;
+                && !library.nextUrl(book.id).isEmpty()) return true;
         if (ORIGINAL.equals(job.level) || targets.isEmpty()) return false;
         List<String> first = translator.passages(targets.get(0));
         if (Language.same(Language.source(settings, first.isEmpty() ? "" : first.get(0)),
@@ -214,9 +214,9 @@ final class Downloads {
         int wanted = targetCount(library, book, job.scope);
         if (!WHOLE.equals(job.scope)) {
             for (int guard = 0; guard < 200; guard++) {
-                List<Library.ChapterRow> sofar = targetChapters(library, book, job.scope);
+            List<Library.ChapterRow> sofar = targetChapters(library, book, job.scope);
                 if (sofar.size() >= wanted) break;
-                if (library.settings(book).optString("nextUrl", "").isEmpty()) break;
+                if (library.nextUrl(book.id).isEmpty()) break;
                 if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();
                 if (!networkAllowed(context, job)) throw new NetworkDeferred();
                 if (Importer.addNextChapter(library, book) == null) break;

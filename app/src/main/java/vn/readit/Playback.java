@@ -2147,15 +2147,7 @@ public final class Playback extends Service {
         if (!validVoice(id)) return;
         voiceId = id;
         prefs.put("voice", id);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try {
-                settings.put("voiceId", id);
-            } catch (JSONException ignored) {
-                // Keys are strings.
-            }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("voiceId", id);
         if (playing) restart(true);
         else publish();
     }
@@ -2168,15 +2160,7 @@ public final class Playback extends Service {
         mode = chosen;
         status = "";
         prefs.put("mode", chosen);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try {
-                settings.put("mode", chosen);
-            } catch (JSONException ignored) {
-                // Keys are strings.
-            }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("mode", chosen);
         try {
             view = buildView(passageIndex, false);
             clampPositionToView();
@@ -2190,15 +2174,7 @@ public final class Playback extends Service {
         if (!Float.isFinite(value)) return;
         speed = Math.max(0.5f, Math.min(2.5f, value));
         prefs.put("speed", speed);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try {
-                settings.put("speed", (double) speed);
-            } catch (JSONException ignored) {
-                // Numeric value.
-            }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("speed", (double) speed);
         SpeechStream current = stream;
         if (current != null) current.setSpeed(speed);
         publish();
@@ -2212,15 +2188,7 @@ public final class Playback extends Service {
         prefs.put("narrationVolume", narrationVolume);
         SpeechStream current = stream;
         if (current != null) current.setVolume(narrationVolume);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try {
-                settings.put("narrationVolume", (double) narrationVolume);
-            } catch (JSONException ignored) {
-                // Primitive value.
-            }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("narrationVolume", (double) narrationVolume);
         publish();
     }
 
@@ -2228,26 +2196,14 @@ public final class Playback extends Service {
 
     void setMusicLoop(boolean value) {
         music.setLoop(value);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try { settings.put("musicLoop", value); } catch (JSONException ignored) { }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("musicLoop", value);
     }
 
     void setMusicDucking(boolean value) {
         musicDucking = value;
         prefs.put("musicDucking", value ? 1f : 0f);
         music.setDuckingEnabled(value);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try {
-                settings.put("musicDucking", value);
-            } catch (JSONException ignored) {
-                // Primitive value.
-            }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("musicDucking", value);
         publish();
     }
 
@@ -2323,15 +2279,7 @@ public final class Playback extends Service {
         if (!Float.isFinite(value)) return;
         float volume = Math.max(0f, Math.min(1f, value));
         music.setVolume(volume);
-        if (book != null) {
-            JSONObject settings = library.settings(book);
-            try {
-                settings.put("musicVolume", (double) volume);
-            } catch (JSONException ignored) {
-                // Finite primitive value.
-            }
-            library.saveSettings(book, settings);
-        }
+        if (book != null) updateBookSetting("musicVolume", (double) volume);
     }
 
     void setMusic(List<String> uris, boolean loop, float volume) {
@@ -2339,21 +2287,30 @@ public final class Playback extends Service {
         music.setLoop(loop);
         music.setVolume(volume);
         if (book != null) {
-            JSONObject settings = library.settings(book);
+            JSONObject changes = new JSONObject();
             try {
                 JSONArray array = new JSONArray();
                 for (String uri : uris) array.put(uri);
-                settings.put("music", array);
-                settings.put("musicLoop", loop);
-                settings.put("musicVolume", (double) volume);
+                changes.put("music", array);
+                changes.put("musicLoop", loop);
+                changes.put("musicVolume", (double) volume);
+                library.updateSettings(book.id, changes);
             } catch (JSONException ignored) {
-                // Values are primitive.
+                // Damaged settings are reported, never overwritten with defaults.
             }
-            library.saveSettings(book, settings);
         }
         if (playing) {
             music.play();
             music.setNarrationActive(playing && !paused);
+        }
+    }
+
+    private void updateBookSetting(String key, Object value) {
+        if (book == null) return;
+        try {
+            library.updateSetting(book.id, key, value);
+        } catch (JSONException ignored) {
+            // Damaged settings are reported, never overwritten with defaults.
         }
     }
 

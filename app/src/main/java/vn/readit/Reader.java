@@ -1335,8 +1335,7 @@ public final class Reader extends Activity {
     private void bookMenu(Library.BookRow book) {
         List<String> items = new ArrayList<>(List.of("Cài đặt sách", "Dấu trang và ghi chú", "Thuật ngữ",
                 "Phát âm tên riêng", "Tải sách này", "Model giọng đọc"));
-        JSONObject settings = player.library.settings(book);
-        boolean hasNext = !settings.optString("nextUrl", "").isEmpty();
+        boolean hasNext = !player.library.nextUrl(book.id).isEmpty();
         if (hasNext) items.add("Tải chương tiếp theo");
         items.add("Xóa sách");
         Ui.choose(this, "Tùy chọn sách", items, which -> {
@@ -2014,7 +2013,7 @@ public final class Reader extends Activity {
     private boolean readerHasNextChapter() {
         if (player == null || player.book == null || player.chapters == null) return false;
         if (player.chapterIndex + 1 < player.chapters.size()) return true;
-        return !player.library.settings(player.book).optString("nextUrl", "").isEmpty();
+        return !player.library.nextUrl(player.book.id).isEmpty();
     }
 
     private TextView readerActionButton(String label, Runnable action) {
@@ -4562,8 +4561,24 @@ public final class Reader extends Activity {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 
-    private void saveBookSettings(Library.BookRow book, JSONObject settings) {
-        player.library.saveSettings(book, settings);
+    private void saveBookSetting(Library.BookRow book, String key, Object value) {
+        saveBookSettings(book, null, key, value);
+    }
+
+    private void saveBookStyle(Library.BookRow book, JSONObject style) {
+        saveBookSettings(book, style, null, null);
+    }
+
+    private void saveBookSettings(Library.BookRow book, JSONObject style, String key, Object value) {
+        JSONObject changes = new JSONObject();
+        try {
+            if (style != null) changes.put("style", style);
+            if (key != null) changes.put(key, value);
+            player.library.updateSettings(book.id, changes);
+        } catch (JSONException e) {
+            Ui.toast(this, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.");
+            return;
+        }
         if (player.book != null && player.book.id == book.id) {
             player.reloadBookSettings();
             invalidateReaderContent();
@@ -4635,10 +4650,7 @@ public final class Reader extends Activity {
         for (int i = 0; i < Language.SOURCES.length; i++)
             if (Language.SOURCES[i].equals(configured)) sourceIndex = i;
         choices(page, sourceLabels, sourceIndex, index -> {
-            try {
-                settings.put("sourceLang", Language.SOURCES[index]);
-            } catch (JSONException ignored) { }
-            saveBookSettings(book, settings);
+            saveBookSetting(book, "sourceLang", Language.SOURCES[index]);
             Ui.toast(this, Language.AUTO.equals(Language.SOURCES[index])
                     ? "Ngôn ngữ gốc: Tự nhận diện (" + viLanguage(detected) + ")."
                     : "Ngôn ngữ gốc: " + viLanguage(Language.SOURCES[index]) + ".");
@@ -4652,10 +4664,7 @@ public final class Reader extends Activity {
             if (Language.TARGETS[i].equals(target)) targetIndex = i;
         choices(page, targetLabels, targetIndex, index -> {
             String next = Language.TARGETS[index];
-            try {
-                settings.put("targetLang", next);
-            } catch (JSONException ignored) { }
-            saveBookSettings(book, settings);
+            saveBookSetting(book, "targetLang", next);
             Ui.toast(this, "Dịch sang " + viLanguage(next) + ".");
             refreshSheet();
         });
@@ -4751,7 +4760,7 @@ public final class Reader extends Activity {
             Ui.choose(this, "Dịch từ", items, sourceSelected, which -> {
                 try { savedSettings.put("sourceLang", Language.SOURCES[which]); } catch (JSONException ignored) { }
                 keepDraft.run();
-                saveBookSettings(book, savedSettings);
+                saveBookSettings(book, savedStyle, "sourceLang", Language.SOURCES[which]);
                 Ui.toast(this, "Ngôn ngữ gốc: " + sourceLabels[which] + ".");
                 refreshSheet();
             });
@@ -4765,7 +4774,7 @@ public final class Reader extends Activity {
             Ui.choose(this, "Dịch sang", items, targetSelected, which -> {
                 try { savedSettings.put("targetLang", Language.TARGETS[which]); } catch (JSONException ignored) { }
                 keepDraft.run();
-                saveBookSettings(book, savedSettings);
+                saveBookSettings(book, savedStyle, "targetLang", Language.TARGETS[which]);
                 Ui.toast(this, "Dịch sang: " + targetLabels[which] + ".");
                 refreshSheet();
             });
@@ -4785,7 +4794,7 @@ public final class Reader extends Activity {
                 savedSettings.put("style", savedStyle);
             } catch (JSONException ignored) { }
             keepDraft.run();
-            saveBookSettings(book, savedSettings);
+            saveBookStyle(book, savedStyle);
             Ui.toast(this, "Văn phong: " + registerLabels[index] + ".");
             refreshSheet();
         });
@@ -4811,7 +4820,7 @@ public final class Reader extends Activity {
                             savedSettings.put("style", savedStyle);
                         } catch (JSONException ignored) { }
                         keepDraft.run();
-                        saveBookSettings(book, savedSettings);
+                        saveBookStyle(book, savedStyle);
                         Ui.toast(this, which == 0 ? "Giữ nguyên tên riêng." : "Việt hóa tên riêng.");
                         refreshSheet();
                     });
@@ -4840,7 +4849,7 @@ public final class Reader extends Activity {
             if (current.equals(saved[0])) return;
             saved[0] = current;
             keepDraft.run();
-            saveBookSettings(book, savedSettings);
+            saveBookStyle(book, savedStyle);
             status.setText("Đã lưu.");
         };
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
@@ -4880,10 +4889,7 @@ public final class Reader extends Activity {
             boolean automatic = lib.settings(book).optBoolean(AutoForeignNames.SETTING, false);
             settingRow(page, R.drawable.mic, "Tự đọc tên nước ngoài", automatic ? "Bật" : "Tắt", v -> {
                 Ui.choose(this, "Tự đọc tên nước ngoài", Arrays.asList("Tắt", "Bật"), automatic ? 1 : 0, which -> {
-                    JSONObject updated = lib.settings(book);
-                    try { updated.put(AutoForeignNames.SETTING, which == 1); }
-                    catch (JSONException ignored) { return; }
-                    saveBookSettings(book, updated);
+                    saveBookSetting(book, AutoForeignNames.SETTING, which == 1);
                     refreshSheet();
                 });
             });
@@ -5608,7 +5614,7 @@ public final class Reader extends Activity {
         sheetLabel(page, "Phạm vi");
         String[] scopeLabels = {"Chương này", "3 chương kế tiếp", "5 chương kế tiếp", "10 chương kế tiếp", "Cả tập"};
         // A web book imports further chapters on demand; a stored book only has what is left from here.
-        boolean openEnded = !settings.optString("nextUrl", "").isEmpty();
+        boolean openEnded = !lib.nextUrl(selected.id).isEmpty();
         int left = Downloads.targetChapters(lib, selected, "next:100000").size();
         int[] scopeCounts = {1, 3, 5, 10};
         boolean[] scopeEnabled = new boolean[scopeLabels.length];
@@ -5922,11 +5928,7 @@ public final class Reader extends Activity {
         segmented(page, modes, initialMode, index -> {
             String value = index == 0 ? Reading.ORIGINAL : index == 1 ? Reading.VIETNAMESE : Reading.BILINGUAL;
             if (player.book != null && player.book.id == book.id) player.setMode(value);
-            else {
-                JSONObject updated = lib.settings(book);
-                try { updated.put("mode", value); } catch (JSONException ignored) { }
-                lib.saveSettings(book, updated);
-            }
+            else saveBookSetting(book, "mode", value);
             invalidateReaderContent();
             refreshSheet();
         });
@@ -5946,11 +5948,7 @@ public final class Reader extends Activity {
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 float value = 0.5f + seekBar.getProgress() * 0.02f;
                 if (player.book != null && player.book.id == book.id) player.setSpeed(value);
-                else {
-                    JSONObject updated = lib.settings(book);
-                    try { updated.put("speed", (double) value); } catch (JSONException ignored) { }
-                    lib.saveSettings(book, updated);
-                }
+                else saveBookSetting(book, "speed", (double) value);
             }
         });
         page.addView(speedBar);
@@ -5965,14 +5963,18 @@ public final class Reader extends Activity {
             JSONArray existing = current.optJSONArray("music");
             if (existing != null) for (int i = 0; i < existing.length(); i++) values.add(existing.optString(i));
             chooseBuiltinMusic(values, selected -> {
-                JSONObject updated = lib.settings(book);
                 JSONArray list = new JSONArray();
                 for (String value : selected) list.put(value);
-                try { updated.put("music", list); } catch (JSONException ignored) { }
-                lib.saveSettings(book, updated);
-                if (player.book != null && player.book.id == book.id)
-                    player.setMusic(selected, updated.optBoolean("musicLoop", true),
-                            (float) updated.optDouble("musicVolume", 0.25));
+                try {
+                    lib.updateSetting(book.id, "music", list);
+                    JSONObject fresh = lib.settings(book);
+                    if (player.book != null && player.book.id == book.id)
+                        player.setMusic(selected, fresh.optBoolean("musicLoop", true),
+                                (float) fresh.optDouble("musicVolume", 0.25));
+                } catch (JSONException e) {
+                    Ui.toast(this, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.");
+                    return;
+                }
                 Ui.toast(this, "Đã lưu danh sách nhạc nền.");
                 refreshSheet();
             });
@@ -5992,15 +5994,18 @@ public final class Reader extends Activity {
                     persist(uri);
                     values.add(uri.toString());
                 }
+                JSONArray playlist = new JSONArray();
+                for (String value : values) playlist.put(value);
                 try {
-                    JSONArray playlist = new JSONArray();
-                    for (String value : values) playlist.put(value);
-                    updated.put("music", playlist);
-                } catch (JSONException ignored) { }
-                lib.saveSettings(book, updated);
-                if (player.book != null && player.book.id == book.id)
-                    player.setMusic(values, updated.optBoolean("musicLoop", true),
-                            (float) updated.optDouble("musicVolume", 0.25));
+                    lib.updateSetting(book.id, "music", playlist);
+                    JSONObject fresh = lib.settings(book);
+                    if (player.book != null && player.book.id == book.id)
+                        player.setMusic(values, fresh.optBoolean("musicLoop", true),
+                                (float) fresh.optDouble("musicVolume", 0.25));
+                } catch (JSONException e) {
+                    Ui.toast(this, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.");
+                    return;
+                }
                 Ui.toast(this, "Đã lưu danh sách nhạc nền.");
                 refreshSheet();
             };
@@ -6008,9 +6013,7 @@ public final class Reader extends Activity {
         }));
         page.addView(switchRow("Lặp lại danh sách", settings.optBoolean("musicLoop", true),
                 value -> {
-                    JSONObject updated = lib.settings(book);
-                    try { updated.put("musicLoop", value); } catch (JSONException ignored) { }
-                    lib.saveSettings(book, updated);
+                    saveBookSetting(book, "musicLoop", value);
                     if (player.book != null && player.book.id == book.id) player.setMusicLoop(value);
                 }));
 

@@ -13,7 +13,6 @@ import org.jsoup.nodes.TextNode;
 import org.jsoup.select.NodeTraversor;
 import org.jsoup.select.NodeVisitor;
 import org.json.JSONException;
-import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.ByteArrayInputStream;
@@ -97,13 +96,7 @@ final class Importer {
             added = 1;
             if (progress != null) progress.update(1, 1, title);
         }
-        try {
-            JSONObject settings = lib.settings(book);
-            settings.put("nextUrl", page.next == null ? "" : page.next);
-            lib.saveSettings(book, settings);
-        } catch (JSONException e) {
-            throw new IOException("Could not save the book.", e);
-        }
+        lib.setNextUrl(book.id, page.next == null ? "" : page.next);
         try {
             Artwork.fetch(lib.context(), lib, book);
         } catch (IOException | RuntimeException ignored) {
@@ -115,19 +108,13 @@ final class Importer {
     /** Fetches the book's nextUrl into a new chapter of the same book. */
     static Library.ChapterRow addNextChapter(Library lib, Library.BookRow book) throws IOException {
         java.util.List<Library.ChapterRow> chapters = lib.chapters(book.id);
-        org.json.JSONObject settings = lib.settings(book);
-        String next = settings.optString("nextUrl", "");
+        String next = lib.nextUrl(book.id);
         if (next.isEmpty()) return null;
         Book page = Book.web(next);
         String normalized = Passages.normalize(page.text);
         if (normalized.isEmpty()) throw new IOException("The next page has no readable text.");
         Library.ChapterRow chapter = lib.addChapter(book.id, chapters.size(), page.title, next, normalized);
-        try {
-            settings.put("nextUrl", page.next == null ? "" : page.next);
-            lib.saveSettings(book, settings);
-        } catch (org.json.JSONException e) {
-            throw new IOException("Could not update the book link.", e);
-        }
+        lib.setNextUrl(book.id, page.next == null ? "" : page.next);
         return chapter;
     }
 
@@ -503,14 +490,13 @@ final class Importer {
             Library.BookRow book = lib.addBook(title, "", null, "legacy", "text");
             for (int i = 0; i < slices.size(); i++)
                 lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
-            JSONObject settings = lib.settings(book);
             String voice = context.getSharedPreferences("reader", 0).getString("voice", "");
-            settings.put("voiceId", voice);
-            settings.put("speed", (double) context.getSharedPreferences("reader", 0).getFloat("speed", 1f));
+            lib.updateSetting(book.id, "voiceId", voice);
+            lib.updateSetting(book.id, "speed",
+                    (double) context.getSharedPreferences("reader", 0).getFloat("speed", 1f));
             boolean english = context.getSharedPreferences("reader", 0).getBoolean("english", true);
-            settings.put("mode", english ? "vietnamese" : "original");
-            settings.put("nextUrl", next);
-            lib.saveSettings(book, settings);
+            lib.updateSetting(book.id, "mode", english ? "vietnamese" : "original");
+            lib.setNextUrl(book.id, next);
             // Approximate the old character offset inside the nearest chapter and passage.
             int clamped = Math.max(0, Math.min(oldOffset, text.length()));
             String before = Passages.normalize(text.substring(0, clamped));
