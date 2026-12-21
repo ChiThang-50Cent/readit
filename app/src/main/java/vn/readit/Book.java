@@ -62,7 +62,7 @@ public final class Book {
     private static final int MAX_HTML = 8 * 1024 * 1024;
     private static final int MAX_ARCHIVE = 128 * 1024 * 1024;
     private static final int MAX_ENTRIES = 2048;
-    private static final int MAX_TEXT = 8 * 1024 * 1024;
+    private static final int MAX_TEXT = BackupFormat.MAX_STRING_CHARS;
     private static final int MAX_REDIRECTS = 8;
     private static final String USER_AGENT = "Mozilla/5.0 (compatible; ReadIt/1.0)";
 

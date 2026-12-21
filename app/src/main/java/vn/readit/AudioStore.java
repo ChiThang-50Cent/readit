@@ -191,6 +191,8 @@ final class AudioStore {
             throw e;
         } finally {
             temporary.delete();
+            String[] remaining = directory.list();
+            if (remaining != null && remaining.length == 0) directory.delete();
         }
     }
 
