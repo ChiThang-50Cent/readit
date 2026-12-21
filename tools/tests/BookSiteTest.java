@@ -1,6 +1,6 @@
 package vn.readit;
 
-/** Desktop regression for Book's same-site rules (no eTLD+1 / public-suffix guessing). */
+/** Desktop regression for Book's nextUrl same-site rules (no eTLD+1 / public-suffix guessing). */
 public final class BookSiteTest {
     private static void check(boolean value, String message) {
         if (!value) throw new AssertionError(message);

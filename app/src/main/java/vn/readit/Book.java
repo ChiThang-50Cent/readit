@@ -173,25 +173,9 @@ public final class Book {
         } catch (JSONException e) { throw new IOException("Could not load the Slime Reader catalog.", e); }
     }
 
-    static final class ArtworkLinks {
-        final String cover, hero, siteHost;
-
-        ArtworkLinks(String cover, String hero, String siteHost) {
-            this.cover = cover;
-            this.hero = hero;
-            this.siteHost = siteHost;
-        }
-    }
-
     /** Resolves the source page and returns {cover, hero} image URLs without downloading the text. */
     public static String[] artwork(String url) throws IOException {
-        ArtworkLinks links = artworkLinks(url);
-        return new String[]{links.cover, links.hero};
-    }
-
-    /** Resolves the source page and returns its image URLs plus the page's final site host. */
-    static ArtworkLinks artworkLinks(String url) throws IOException {
-        if (!isWebUrl(url)) return new ArtworkLinks(null, null, null);
+        if (!isWebUrl(url)) return new String[]{null, null};
         try {
             URI address = URI.create(url);
             if ("tensurafan.github.io".equalsIgnoreCase(address.getHost()) && address.getPath().startsWith("/read/")) {
@@ -207,14 +191,12 @@ public final class Book {
                     // Read just the head of the volume page: the cover and first illustration
                     // appear near the top and a full DOM parse is needlessly expensive here.
                     String html = head(origin + path, 700_000);
-                    String[] images = slimeImages(html, origin + path);
-                    return new ArtworkLinks(images[0], images[1], URI.create(origin + path).getHost());
+                    return slimeImages(html, origin + path);
                 }
-                return new ArtworkLinks(null, null, null);
+                return new String[]{null, null};
             }
             Page page = fetchPage(url, 20000, MAX_ENTRY, null);
-            String[] images = images(page.doc, page.url);
-            return new ArtworkLinks(images[0], images[1], hostOf(page.url));
+            return images(page.doc, page.url);
         } catch (JSONException | IllegalArgumentException e) {
             throw new IOException("Could not read the artwork from this link.", e);
         }
