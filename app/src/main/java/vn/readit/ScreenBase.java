@@ -74,6 +74,10 @@ abstract class ScreenBase {
 
     void sheetBack() { host.sheetBack(); }
 
+    LinearLayout.LayoutParams weight() {
+        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+    }
+
     private static final String SHEET_HEADER = "sheet-header";
 
     View messagePage(String message) {

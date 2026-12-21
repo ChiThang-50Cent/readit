@@ -322,6 +322,25 @@ final class ReaderRepository {
         }, result, failure);
     }
 
+    void audioCount(long chapterId, Result<Integer> result) {
+        read("audioCount", lib -> (int) lib.chapterAudioCount(chapterId), result);
+    }
+
+    void audioCount(long chapterId, Result<Integer> result, Failure failure) {
+        read("audioCount", lib -> (int) lib.chapterAudioCount(chapterId), result, failure);
+    }
+
+    void waveform(Library.ChapterRow chapter, Result<float[]> result, Failure failure) {
+        read("waveform", lib -> Waveform.load(lib, chapter, 56), result, failure);
+    }
+
+    void targetLanguage(long bookId, Result<String> result) {
+        read("targetLanguage", lib -> {
+            Library.BookRow book = lib.book(bookId);
+            return book == null ? Language.VI : Language.target(lib.settings(book));
+        }, result);
+    }
+
     void freshBookAndSettings(Library.BookRow book, Result<Object[]> result) {
         read("freshBookAndSettings", lib -> new Object[]{lib.book(book.id), lib.settings(lib.book(book.id))}, result);
     }
