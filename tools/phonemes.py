@@ -22,29 +22,30 @@ EN_MAGIC = b"EG2P"
 EN_VERSION = 1
 
 
-def read_bin():
-    cache = ROOT / "build/dep/sea_g2p.bin"
+def read_verified(url, cache, expected_sha256, label):
     if cache.exists():
         data = cache.read_bytes()
-    else:
-        with urllib.request.urlopen(BIN_URL, timeout=45) as response:
-            data = response.read()
-    if hashlib.sha256(data).hexdigest() != BIN_SHA256:
-        raise ValueError("unexpected SEA-G2P dictionary checksum")
+        if hashlib.sha256(data).hexdigest() == expected_sha256:
+            return data
+        cache.unlink()
+    with urllib.request.urlopen(url, timeout=45) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise ValueError(f"unexpected {label} checksum")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    temporary = cache.with_suffix(cache.suffix + ".tmp")
+    temporary.write_bytes(data)
+    temporary.replace(cache)
     return data
+
+
+def read_bin():
+    return read_verified(BIN_URL, ROOT / "build/dep/sea_g2p.bin", BIN_SHA256, "SEA-G2P dictionary")
 
 
 def read_top_words():
     cache = ROOT / "build/dep/en_top_words.rs"
-    if cache.exists():
-        data = cache.read_bytes()
-    else:
-        with urllib.request.urlopen(TOP_URL, timeout=45) as response:
-            data = response.read()
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_bytes(data)
-    if hashlib.sha256(data).hexdigest() != TOP_SHA256:
-        raise ValueError("unexpected SEA-G2P top words checksum")
+    data = read_verified(TOP_URL, cache, TOP_SHA256, "SEA-G2P top words")
     text = data.decode("utf-8")
     body = text[text.index("["):text.index("].into_iter")]
     return set(re.findall(r'"([^"]*)"', body))
@@ -97,12 +98,16 @@ def main():
         word = string(key)
         common_rows.append((word, common_phone(string(vi), string(en))))
     common_rows.sort(key=lambda item: item[0].encode("utf-8"))
+    common_keys = [word.encode("utf-8") for word, _ in common_rows]
+    if any(left > right for left, right in zip(common_keys, common_keys[1:])):
+        raise ValueError("common word rows are not sorted")
 
     entry_offsets = array.array("I", [0])
     top_offsets = array.array("I", [0])
     with tempfile.TemporaryFile() as records, tempfile.TemporaryFile() as top_records:
         count = 0
         common_index = 0
+        previous_word = None
 
         def emit(word, phone):
             nonlocal count
@@ -115,6 +120,9 @@ def main():
             key, phone_id = struct.unpack_from("<2I", data, mpos + 8 * n)
             word = string(key)
             word_bytes = word.encode("utf-8")
+            if previous_word is not None and word_bytes < previous_word:
+                raise ValueError("merged dictionary rows are not sorted")
+            previous_word = word_bytes
             while common_index < len(common_rows) and common_rows[common_index][0].encode("utf-8") < word_bytes:
                 emit(common_rows[common_index][0], common_rows[common_index][1])
                 common_index += 1

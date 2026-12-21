@@ -68,7 +68,12 @@ final class Passages {
                 int end = Math.min(start + MAX_PASSAGE, paragraph.length());
                 if (end < paragraph.length()) {
                     int split = paragraph.lastIndexOf(' ', end);
-                    if (split > start) end = split;
+                    if (split > start) {
+                        end = split;
+                    } else if (Character.isHighSurrogate(paragraph.charAt(end - 1))
+                            && Character.isLowSurrogate(paragraph.charAt(end))) {
+                        end--;
+                    }
                 }
                 String part = trimSpace(paragraph.substring(start, end));
                 if (!part.isEmpty()) units.add(part);

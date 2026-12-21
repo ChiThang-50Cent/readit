@@ -50,12 +50,17 @@ final class TurboBpe {
     private final int[] mergeRank = new int[SYMBOLS * SYMBOLS];
     private final int[] codeUnits = new int[4096];
 
-    private TurboBpe(JSONObject root) throws JSONException, IOException {
+    private TurboBpe(JSONObject root, int vocabSize) throws JSONException, IOException {
         JSONObject model = root.getJSONObject("model");
         JSONObject vocabJson = model.getJSONObject("vocab");
         for (java.util.Iterator<String> it = vocabJson.keys(); it.hasNext(); ) {
             String token = it.next();
-            vocab.put(token, vocabJson.getInt(token));
+            int id = vocabJson.getInt(token);
+            if (id < 0 || (vocabSize > 0 && id >= vocabSize)) {
+                throw new IOException("Tokenizer token \"" + token + "\" has id " + id
+                        + " outside vocabulary " + vocabSize);
+            }
+            vocab.put(token, id);
         }
 
         // Byte-level alphabet: every distinct byte becomes one symbol/character.
@@ -79,16 +84,7 @@ final class TurboBpe {
             JSONArray pair = merges.getJSONArray(rank);
             String a = pair.getString(0);
             String b = pair.getString(1);
-            String product = a + b;
-            Integer left = symbolIds.get(a);
-            Integer right = symbolIds.get(b);
-            if (left == null || right == null) {
-                throw new IOException("Merge operand is not a known byte-level symbol: " + a + " + " + b);
-            }
-            int productId = 256 + rank;
-            symbolIds.put(product, productId);
-            mergeProduct[rank] = productId;
-            mergeRank[left * SYMBOLS + right] = rank;
+            registerMerge(symbolIds, mergeRank, mergeProduct, rank, a, b);
         }
         for (Map.Entry<String, Integer> entry : symbolIds.entrySet()) {
             Integer id = vocab.get(entry.getKey());
@@ -102,7 +98,11 @@ final class TurboBpe {
         for (int i = 0; i < added.length(); i++) {
             JSONObject token = added.getJSONObject(i);
             texts.add(token.getString("content"));
-            ids.add(token.getInt("id"));
+            int id = token.getInt("id");
+            if (id < 0 || (vocabSize > 0 && id >= vocabSize)) {
+                throw new IOException("Added token id " + id + " is outside vocabulary " + vocabSize);
+            }
+            ids.add(id);
         }
         // Longest match first, so a shorter special can never shadow a longer prefix.
         Integer[] order = new Integer[texts.size()];
@@ -117,9 +117,34 @@ final class TurboBpe {
     }
 
     static TurboBpe load(File file) throws IOException {
+        return load(file, -1);
+    }
+
+    /** Registers one merge, rejecting duplicate pairs or products that would alias token ids. */
+    static void registerMerge(Map<String, Integer> symbolIds, int[] mergeRank, int[] mergeProduct,
+                              int rank, String a, String b) throws IOException {
+        Integer left = symbolIds.get(a);
+        Integer right = symbolIds.get(b);
+        if (left == null || right == null || left < 0 || left >= SYMBOLS || right < 0 || right >= SYMBOLS) {
+            throw new IOException("Merge operand is not a known byte-level symbol: " + a + " + " + b);
+        }
+        if (mergeRank[left * SYMBOLS + right] >= 0) {
+            throw new IOException("Duplicate merge pair: " + a + " + " + b);
+        }
+        String product = a + b;
+        if (symbolIds.containsKey(product)) {
+            throw new IOException("Duplicate merge product: " + product);
+        }
+        int productId = 256 + rank;
+        symbolIds.put(product, productId);
+        mergeProduct[rank] = productId;
+        mergeRank[left * SYMBOLS + right] = rank;
+    }
+
+    static TurboBpe load(File file, int vocabSize) throws IOException {
         try {
             JSONObject root = new JSONObject(readString(file));
-            return new TurboBpe(root);
+            return new TurboBpe(root, vocabSize);
         } catch (JSONException e) {
             throw new IOException("Invalid tokenizer.json", e);
         }

@@ -90,26 +90,18 @@ final class Language {
         if (kana > 0) return JA;
         if (hangul > 0) return KO;
         if (han > 0 && kana == 0) return ZH;
-        if (vietnamese >= 2 || vietnamese * 20 > Math.max(1, latin)) return VI;
+        // Only letters specific to Vietnamese count; Latin letters shared with English/French
+        // (é, è, à, ê, ç, ...) are ordinary Latin so "café" and "résumé" stay English. Vietnamese
+        // prose normally has distinctive letters in a significant share of its letters.
+        if (vietnamese > 0 && vietnamese * 8 >= Math.max(1, latin)) return VI;
         return EN;
     }
 
     private static boolean isVietnamese(int cp) {
         if (cp == 0x0110 || cp == 0x0111 || cp == 0x01a0 || cp == 0x01a1
-                || cp == 0x01af || cp == 0x01b0) return true;
+                || cp == 0x01af || cp == 0x01b0 || cp == 0x0102 || cp == 0x0103) return true;
         if (cp >= 0x1ea0 && cp <= 0x1ef9) return true;
-        switch (cp) {
-            case 0x00e0: case 0x00e1: case 0x00e2: case 0x00e3: case 0x00e7:
-            case 0x00e8: case 0x00e9: case 0x00ea: case 0x00ec: case 0x00ed:
-            case 0x00f2: case 0x00f3: case 0x00f4: case 0x00f5: case 0x00f9:
-            case 0x00fa: case 0x00fd:
-            case 0x0103: case 0x0129: case 0x0169: case 0x01a3: case 0x01a5:
-            case 0x01b4: case 0x01b6: case 0x01ce: case 0x01d0: case 0x01d2:
-            case 0x01d4: case 0x01d6: case 0x01d8: case 0x01da: case 0x01dc:
-                return true;
-            default:
-                return false;
-        }
+        return false;
     }
 
     /** Language used by narration for the current reading mode. */

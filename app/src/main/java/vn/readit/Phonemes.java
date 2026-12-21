@@ -34,7 +34,6 @@ public final class Phonemes {
     private static final String VI_ASSET = "g2p.tsv.gz";
     private static final String EN_ASSET = "g2p-en.bin.gz";
     private static final String EN_CACHE_PREFIX = "g2p-en-";
-    private static final String EN_CACHE_NAME = "g2p-en-4346e690d071-v1.bin";
     private static volatile Map<String, String> dictionary;
 
     private Phonemes() {}
@@ -96,9 +95,10 @@ public final class Phonemes {
         if (dir == null) throw new IOException("No backup directory is unavailable.");
         if (!dir.isDirectory() && !dir.mkdirs())
             throw new IOException("Cannot create no backup directory.");
-        File target = new File(dir, EN_CACHE_NAME);
+        String cacheName = cacheName(context);
+        File target = new File(dir, cacheName);
         if (!target.isFile() || target.length() < 16) {
-            File temp = new File(dir, EN_CACHE_NAME + ".tmp");
+            File temp = new File(dir, cacheName + ".tmp");
             try {
                 try (InputStream raw = context.getAssets().open(EN_ASSET);
                      GZIPInputStream gz = new GZIPInputStream(new BufferedInputStream(raw));
@@ -119,12 +119,24 @@ public final class Phonemes {
         if (files != null) {
             for (File file : files) {
                 String name = file.getName();
-                if (name.startsWith(EN_CACHE_PREFIX) && !name.equals(EN_CACHE_NAME) && file.isFile()) {
+                if (name.startsWith(EN_CACHE_PREFIX) && !name.equals(cacheName) && file.isFile()) {
                     if (!file.delete()) file.deleteOnExit();
                 }
             }
         }
         return target;
+    }
+
+    /** Cache key follows app updates, so a new asset build is never shadowed by an old copy. */
+    private static String cacheName(Context context) throws IOException {
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0);
+            return EN_CACHE_PREFIX + Long.toHexString(info.lastUpdateTime) + "-"
+                    + Long.toHexString(info.getLongVersionCode()) + "-v1.bin";
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            throw new IOException("Cannot read app package information.", e);
+        }
     }
 
     private static void copy(InputStream in, OutputStream out) throws IOException {

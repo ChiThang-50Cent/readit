@@ -6461,7 +6461,8 @@ public final class Reader extends Activity {
                             if (candidate.updatable && candidate.id.equals(pack.id)) update = candidate;
                         if (update != null) titleRow.addView(badge("Có bản cập nhật", Ui.PEACH, Ui.SOFT));
                         TextView meta = Ui.text(this, viPackKind(pack.kind) + " · "
-                                + Ui.size(pack.sizeBytes), 12, Ui.MUTED);
+                                + Ui.size(pack.sizeBytes)
+                                + (pack.thirdParty ? " · Gói bên thứ ba" : ""), 12, Ui.MUTED);
                         meta.setPadding(0, Ui.dp(this, 3), 0, 0);
                         card.addView(meta);
                         card.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
@@ -6533,6 +6534,7 @@ public final class Reader extends Activity {
         kvBlock(body, "ID", pack.id);
         kvBlock(body, "Phiên bản", pack.version);
         kvBlock(body, "Loại", viPackKind(pack.kind) + " · " + pack.engine + " · " + pack.arch);
+        if (pack.thirdParty) kvBlock(body, "Nguồn", "Gói bên thứ ba");
         long disk = player.models.sizeOnDisk(pack.id);
         kvBlock(body, "Dung lượng trên máy", Ui.size(disk > 0 ? disk : pack.sizeBytes));
         if ("engine".equals(pack.kind)) {

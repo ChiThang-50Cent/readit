@@ -11,6 +11,7 @@ final class Gemini {
     static final class Failure extends IOException implements ErrorCodes.Coded {
         final boolean sent;
         final String code;
+        int inputTokens, outputTokens, thinkingTokens, cachedTokens;
 
         Failure(String code, String message, boolean sent) {
             super(message);
@@ -20,6 +21,14 @@ final class Gemini {
 
         @Override public String errorCode() {
             return code;
+        }
+
+        boolean hasUsage() {
+            return false;
+        }
+
+        double usageCost() {
+            return 0;
         }
     }
 

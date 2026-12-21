@@ -97,6 +97,7 @@ public final class ErrorCodesTest {
                 ErrorCodes.E101, ErrorCodes.E102, ErrorCodes.E103, ErrorCodes.E104,
                 ErrorCodes.E105, ErrorCodes.E106, ErrorCodes.E107, ErrorCodes.E108, ErrorCodes.E109,
                 ErrorCodes.E201, ErrorCodes.E202, ErrorCodes.E203, ErrorCodes.E204,
+                ErrorCodes.E205, ErrorCodes.E206, ErrorCodes.E207,
                 ErrorCodes.E301, ErrorCodes.E302, ErrorCodes.E303, ErrorCodes.E999};
         for (String code : all) {
             String message = ErrorCodes.message(code);

@@ -50,7 +50,7 @@ final class Artwork {
                     .compile("(?i)(?:slime reader\\s*·?\\s*)?volume\\s*(\\d+)").matcher(book.title);
             if (volume.find()) source = "https://tensurafan.github.io/read/v" + volume.group(1);
         }
-        if (!source.startsWith("http")) return false;
+        if (!Book.isHttpsUrl(source)) return false;
         String[] urls = Book.artwork(source);
         if (urls == null) return false;
         boolean changed = false;
@@ -84,28 +84,41 @@ final class Artwork {
         File temporary = new File(directory, target.getName() + ".part");
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setInstanceFollowRedirects(true);
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(30000);
-            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; ReadIt/1.0)");
-            connection.setRequestProperty("Accept", "image/avif,image/webp,image/jpeg,image/png,*/*");
-            int status = connection.getResponseCode();
-            if (status < 200 || status >= 300) return false;
-            String type = connection.getContentType();
-            if (type != null && !type.toLowerCase(java.util.Locale.ROOT).startsWith("image/")
-                    && !type.toLowerCase(java.util.Locale.ROOT).startsWith("application/octet-stream")) return false;
-            long declared = connection.getContentLengthLong();
-            if (declared > MAX_BYTES) return false;
-            try (InputStream in = new BufferedInputStream(connection.getInputStream());
-                 FileOutputStream out = new FileOutputStream(temporary)) {
-                byte[] buffer = new byte[16384];
-                long total = 0;
-                for (int read; (read = in.read(buffer)) >= 0; ) {
-                    total += read;
-                    if (total > MAX_BYTES) return false;
-                    out.write(buffer, 0, read);
+            String current = Book.requirePublicHttps(url);
+            for (int hop = 0; hop <= 8; hop++) {
+                connection = (HttpURLConnection) new URL(current).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; ReadIt/1.0)");
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/jpeg,image/png,*/*");
+                int status = connection.getResponseCode();
+                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (location == null || location.trim().isEmpty() || hop == 8) return false;
+                    current = Book.resolvePublicHttps(current, location);
+                    continue;
                 }
+                if (status < 200 || status >= 300) return false;
+                String type = connection.getContentType();
+                String lowerType = type == null ? "" : type.toLowerCase(java.util.Locale.ROOT);
+                if (!lowerType.isEmpty() && !lowerType.startsWith("image/")
+                        && !lowerType.startsWith("application/octet-stream")) return false;
+                long declared = connection.getContentLengthLong();
+                if (declared > MAX_BYTES) return false;
+                try (InputStream in = new BufferedInputStream(connection.getInputStream());
+                     FileOutputStream out = new FileOutputStream(temporary)) {
+                    byte[] buffer = new byte[16384];
+                    long total = 0;
+                    for (int read; (read = in.read(buffer)) >= 0; ) {
+                        total += read;
+                        if (total > MAX_BYTES) return false;
+                        out.write(buffer, 0, read);
+                    }
+                }
+                break;
             }
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;

@@ -40,7 +40,11 @@ def main():
         value = convert(fields[1:])
         if value:
             rows[word].add(value)
-    packed = "".join(f"{word}\t{next(iter(values))}\n" for word, values in sorted(rows.items()) if len(values)==1)
+    selected = sorted((word, next(iter(values))) for word, values in rows.items() if len(values) == 1)
+    if not selected:
+        raise ValueError("No lowercase CMUdict entries were converted; check the dictionary format and casing.")
+    packed = "".join(f"{word}\t{value}\n" for word, value in selected)
+    assert packed
     args.output.write_bytes(gzip.compress(packed.encode("utf-8"), compresslevel=9, mtime=0))
     print(f"packed {packed.count(chr(10))} deterministic spellings / {args.output.stat().st_size} bytes")
 if __name__ == "__main__":

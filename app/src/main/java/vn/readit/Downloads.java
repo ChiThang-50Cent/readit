@@ -127,7 +127,7 @@ final class Downloads {
         List<Library.ChapterRow> targets = targetChapters(library, book, job.scope);
         org.json.JSONObject settings = library.settings(book);
         if (!WHOLE.equals(job.scope) && targets.size() < targetCount(library, book, job.scope)
-                && !library.nextUrl(book.id).isEmpty()) return true;
+                && Book.allowedNextUrl(book.source, library.nextUrl(book.id))) return true;
         if (ORIGINAL.equals(job.level) || targets.isEmpty()) return false;
         List<String> first = translator.passages(targets.get(0));
         if (Language.same(Language.source(settings, first.isEmpty() ? "" : first.get(0)),
@@ -242,7 +242,9 @@ final class Downloads {
             for (int guard = 0; guard < 200; guard++) {
                 List<Library.ChapterRow> sofar = targetChapters(library, book, job.scope);
                 if (sofar.size() >= wanted) break;
-                if (library.nextUrl(book.id).isEmpty()) break;
+                // A stored next link is page-chosen data: only fetch HTTPS in the same site and
+                // never a loopback/private/link-local target.
+                if (!Book.allowedNextUrl(book.source, library.nextUrl(book.id))) break;
                 if (stopped.getAsBoolean()) throw new java.util.concurrent.CancellationException();
                 if (!networkAllowed(context, job)) throw new NetworkDeferred();
                 if (Importer.addNextChapter(library, book) == null) break;
