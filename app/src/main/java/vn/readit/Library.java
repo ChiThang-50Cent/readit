@@ -1551,14 +1551,8 @@ final class Library {
             }
             BookRow existing = null;
             if (incoming.uid != null && !incoming.uid.isEmpty()) existing = bookByUid(incoming.uid);
-            if (existing == null && (incoming.uid == null || incoming.uid.isEmpty())) {
-                for (BookRow candidate : books()) {
-                    if (candidate.title.equals(incoming.title) && candidate.kind.equals(incoming.kind)) {
-                        existing = candidate;
-                        break;
-                    }
-                }
-            }
+            if (existing == null && (incoming.uid == null || incoming.uid.isEmpty()))
+                existing = matchLegacyBook(incoming);
             db.beginTransaction();
             active = true;
             createdFiles.clear();
@@ -1609,6 +1603,27 @@ final class Library {
                 abortBook();
                 throw e;
             }
+        }
+
+        private BookRow matchLegacyBook(BackupFormat.BookHeader incoming) {
+            for (BookRow candidate : books()) {
+                if (!candidate.title.equals(incoming.title) || !candidate.kind.equals(incoming.kind)) continue;
+                List<ChapterRow> existingChapters = chapters(candidate.id);
+                String candidateHash;
+                if (existingChapters.isEmpty()) {
+                    candidateHash = BackupMerge.firstChapterHash("");
+                } else {
+                    try {
+                        candidateHash = BackupMerge.firstChapterHash(chapterText(existingChapters.get(0)));
+                    } catch (IOException missingText) {
+                        continue;
+                    }
+                }
+                if (BackupMerge.legacyBookMatches(incoming.title, incoming.kind, incoming.chapterCount,
+                        incoming.firstChapterHash, candidate.title, candidate.kind, existingChapters.size(),
+                        candidateHash)) return candidate;
+            }
+            return null;
         }
 
         private String normalizeImportedSettings(BackupFormat.BookHeader incoming) {
@@ -1670,13 +1685,8 @@ final class Library {
             String model = incoming.model == null ? "" : incoming.model;
             Translation current = Library.this.translation(chapter.id, incoming.passageIndex, sourceRevision, model,
                     incoming.promptVersion, incoming.styleRevision, incoming.glossaryRevision);
-            if (current != null) {
-                if (incoming.updated > 0) {
-                    if (current.updated >= incoming.updated) return;
-                } else if (current.revision >= incoming.revision) {
-                    return;
-                }
-            }
+            if (!BackupMerge.shouldImportTranslation(current != null, current == null ? 0 : current.updated,
+                    incoming.updated)) return;
             long revision = nextRevision();
             ContentValues values = new ContentValues();
             values.put("chapter_id", chapter.id);

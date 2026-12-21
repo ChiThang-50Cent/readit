@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream;
 
 /** Versioned streaming export/import of the library and translations. The Gemini key is never included. */
 final class Transfer {
-    /** Maximum uncompressed bytes accepted in (and written to) one backup entry, in both directions. */
+    /** Maximum uncompressed bytes in (and written to) one v2 per-book entry, in both directions. */
     static final int MAX_ENTRY = 256 * 1024 * 1024;
     static final int MAX_COVER = 16 * 1024 * 1024;
 
@@ -115,9 +115,10 @@ final class Transfer {
                             continue;
                         }
                         if (name.equals(BackupFormat.MANIFEST_ENTRY)) {
-                            BoundedInputStream bounded = new BoundedInputStream(zip, MAX_ENTRY);
+                            // The legacy single-file manifest is streamed with per-item limits so a
+                            // library larger than MAX_ENTRY can still be imported.
                             JsonReader reader = new JsonReader(
-                                    new InputStreamReader(bounded, StandardCharsets.UTF_8));
+                                    new InputStreamReader(zip, StandardCharsets.UTF_8));
                             manifest = BackupFormat.readManifest(reader,
                                     item -> library.setPronunciation(0, item.source, item.target), session,
                                     spoolDir);

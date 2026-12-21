@@ -30,11 +30,23 @@ fi
 if [[ -f tools/tests/data-layer/test/vn/readit/BackupFormatTest.java ]]; then
     mkdir -p "$tmp/backup/src/vn/readit" "$tmp/backup/src/org/json" \
              "$tmp/backup/src/android/util" "$tmp/backup/classes"
-    cp app/src/main/java/vn/readit/BackupFormat.java "$tmp/backup/src/vn/readit/"
+    cp app/src/main/java/vn/readit/BackupFormat.java \
+       app/src/main/java/vn/readit/BackupMerge.java \
+       app/src/main/java/vn/readit/Passages.java "$tmp/backup/src/vn/readit/"
     cp tools/tests/data-layer/stubs/org/json/*.java "$tmp/backup/src/org/json/"
     cp tools/tests/data-layer/stubs/android/util/*.java "$tmp/backup/src/android/util/"
     cp tools/tests/data-layer/test/vn/readit/BackupFormatTest.java "$tmp/backup/src/vn/readit/"
     javac -encoding UTF-8 -source 17 -target 17 -Xlint:-options -proc:none \
         -d "$tmp/backup/classes" $(find "$tmp/backup/src" -name '*.java' | sort)
     java -cp "$tmp/backup/classes" vn.readit.BackupFormatTest
+fi
+
+if [[ -f tools/tests/data-layer/test/vn/readit/BackupMergeTest.java ]]; then
+    mkdir -p "$tmp/merge/src/vn/readit" "$tmp/merge/classes"
+    cp app/src/main/java/vn/readit/BackupMerge.java \
+       app/src/main/java/vn/readit/Passages.java \
+       tools/tests/data-layer/test/vn/readit/BackupMergeTest.java "$tmp/merge/src/vn/readit/"
+    javac -encoding UTF-8 -source 17 -target 17 -Xlint:-options -proc:none \
+        -d "$tmp/merge/classes" $(find "$tmp/merge/src" -name '*.java' | sort)
+    java -cp "$tmp/merge/classes" vn.readit.BackupMergeTest
 fi

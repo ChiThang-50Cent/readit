@@ -248,6 +248,9 @@ public final class BackupFormatTest {
         equals(1, reorderedLegacySink.end, "legacy reordered end once");
         equals("Old", reorderedLegacySink.header.title, "legacy header after collections");
         check(reorderedLegacySink.header.settings.contains("nextUrl"), "legacy settings after collections");
+        equals(1, reorderedLegacySink.header.chapterCount, "legacy chapter count fingerprinted");
+        equals(BackupMerge.firstChapterHash("T"), reorderedLegacySink.header.firstChapterHash,
+                "legacy first chapter hash fingerprinted");
         equals(1, reorderedLegacySink.chapters.size(), "legacy chapter before translation");
         equals(1, reorderedLegacySink.translations.size(), "legacy translation before chapters");
         equals(0, reorderedLegacySink.translations.get(0).chapterIndex, "legacy translation key");
@@ -297,6 +300,9 @@ public final class BackupFormatTest {
             equals(many, manySink.chapters.size(), "all many chapters replayed");
             equals("C0", manySink.chapters.get(0).title, "first staged chapter");
             equals("C" + (many - 1), manySink.chapters.get(many - 1).title, "last staged chapter");
+            equals(many, manySink.header.chapterCount, "staging header chapter count");
+            equals(BackupMerge.firstChapterHash("Text 0"), manySink.header.firstChapterHash,
+                    "staging header first chapter fingerprint");
             equals(1, manySink.translations.size(), "translation replayed after chapters");
             check(stats.stagedItems == many + 1L, "staged items counted via staging API: " + stats.stagedItems);
             check(stats.spooledFiles == 2, "two collection spool files expected: " + stats.spooledFiles);
