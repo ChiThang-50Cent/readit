@@ -375,7 +375,7 @@ final class Library {
         db.update("books", values, "id=?", new String[]{Long.toString(id)});
     }
 
-    void deleteBook(long id) {
+    synchronized void deleteBook(long id) {
         List<ChapterRow> chapters = chapters(id);
         db.beginTransaction();
         try {
@@ -421,11 +421,13 @@ final class Library {
 
     // ------------------------------------------------------------------- chapters
 
-    ChapterRow addChapter(long bookId, int index, String title, String sourceUrl, String text) throws IOException {
+    synchronized ChapterRow addChapter(long bookId, int index, String title, String sourceUrl, String text)
+            throws IOException {
         String normalized = Passages.normalize(text);
         if (normalized.isEmpty()) throw new IOException("This chapter has no text.");
         String revision = Passages.sha256(normalized);
         long now = System.currentTimeMillis();
+        if (book(bookId) == null) throw new IOException("The book was deleted.");
         db.beginTransaction();
         long id;
         try {
@@ -560,6 +562,7 @@ final class Library {
      */
     synchronized long beginTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
                                        int promptVersion, long styleRevision, long glossaryRevision) {
+        if (chapter(chapterId) == null) return -1;
         Translation existing = translation(chapterId, passageIndex, sourceRevision, model, promptVersion,
                 styleRevision, glossaryRevision);
         ContentValues values = new ContentValues();
@@ -792,7 +795,15 @@ final class Library {
         return result;
     }
 
-    void saveAudio(AudioRow row) {
+    synchronized void saveAudio(AudioRow row) {
+        if (chapter(row.chapterId) == null) {
+            File stale = new File(filesDir, row.file == null ? "" : row.file);
+            if (stale.isFile() && !stale.delete()) stale.deleteOnExit();
+            File directory = stale.getParentFile();
+            File[] remaining = directory == null ? null : directory.listFiles();
+            if (remaining != null && remaining.length == 0) directory.delete();
+            return;
+        }
         ContentValues values = new ContentValues();
         values.put("chapter_id", row.chapterId);
         values.put("passage_index", row.passageIndex);
