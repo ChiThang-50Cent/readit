@@ -84,36 +84,39 @@ final class Importer {
             }
         }
         List<Slice> slices = split(normalized, page.title);
-        Library.BookRow book = null;
-        int added = 0;
+        final Library.BookRow[] created = new Library.BookRow[1];
+        final int[] added = {0};
         try {
-            if (slices.size() > 1) {
-                book = lib.addBook(page.title, "", null, url, "web");
-                for (int i = 0; i < slices.size(); i++) {
-                    check(cancelled);
-                    Slice slice = slices.get(i);
-                    lib.addChapter(book.id, i, slice.title, i == 0 ? url : null, slice.text);
-                    added++;
-                    if (progress != null) progress.update(i + 1, slices.size(), slice.title);
+            lib.inTransaction(() -> {
+                if (slices.size() > 1) {
+                    created[0] = lib.addBook(page.title, "", null, url, "web");
+                    for (int i = 0; i < slices.size(); i++) {
+                        check(cancelled);
+                        Slice slice = slices.get(i);
+                        lib.addChapter(created[0].id, i, slice.title, i == 0 ? url : null, slice.text);
+                        added[0]++;
+                        if (progress != null) progress.update(i + 1, slices.size(), slice.title);
+                    }
+                } else {
+                    String title = page.title == null || page.title.trim().isEmpty() ? "Web chapter" : page.title;
+                    created[0] = lib.addBook(title, "", null, url, "web");
+                    lib.addChapter(created[0].id, 0, title, url, normalized);
+                    added[0] = 1;
+                    if (progress != null) progress.update(1, 1, title);
                 }
-            } else {
-                String title = page.title == null || page.title.trim().isEmpty() ? "Web chapter" : page.title;
-                book = lib.addBook(title, "", null, url, "web");
-                lib.addChapter(book.id, 0, title, url, normalized);
-                added = 1;
-                if (progress != null) progress.update(1, 1, title);
-            }
-            lib.setNextUrl(book.id, page.next == null ? "" : page.next);
+                lib.setNextUrl(created[0].id, page.next == null ? "" : page.next);
+            });
         } catch (IOException | RuntimeException e) {
-            if (book != null) lib.deleteBook(book.id);
+            if (created[0] != null) lib.deleteBook(created[0].id);
             throw e;
         }
+        Library.BookRow book = created[0];
         try {
             Artwork.fetch(lib.context(), lib, book);
         } catch (IOException | RuntimeException ignored) {
             // The book still opens with the generated fallback cover.
         }
-        return new Result(book, added);
+        return new Result(book, added[0]);
     }
 
     /** Fetches the book's nextUrl into a new chapter of the same book. */
@@ -137,15 +140,18 @@ final class Importer {
         String normalized = Passages.normalize(text);
         if (normalized.isEmpty()) throw new IOException("Paste some text to start reading.");
         List<Slice> slices = split(normalized, title);
-        Library.BookRow book = lib.addBook(title, "", null, null, "text");
+        final Library.BookRow[] created = new Library.BookRow[1];
         try {
-            for (int i = 0; i < slices.size(); i++)
-                lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+            lib.inTransaction(() -> {
+                created[0] = lib.addBook(title, "", null, null, "text");
+                for (int i = 0; i < slices.size(); i++)
+                    lib.addChapter(created[0].id, i, slices.get(i).title, null, slices.get(i).text);
+            });
         } catch (IOException | RuntimeException e) {
-            lib.deleteBook(book.id);
+            if (created[0] != null) lib.deleteBook(created[0].id);
             throw e;
         }
-        return new Result(book, slices.size());
+        return new Result(created[0], slices.size());
     }
 
     // ------------------------------------------------------------------------ files
@@ -187,17 +193,20 @@ final class Importer {
         String normalized = Passages.normalize(text);
         if (normalized.length() > MAX_TEXT) throw new IOException("This book is too long. Try a shorter section.");
         List<Slice> slices = split(normalized, title);
-        Library.BookRow book = lib.addBook(title, "", null, source, kind);
+        final Library.BookRow[] created = new Library.BookRow[1];
         try {
-            for (int i = 0; i < slices.size(); i++) {
-                if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
-                lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
-            }
+            lib.inTransaction(() -> {
+                created[0] = lib.addBook(title, "", null, source, kind);
+                for (int i = 0; i < slices.size(); i++) {
+                    if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
+                    lib.addChapter(created[0].id, i, slices.get(i).title, null, slices.get(i).text);
+                }
+            });
         } catch (IOException | RuntimeException e) {
-            lib.deleteBook(book.id);
+            if (created[0] != null) lib.deleteBook(created[0].id);
             throw e;
         }
-        return new Result(book, slices.size());
+        return new Result(created[0], slices.size());
     }
 
     private static String fileName(Context context, Uri uri) {
@@ -339,20 +348,26 @@ final class Importer {
                         slices.add(new Slice(chapterTitle, text));
                     }
                     if (slices.isEmpty()) throw new IOException("No readable text in this EPUB.");
-                    Library.BookRow book = null;
+                    final Library.BookRow[] created = new Library.BookRow[1];
+                    final String bookTitle = title.isEmpty() ? withoutExtension(name) : title;
+                    final String bookAuthor = author;
+                    final byte[] coverData = cover;
                     try {
-                        book = lib.addBook(title.isEmpty() ? withoutExtension(name) : title, author,
-                                null, name, "epub");
-                        if (cover != null && cover.length > 0) saveCover(lib, context, book, cover);
-                        for (int i = 0; i < slices.size(); i++) {
-                            if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
-                            lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
-                        }
+                        lib.inTransaction(() -> {
+                            created[0] = lib.addBook(bookTitle, bookAuthor,
+                                    null, name, "epub");
+                            if (coverData != null && coverData.length > 0)
+                                saveCover(lib, context, created[0], coverData);
+                            for (int i = 0; i < slices.size(); i++) {
+                                if (progress != null) progress.update(i, slices.size(), slices.get(i).title);
+                                lib.addChapter(created[0].id, i, slices.get(i).title, null, slices.get(i).text);
+                            }
+                        });
                     } catch (IOException | RuntimeException e) {
-                        if (book != null) lib.deleteBook(book.id);
+                        if (created[0] != null) lib.deleteBook(created[0].id);
                         throw e;
                     }
-                    return new Result(book, slices.size());
+                    return new Result(created[0], slices.size());
                 } catch (org.xmlpull.v1.XmlPullParserException | IllegalArgumentException e) {
                     throw new IOException("Invalid EPUB structure.", e);
                 }
@@ -566,9 +581,18 @@ final class Importer {
             int oldOffset = context.getSharedPreferences("reader", 0).getInt("offset", 0);
             String normalized = Passages.normalize(text);
             List<Slice> slices = split(normalized, title);
-            book = lib.addBook(title, "", null, "legacy", "text");
-            for (int i = 0; i < slices.size(); i++)
-                lib.addChapter(book.id, i, slices.get(i).title, null, slices.get(i).text);
+            final Library.BookRow[] created = new Library.BookRow[1];
+            try {
+                lib.inTransaction(() -> {
+                    created[0] = lib.addBook(title, "", null, "legacy", "text");
+                    for (int i = 0; i < slices.size(); i++)
+                        lib.addChapter(created[0].id, i, slices.get(i).title, null, slices.get(i).text);
+                });
+            } catch (IOException | RuntimeException e) {
+                if (created[0] != null) lib.deleteBook(created[0].id);
+                throw e;
+            }
+            book = created[0];
             String voice = context.getSharedPreferences("reader", 0).getString("voice", "");
             lib.updateSetting(book.id, "voiceId", voice);
             lib.updateSetting(book.id, "speed",

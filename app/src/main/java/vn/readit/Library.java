@@ -333,6 +333,22 @@ final class Library {
         return result;
     }
 
+    interface Transaction {
+        void run() throws IOException;
+    }
+
+    /** Runs a multi-step import atomically; nested calls participate in the outer transaction. */
+    synchronized void inTransaction(Transaction work) throws IOException {
+        boolean own = !db.inTransaction();
+        if (own) db.beginTransaction();
+        try {
+            work.run();
+            if (own) db.setTransactionSuccessful();
+        } finally {
+            if (own) db.endTransaction();
+        }
+    }
+
     void touchBook(long id) {
         ContentValues values = new ContentValues();
         values.put("last_opened", System.currentTimeMillis());
