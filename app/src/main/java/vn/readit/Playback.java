@@ -450,6 +450,7 @@ public final class Playback extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        live = this;
         prefs = new Shared(this);
         Core core = Core.get(this);
         library = core.library;
@@ -2040,8 +2041,17 @@ public final class Playback extends Service {
         return voiceName(voiceId);
     }
 
+    /** The running service instance; a replacement service created during Activity recreation takes over. */
+    private static volatile Playback live;
+
+    /** After a background settings write: reload on whichever service instance is live, regardless of host. */
+    static void reloadLiveBookSettings(long bookId) {
+        Playback current = live;
+        if (current != null) current.reloadBookSettingsFor(bookId);
+    }
+
     /** Reloads latest settings on the service main thread after a background write, regardless of host. */
-    void reloadBookSettingsFor(long expectedBookId) {
+    private void reloadBookSettingsFor(long expectedBookId) {
         if (destroyed) return;
         if (!isMainThread()) {
             ui.post(() -> reloadBookSettingsFor(expectedBookId));
@@ -3207,6 +3217,7 @@ public final class Playback extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        if (live == this) live = null;
         listeners.clear();
         generation++;
         loading = false;

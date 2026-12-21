@@ -23,41 +23,51 @@ final class VoiceCache<T> {
         }
     }
 
-    /** Loads on a background thread; concurrent callers wait for the active load instead of re-parsing. */
+    /**
+     * Loads on a background thread; concurrent callers wait for the active load instead of
+     * re-parsing. A load invalidated mid-parse is retried, so callers always get the current list.
+     */
     List<T> get(Supplier<List<T>> loader) {
-        long myVersion;
-        synchronized (lock) {
-            while (values == null && loading) {
-                try {
-                    lock.wait();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+        while (true) {
+            long myVersion;
+            synchronized (lock) {
+                while (values == null && loading) {
+                    try {
+                        lock.wait();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return copy(values);
+                    }
+                }
+                if (values != null) return copy(values);
+                loading = true;
+                loadingVersion = version;
+                myVersion = version;
+            }
+            List<T> loaded;
+            try {
+                loaded = loader.get();
+            } catch (RuntimeException e) {
+                finishLoad(myVersion);
+                throw e;
+            }
+            synchronized (lock) {
+                finishLoad(myVersion);
+                if (version == myVersion) {
+                    values = copy(loaded);
                     return copy(values);
                 }
             }
-            if (values != null) return copy(values);
-            loading = true;
-            loadingVersion = version;
-            myVersion = version;
         }
-        List<T> loaded = null;
-        RuntimeException failure = null;
-        try {
-            loaded = loader.get();
-        } catch (RuntimeException e) {
-            failure = e;
-        }
+    }
+
+    private void finishLoad(long myVersion) {
         synchronized (lock) {
             if (loading && loadingVersion == myVersion) {
                 loading = false;
-                if (version == myVersion && failure == null) {
-                    values = loaded == null ? new ArrayList<>() : new ArrayList<>(loaded);
-                }
                 lock.notifyAll();
             }
         }
-        if (failure != null) throw failure;
-        return peek();
     }
 
     void invalidate() {

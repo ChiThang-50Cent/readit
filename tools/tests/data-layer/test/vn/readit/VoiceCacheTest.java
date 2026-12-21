@@ -46,7 +46,9 @@ public final class VoiceCacheTest {
         final CountDownLatch staleStarted = new CountDownLatch(1);
         final CountDownLatch staleRelease = new CountDownLatch(1);
         final AtomicReference<List<String>> staleResult = new AtomicReference<>();
+        final int[] staleLoads = {0};
         Thread staleLoader = new Thread(() -> staleResult.set(stale.get(() -> {
+            if (++staleLoads[0] > 1) return Arrays.asList("fresh");
             staleStarted.countDown();
             try {
                 staleRelease.await(5, TimeUnit.SECONDS);
@@ -61,10 +63,10 @@ public final class VoiceCacheTest {
         staleRelease.countDown();
         staleLoader.join(5000);
         check(!staleLoader.isAlive(), "stale loader finished");
-        check(stale.peek().isEmpty(), "load invalidated during parse must not publish stale data");
-        check(staleResult.get() != null && staleResult.get().isEmpty(), "invalidated load returns current empty cache");
-        check(stale.get(() -> Arrays.asList("fresh")).equals(Arrays.asList("fresh")),
-                "next load after invalidation publishes fresh data");
+        check(staleLoads[0] == 2, "load invalidated during parse is retried");
+        check(Arrays.asList("fresh").equals(staleResult.get()),
+                "background caller gets the post-invalidation list, never the stale or an empty one");
+        check(stale.peek().equals(Arrays.asList("fresh")), "only the fresh list is published");
 
         // A main-thread reader must not wait for an in-flight background load.
         VoiceCache<String> slow = new VoiceCache<>();
