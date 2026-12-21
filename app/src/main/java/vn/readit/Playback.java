@@ -51,7 +51,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -628,13 +627,24 @@ public final class Playback extends Service {
         stream = null;
         for (SpeechStream current : liveStreams) {
             liveStreams.remove(current);
-            try {
-                streamCloser.execute(current::close);
-            } catch (RejectedExecutionException ignored) {
-                current.close();
-            }
+            closeStreamAsync(current);
         }
         synchronized (pauseLock) { pauseLock.notifyAll(); }
+    }
+
+    /** Closes a stream off the main thread; after executor shutdown spawn a daemon closer. */
+    private void closeStreamAsync(SpeechStream current) {
+        try {
+            streamCloser.execute(current::close);
+        } catch (RejectedExecutionException ignored) {
+            try {
+                Thread closer = new Thread(current::close, "readit-close");
+                closer.setDaemon(true);
+                closer.start();
+            } catch (RuntimeException ignoredAgain) {
+                // The process is shutting down; the writer releases its own track.
+            }
+        }
     }
 
     private void releaseEngine() {
@@ -1339,8 +1349,8 @@ public final class Playback extends Service {
             while (gen == generation && book != null) {
                 if (passages.isEmpty()) throw new CodedFailure(ErrorCodes.E302);
                 if (passageIndex >= passages.size()) {
-                    if (!advanceChapter(gen)) break;
-                    continue;
+                    advanceChapter(gen);
+                    break;
                 }
                 String language = narrationLanguage();
                 Narration narrator;
@@ -1376,7 +1386,8 @@ public final class Playback extends Service {
                 }
                 if (gen != generation) break;
                 if (stopForSleepAtChapterEnd()) return;
-                if (!advanceChapter(gen)) break;
+                advanceChapter(gen);
+                break;
             }
         } catch (CancellationException ignored) {
             // A seek, stop, mode or voice change cancelled this session.
@@ -1817,32 +1828,37 @@ public final class Playback extends Service {
         return true;
     }
 
-    private boolean advanceChapter(int gen) throws IOException {
-        if (stopForSleepAtChapterEnd()) return false;
+    /**
+     * Computes the next chapter on the worker and posts the state apply plus the continuation of
+     * playback to the main Handler. The worker loop always ends afterwards, so the producer never
+     * blocks waiting for the main thread.
+     */
+    private void advanceChapter(int gen) throws IOException {
+        if (stopForSleepAtChapterEnd()) return;
         BookRow targetBook = book;
-        if (targetBook == null) return false;
+        if (targetBook == null) return;
         List<ChapterRow> currentChapters = chapters;
         int currentIndex = chapterIndex;
         ChapterRow next;
         List<ChapterRow> nextChapters;
         int nextIndex;
         if (currentIndex + 1 < currentChapters.size()) {
-            if (stopForSleepAtChapterEnd()) return false;
+            if (stopForSleepAtChapterEnd()) return;
             nextChapters = currentChapters;
             nextIndex = currentIndex + 1;
             next = currentChapters.get(nextIndex);
         } else {
             // Never request or load the next chapter if the end-of-chapter sleep timer was selected.
-            if (stopForSleepAtChapterEnd()) return false;
+            if (stopForSleepAtChapterEnd()) return;
             next = Importer.addNextChapter(library, targetBook);
-            if (stopForSleepAtChapterEnd()) return false;
+            if (stopForSleepAtChapterEnd()) return;
             if (next == null) {
                 ui.post(() -> {
                     if (gen != generation) return;
                     status = FINISHED;
                     publish();
                 });
-                return false;
+                return;
             }
             nextChapters = library.chapters(targetBook.id);
             nextIndex = nextChapters.size() - 1;
@@ -1851,27 +1867,24 @@ public final class Playback extends Service {
         final int targetIndex = nextIndex;
         final String targetMode = mode;
         LoadedChapter loaded = computeChapter(targetBook, next, 0, 0, 0, targetMode);
-        if (gen != generation) return false;
+        if (gen != generation) return;
         final LoadedChapter result = loaded;
-        CountDownLatch applied = new CountDownLatch(1);
-        boolean[] ok = new boolean[1];
-        if (!ui.post(() -> {
-            if (applyIfCurrentGeneration(gen, generation, () -> {
+        ui.post(() -> {
+            boolean[] applied = new boolean[1];
+            if (!applyIfCurrentGeneration(gen, generation, () -> {
                 if (book != targetBook) return;
                 chapters = targetChapters;
                 chapterIndex = targetIndex;
                 applyLoadedChapter(result);
-                ok[0] = true;
-            }) && ok[0]) publish();
-            applied.countDown();
-        })) return false;
-        try {
-            applied.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new CancellationException();
-        }
-        return ok[0] && gen == generation;
+                applied[0] = true;
+            }) || !applied[0]) return;
+            if (!playing) return;
+            boolean keepPaused = paused;
+            // Starting the next loop bumps generation, so this loop's posted finishPlayback()
+            // is ignored; keeping the paused state starts the new chapter paused.
+            startPlayback();
+            if (keepPaused && playing) pause();
+        });
     }
 
     private long revisionOf(int passage) {
