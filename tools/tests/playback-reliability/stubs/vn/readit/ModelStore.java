@@ -15,6 +15,7 @@ final class ModelStore {
     Engine openLeased(String voiceId) throws IOException { throw new IOException("unused"); }
     void release(Engine engine) { }
     void closeIfIdle(Engine engine) { }
+    void awaitIdle(long timeoutMs) throws InterruptedException { }
     List<Voice> voices() { return Collections.emptyList(); }
     void importLegacyNano() { }
 }

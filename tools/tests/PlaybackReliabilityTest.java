@@ -36,6 +36,10 @@ public final class PlaybackReliabilityTest {
         waveformSpansUsePassageDurations();
         mapSeekScalesAndClampsToTargetView();
         chunkCarriesPassageStartWithoutBreakingOldSignature();
+        audioFocusRulesPauseResumeAndNeverAbandonOnTransientLoss();
+        autoStartOnlyWhenForegroundOrUiVisible();
+        blockedResumeCarriesAcrossErrorGeneration();
+        speechStreamDrainWaitsForAudioOrStall();
         System.out.println("PlaybackReliabilityTest: ALL PASS");
     }
 
@@ -183,7 +187,8 @@ public final class PlaybackReliabilityTest {
         String text = "a".repeat(300) + "\n\n" + "a".repeat(300) + "\n\n" + "a".repeat(300);
         check(Passages.split(text).size() == 2, "three paragraphs group into two passages");
         long firstPassage = Durations.textDuration(Passages.split(text).get(0));
-        check(firstPassage == 33000, "first passage groups the first two paragraphs, got " + firstPassage);
+        check(firstPassage == 33110,
+                "first passage groups the first two paragraphs including separator, got " + firstPassage);
         check(Durations.positionInChapter(text, 1, 0, 0) == firstPassage,
                 "resume passage index counts split passages");
         check(Durations.positionInChapter(text, 1, 0, 500) == firstPassage + 500,
@@ -237,6 +242,57 @@ public final class PlaybackReliabilityTest {
         check(old.durationMs() == 100, "chunk duration");
         SpeechStream.Chunk explicit = new SpeechStream.Chunk(pcm, RATE, 2, 1, 350, null, 1200);
         check(explicit.passageStartMs == 1200, "new constructor carries the passage start offset");
+    }
+
+    private static void audioFocusRulesPauseResumeAndNeverAbandonOnTransientLoss() {
+        int loss = android.media.AudioManager.AUDIOFOCUS_LOSS;
+        int transientLoss = android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT;
+        int duck = android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK;
+        int gain = android.media.AudioManager.AUDIOFOCUS_GAIN;
+        check(Playback.focusAction(loss, true, false, false) == Playback.FOCUS_PAUSE_ABANDON,
+                "permanent focus loss pauses and abandons focus");
+        check(Playback.focusAction(loss, true, true, false) == Playback.FOCUS_NONE,
+                "permanent loss while already paused does nothing");
+        check(Playback.focusAction(transientLoss, true, false, false) == Playback.FOCUS_PAUSE_KEEP,
+                "transient focus loss pauses but keeps focus for GAIN");
+        check(Playback.focusAction(duck, true, false, false) == Playback.FOCUS_PAUSE_KEEP,
+                "duck loss pauses while keeping the focus request");
+        check(Playback.focusAction(transientLoss, true, true, false) == Playback.FOCUS_NONE,
+                "transient loss while paused must not overwrite pause state");
+        check(Playback.focusAction(gain, true, true, true) == Playback.FOCUS_RESUME,
+                "GAIN resumes a focus-paused session");
+        check(Playback.focusAction(gain, true, true, false) == Playback.FOCUS_NONE,
+                "GAIN without a focus pause must not resume a user pause");
+        check(Playback.focusAction(gain, true, false, true) == Playback.FOCUS_NONE,
+                "GAIN while playing must not start another session");
+        check(Playback.focusAction(gain, false, false, true) == Playback.FOCUS_NONE,
+                "GAIN after stop must not resume");
+    }
+
+    private static void autoStartOnlyWhenForegroundOrUiVisible() {
+        check(Playback.mayAutoStart(true, false), "foreground service may auto-start");
+        check(Playback.mayAutoStart(false, true), "visible UI may auto-start");
+        check(Playback.mayAutoStart(true, true), "foreground service with visible UI may auto-start");
+        check(!Playback.mayAutoStart(false, false),
+                "background service with no visible UI must publish ready instead of auto-starting");
+    }
+
+    private static void blockedResumeCarriesAcrossErrorGeneration() {
+        check(Playback.carriedBlockedGen(5, 3, 5, 6) == 6,
+                "missing passage marker follows the generation bump of error()");
+        check(Playback.carriedBlockedGen(4, 3, 5, 6) == 4,
+                "stale marker must not be rewritten");
+        check(Playback.carriedBlockedGen(5, -1, 5, 6) == 5,
+                "no blocked passage keeps the marker inactive");
+    }
+
+    private static void speechStreamDrainWaitsForAudioOrStall() {
+        check(SpeechStream.audioDrained(100, 100, 0), "head at written frame is drained");
+        check(SpeechStream.audioDrained(120, 100, 0), "head past written frame is drained");
+        check(!SpeechStream.audioDrained(50, 100, 2000),
+                "audio still progressing within the 2s grace is not drained");
+        check(SpeechStream.audioDrained(50, 100, 2001),
+                "stalled playback head ends the stream after the 2s grace");
     }
 
     private static void check(boolean condition, String message) {
