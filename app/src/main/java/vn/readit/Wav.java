@@ -48,6 +48,8 @@ final class Wav {
                 pcm.putShort((short) Math.round(clamped * 32767f));
             }
             out.write(pcm.array(), 0, pcm.position());
+            out.flush();
+            out.getFD().sync();
         }
     }
 
