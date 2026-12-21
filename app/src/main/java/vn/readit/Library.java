@@ -601,9 +601,9 @@ final class Library {
                 glossaryRevision, state, text, "failed".equals(state) ? ErrorCodes.E999 : null);
     }
 
-    void finishTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
-                           int promptVersion, long styleRevision, long glossaryRevision,
-                           String state, String text, String errorCode) {
+    synchronized void finishTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                                        int promptVersion, long styleRevision, long glossaryRevision,
+                                        String state, String text, String errorCode) {
         ContentValues values = new ContentValues();
         values.put("state", state);
         if (text == null) values.putNull("text"); else values.put("text", text);
@@ -683,8 +683,10 @@ final class Library {
                 Long.toString(expectedRevision)};
     }
 
-    Translation manualEdit(long chapterId, int passageIndex, String sourceRevision, String model,
-                           int promptVersion, long styleRevision, long glossaryRevision, String text) {
+    synchronized Translation manualEdit(long chapterId, int passageIndex, String sourceRevision, String model,
+                                        int promptVersion, long styleRevision, long glossaryRevision, String text) {
+        Translation existing = translation(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                styleRevision, glossaryRevision);
         long revision = nextRevision();
         ContentValues values = new ContentValues();
         values.put("revision", revision);
@@ -692,12 +694,24 @@ final class Library {
         values.put("text", text);
         values.putNull("error_code");
         values.put("updated", System.currentTimeMillis());
-        int updated = db.update("translations", values,
-                "chapter_id=? AND passage_index=? AND source_revision=? AND model=? AND prompt_version=?"
-                        + " AND style_revision=? AND glossary_revision=?",
-                new String[]{Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
-                        Integer.toString(promptVersion), Long.toString(styleRevision), Long.toString(glossaryRevision)});
-        if (updated == 0) {
+        String identity = "chapter_id=? AND passage_index=? AND source_revision=? AND model=? AND prompt_version=?"
+                + " AND style_revision=? AND glossary_revision=?";
+        String[] args = {Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
+                Integer.toString(promptVersion), Long.toString(styleRevision), Long.toString(glossaryRevision)};
+        boolean updated = false;
+        if (existing != null) {
+            updated = db.update("translations", values, identity + " AND revision=?",
+                    append(args, Long.toString(existing.revision))) == 1;
+            if (!updated) {
+                Translation latest = translation(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                        styleRevision, glossaryRevision);
+                if (latest != null) {
+                    updated = db.update("translations", values, identity + " AND revision=?",
+                            append(args, Long.toString(latest.revision))) == 1;
+                }
+            }
+        }
+        if (!updated) {
             values.put("chapter_id", chapterId);
             values.put("passage_index", passageIndex);
             values.put("source_revision", sourceRevision);
@@ -714,6 +728,13 @@ final class Library {
         translation.errorCode = null;
         translation.updated = System.currentTimeMillis();
         return translation;
+    }
+
+    private static String[] append(String[] args, String value) {
+        String[] extended = new String[args.length + 1];
+        System.arraycopy(args, 0, extended, 0, args.length);
+        extended[args.length] = value;
+        return extended;
     }
 
     void deleteTranslation(long chapterId, int passageIndex) {
