@@ -255,13 +255,21 @@ final class BackupFormat {
     static Manifest readManifest(JsonReader reader, GlobalSink global, Sink version1Books) throws IOException {
         Manifest manifest = new Manifest();
         manifest.version = -1;
+        int inferredVersion = -1;
         reader.beginObject();
         while (reader.hasNext()) {
             String name = reader.nextName();
             switch (name) {
-                case "version":
-                    manifest.version = reader.nextInt();
+                case "version": {
+                    int version = reader.nextInt();
+                    if (version != 1 && version != 2) throw new IOException("Unsupported export version.");
+                    if (manifest.version != -1 && manifest.version != version)
+                        throw new IOException("This export is damaged.");
+                    if (inferredVersion != -1 && inferredVersion != version)
+                        throw new IOException("This export is damaged.");
+                    manifest.version = version;
                     break;
+                }
                 case "exported":
                     manifest.exported = reader.nextLong();
                     break;
@@ -274,17 +282,24 @@ final class BackupFormat {
                     reader.endArray();
                     break;
                 case "books":
-                    if (manifest.version == 1) {
-                        reader.beginArray();
-                        while (reader.hasNext()) readBookObject(reader, version1Books);
-                        reader.endArray();
-                    } else if (manifest.version == 2) {
-                        reader.beginArray();
-                        while (reader.hasNext()) manifest.bookEntries.add(reader.nextString());
-                        reader.endArray();
-                    } else {
-                        throw new IOException("Unsupported export version.");
+                    reader.beginArray();
+                    if (reader.hasNext()) {
+                        JsonToken first = reader.peek();
+                        int kind;
+                        if (first == JsonToken.BEGIN_OBJECT) kind = 1;
+                        else if (first == JsonToken.STRING) kind = 2;
+                        else throw new IOException("This export is damaged.");
+                        if (manifest.version != -1 && manifest.version != kind)
+                            throw new IOException("Unsupported export version.");
+                        if (inferredVersion != -1 && inferredVersion != kind)
+                            throw new IOException("This export is damaged.");
+                        inferredVersion = kind;
+                        do {
+                            if (kind == 1) readBookObject(reader, version1Books);
+                            else manifest.bookEntries.add(reader.nextString());
+                        } while (reader.hasNext());
                     }
+                    reader.endArray();
                     break;
                 default:
                     reader.skipValue();
@@ -292,65 +307,143 @@ final class BackupFormat {
             }
         }
         reader.endObject();
+        if (manifest.version == -1) manifest.version = inferredVersion;
         if (manifest.version != 1 && manifest.version != 2)
             throw new IOException("Unsupported export version.");
+        if (inferredVersion != -1 && inferredVersion != manifest.version)
+            throw new IOException("This export is damaged.");
         return manifest;
     }
 
+    private static final int HEADER_UID = 1;
+    private static final int HEADER_TITLE = 1 << 1;
+    private static final int HEADER_AUTHOR = 1 << 2;
+    private static final int HEADER_COVER = 1 << 3;
+    private static final int HEADER_COVER_ENTRY = 1 << 4;
+    private static final int HEADER_SOURCE = 1 << 5;
+    private static final int HEADER_KIND = 1 << 6;
+    private static final int HEADER_CREATED = 1 << 7;
+    private static final int HEADER_LAST_OPENED = 1 << 8;
+    private static final int HEADER_NEXT_URL = 1 << 9;
+    private static final int HEADER_SETTINGS = 1 << 10;
+    private static final int ALL_HEADER_FIELDS = (1 << 11) - 1;
+
+    /**
+     * Reads one book object independently of JSON member order. Header fields are buffered in the
+     * bounded {@link BookHeader}; collections are staged per book and applied after the object ends
+     * in canonical order (chapters before translations/bookmarks/resume), unless the object is in
+     * the canonical streaming order, in which case chapters and the remaining collections stream
+     * straight to the sink.
+     */
     static void readBookObject(JsonReader reader, Sink sink) throws IOException {
         if (sink == null) throw new IOException("This export is damaged.");
         BookHeader header = new BookHeader();
+        int seenHeader = 0;
         boolean started = false;
+        boolean buffering = false;
         boolean ok = false;
+        List<ChapterData> chapters = null;
+        List<TranslationData> translations = null;
+        List<BookmarkData> bookmarks = null;
+        List<EntryData> glossary = null;
+        List<EntryData> pronunciation = null;
+        ResumeData resume = null;
         try {
             reader.beginObject();
             while (reader.hasNext()) {
                 String name = reader.nextName();
                 switch (name) {
-                    case "uid": header.uid = nonNull(readString(reader)); break;
-                    case "title": header.title = nonNull(readString(reader)); break;
-                    case "author": header.author = nonNull(readString(reader)); break;
-                    case "cover": header.cover = nonNull(readString(reader)); break;
-                    case "coverEntry": header.coverEntry = nonNull(readString(reader)); break;
-                    case "source": header.source = nonNull(readString(reader)); break;
-                    case "kind": header.kind = nonNull(readString(reader)); break;
-                    case "created": header.created = reader.nextLong(); break;
-                    case "lastOpened": header.lastOpened = reader.nextLong(); break;
-                    case "nextUrl": header.nextUrl = nonNull(readString(reader)); break;
-                    case "settings": header.settings = readJsonObject(reader).toString(); break;
+                    case "uid":
+                        header.uid = nonNull(readString(reader));
+                        seenHeader |= HEADER_UID;
+                        break;
+                    case "title":
+                        header.title = nonNull(readString(reader));
+                        seenHeader |= HEADER_TITLE;
+                        break;
+                    case "author":
+                        header.author = nonNull(readString(reader));
+                        seenHeader |= HEADER_AUTHOR;
+                        break;
+                    case "cover":
+                        header.cover = nonNull(readString(reader));
+                        seenHeader |= HEADER_COVER;
+                        break;
+                    case "coverEntry":
+                        header.coverEntry = nonNull(readString(reader));
+                        seenHeader |= HEADER_COVER_ENTRY;
+                        break;
+                    case "source":
+                        header.source = nonNull(readString(reader));
+                        seenHeader |= HEADER_SOURCE;
+                        break;
+                    case "kind":
+                        header.kind = nonNull(readString(reader));
+                        seenHeader |= HEADER_KIND;
+                        break;
+                    case "created":
+                        header.created = reader.nextLong();
+                        seenHeader |= HEADER_CREATED;
+                        break;
+                    case "lastOpened":
+                        header.lastOpened = reader.nextLong();
+                        seenHeader |= HEADER_LAST_OPENED;
+                        break;
+                    case "nextUrl":
+                        header.nextUrl = nonNull(readString(reader));
+                        seenHeader |= HEADER_NEXT_URL;
+                        break;
+                    case "settings":
+                        header.settings = readJsonObject(reader).toString();
+                        seenHeader |= HEADER_SETTINGS;
+                        break;
                     case "chapters":
-                        if (!started) { started = true; sink.beginBook(header); }
-                        reader.beginArray();
-                        while (reader.hasNext()) sink.chapter(readChapterObject(reader));
-                        reader.endArray();
-                        break;
                     case "translations":
-                        if (!started) { started = true; sink.beginBook(header); }
-                        reader.beginArray();
-                        while (reader.hasNext()) sink.translation(readTranslationObject(reader));
-                        reader.endArray();
-                        break;
                     case "bookmarks":
-                        if (!started) { started = true; sink.beginBook(header); }
-                        reader.beginArray();
-                        while (reader.hasNext()) sink.bookmark(readBookmarkObject(reader));
-                        reader.endArray();
-                        break;
                     case "glossary":
-                        if (!started) { started = true; sink.beginBook(header); }
-                        reader.beginArray();
-                        while (reader.hasNext()) sink.glossary(readEntryObject(reader));
-                        reader.endArray();
-                        break;
                     case "pronunciation":
-                        if (!started) { started = true; sink.beginBook(header); }
-                        reader.beginArray();
-                        while (reader.hasNext()) sink.pronunciation(readEntryObject(reader));
-                        reader.endArray();
-                        break;
                     case "resume":
-                        if (!started) { started = true; sink.beginBook(header); }
-                        sink.resume(readResumeObject(reader));
+                        if (!started && !buffering) {
+                            if ((seenHeader & ALL_HEADER_FIELDS) == ALL_HEADER_FIELDS
+                                    && "chapters".equals(name)) {
+                                started = true;
+                                sink.beginBook(header);
+                            } else {
+                                buffering = true;
+                            }
+                        }
+                        if (!started) {
+                            if ("chapters".equals(name)) {
+                                if (chapters == null) chapters = new ArrayList<>();
+                                reader.beginArray();
+                                while (reader.hasNext()) chapters.add(readChapterObject(reader));
+                                reader.endArray();
+                            } else if ("translations".equals(name)) {
+                                if (translations == null) translations = new ArrayList<>();
+                                reader.beginArray();
+                                while (reader.hasNext()) translations.add(readTranslationObject(reader));
+                                reader.endArray();
+                            } else if ("bookmarks".equals(name)) {
+                                if (bookmarks == null) bookmarks = new ArrayList<>();
+                                reader.beginArray();
+                                while (reader.hasNext()) bookmarks.add(readBookmarkObject(reader));
+                                reader.endArray();
+                            } else if ("glossary".equals(name)) {
+                                if (glossary == null) glossary = new ArrayList<>();
+                                reader.beginArray();
+                                while (reader.hasNext()) glossary.add(readEntryObject(reader));
+                                reader.endArray();
+                            } else if ("pronunciation".equals(name)) {
+                                if (pronunciation == null) pronunciation = new ArrayList<>();
+                                reader.beginArray();
+                                while (reader.hasNext()) pronunciation.add(readEntryObject(reader));
+                                reader.endArray();
+                            } else {
+                                resume = readResumeObject(reader);
+                            }
+                        } else {
+                            readCollection(name, reader, sink);
+                        }
                         break;
                     default:
                         reader.skipValue();
@@ -361,11 +454,58 @@ final class BackupFormat {
             if (!started) {
                 started = true;
                 sink.beginBook(header);
+                if (chapters != null)
+                    for (ChapterData chapter : chapters) sink.chapter(chapter);
+                if (translations != null)
+                    for (TranslationData translation : translations) sink.translation(translation);
+                if (bookmarks != null)
+                    for (BookmarkData bookmark : bookmarks) sink.bookmark(bookmark);
+                if (glossary != null)
+                    for (EntryData entry : glossary) sink.glossary(entry);
+                if (pronunciation != null)
+                    for (EntryData entry : pronunciation) sink.pronunciation(entry);
+                if (resume != null) sink.resume(resume);
             }
             sink.endBook();
             ok = true;
         } finally {
             if (!ok) sink.abortBook();
+        }
+    }
+
+    private static void readCollection(String name, JsonReader reader, Sink sink) throws IOException {
+        switch (name) {
+            case "chapters":
+                reader.beginArray();
+                while (reader.hasNext()) sink.chapter(readChapterObject(reader));
+                reader.endArray();
+                break;
+            case "translations":
+                reader.beginArray();
+                while (reader.hasNext()) sink.translation(readTranslationObject(reader));
+                reader.endArray();
+                break;
+            case "bookmarks":
+                reader.beginArray();
+                while (reader.hasNext()) sink.bookmark(readBookmarkObject(reader));
+                reader.endArray();
+                break;
+            case "glossary":
+                reader.beginArray();
+                while (reader.hasNext()) sink.glossary(readEntryObject(reader));
+                reader.endArray();
+                break;
+            case "pronunciation":
+                reader.beginArray();
+                while (reader.hasNext()) sink.pronunciation(readEntryObject(reader));
+                reader.endArray();
+                break;
+            case "resume":
+                sink.resume(readResumeObject(reader));
+                break;
+            default:
+                reader.skipValue();
+                break;
         }
     }
 

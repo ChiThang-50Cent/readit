@@ -30,16 +30,17 @@ public final class BackupFormatTest {
         final List<BackupFormat.EntryData> pronunciation = new ArrayList<>();
         BackupFormat.ResumeData resume;
         int begin, end, aborted;
+        final List<String> events = new ArrayList<>();
 
-        @Override public void beginBook(BackupFormat.BookHeader header) { this.header = header; begin++; }
-        @Override public void chapter(BackupFormat.ChapterData chapter) { chapters.add(chapter); }
-        @Override public void translation(BackupFormat.TranslationData translation) { translations.add(translation); }
-        @Override public void bookmark(BackupFormat.BookmarkData bookmark) { bookmarks.add(bookmark); }
-        @Override public void glossary(BackupFormat.EntryData entry) { glossary.add(entry); }
-        @Override public void pronunciation(BackupFormat.EntryData entry) { pronunciation.add(entry); }
-        @Override public void resume(BackupFormat.ResumeData resume) { this.resume = resume; }
-        @Override public void endBook() { end++; }
-        @Override public void abortBook() { aborted++; }
+        @Override public void beginBook(BackupFormat.BookHeader header) { this.header = header; begin++; events.add("begin"); }
+        @Override public void chapter(BackupFormat.ChapterData chapter) { chapters.add(chapter); events.add("chapter"); }
+        @Override public void translation(BackupFormat.TranslationData translation) { translations.add(translation); events.add("translation"); }
+        @Override public void bookmark(BackupFormat.BookmarkData bookmark) { bookmarks.add(bookmark); events.add("bookmark"); }
+        @Override public void glossary(BackupFormat.EntryData entry) { glossary.add(entry); events.add("glossary"); }
+        @Override public void pronunciation(BackupFormat.EntryData entry) { pronunciation.add(entry); events.add("pronunciation"); }
+        @Override public void resume(BackupFormat.ResumeData resume) { this.resume = resume; events.add("resume"); }
+        @Override public void endBook() { end++; events.add("end"); }
+        @Override public void abortBook() { aborted++; events.add("abort"); }
     }
 
     private static BackupFormat.BookData sampleBook() {
@@ -158,6 +159,97 @@ public final class BackupFormatTest {
         equals("Lantern", sink.glossary.get(0).source, "glossary");
         equals("Mi-ra", sink.pronunciation.get(0).target, "pronunciation");
         equals(500L, sink.resume.msOffset, "resume offset");
+
+        // Reordered new-format book: translations before chapters, header fields after collections.
+        String reorderedNew = "{"
+                + "\"translations\":["
+                + "{\"chapterIndex\":1,\"passageIndex\":0,\"sourceRevision\":\"rev-2\",\"model\":\"gemini\","
+                + "\"promptVersion\":1,\"styleRevision\":7,\"glossaryRevision\":9,\"revision\":12,"
+                + "\"state\":\"failed\",\"text\":\"Bản cũ\",\"updated\":3500,\"errorCode\":\"E105\"},"
+                + "{\"chapterIndex\":0,\"passageIndex\":0,\"sourceRevision\":\"rev-1\",\"model\":\"gemini\","
+                + "\"promptVersion\":1,\"styleRevision\":7,\"glossaryRevision\":9,\"revision\":11,"
+                + "\"state\":\"done\",\"text\":\"Dòng một.\",\"updated\":3000,\"errorCode\":null}],"
+                + "\"resume\":{\"chapterIndex\":1,\"passageIndex\":0,\"sentenceIndex\":0,\"msOffset\":500},"
+                + "\"bookmarks\":[{\"chapterIndex\":0,\"passageIndex\":2,\"sentenceIndex\":1,"
+                + "\"charOffset\":42,\"note\":\"note\",\"created\":4000}],"
+                + "\"chapters\":["
+                + "{\"text\":\"Line one.\\nLine two.\",\"index\":0,\"title\":\"Chapter 1\","
+                + "\"sourceUrl\":\"https://example.test/1\",\"sourceRevision\":\"rev-1\"},"
+                + "{\"index\":1,\"sourceRevision\":\"rev-2\",\"title\":\"Chapter 2\","
+                + "\"sourceUrl\":\"\",\"text\":\"More text.\"}],"
+                + "\"glossary\":[{\"target\":\"Đèn\",\"source\":\"Lantern\"}],"
+                + "\"pronunciation\":[{\"source\":\"Mira\",\"target\":\"Mi-ra\"}],"
+                + "\"settings\":{\"voiceId\":\"v1\",\"speed\":1.25,\"style\":{\"register\":\"formal\"}},"
+                + "\"title\":\"Lantern \\\"Light\\\"\",\"uid\":\"uid-1\",\"author\":\"Tác giả\","
+                + "\"cover\":\"covers/1.img\",\"coverEntry\":\"covers/0.img\","
+                + "\"source\":\"https://example.test/story\",\"kind\":\"web\","
+                + "\"created\":1000,\"lastOpened\":2000,\"nextUrl\":\"https://example.test/next\"}";
+        RecordingSink reorderedSink = new RecordingSink();
+        BackupFormat.readBookObject(new JsonReader(new StringReader(reorderedNew)), reorderedSink);
+        equals(1, reorderedSink.begin, "reordered beginBook once");
+        equals(1, reorderedSink.end, "reordered endBook once");
+        equals(0, reorderedSink.aborted, "reordered no abort");
+        equals("uid-1", reorderedSink.header.uid, "reordered uid after collections");
+        equals("Lantern \"Light\"", reorderedSink.header.title, "reordered title after collections");
+        equals("covers/0.img", reorderedSink.header.coverEntry, "reordered coverEntry after collections");
+        equals("https://example.test/next", reorderedSink.header.nextUrl, "reordered nextUrl after collections");
+        equals(1000L, reorderedSink.header.created, "reordered created after collections");
+        equals(2000L, reorderedSink.header.lastOpened, "reordered lastOpened after collections");
+        equals("v1", new JSONObject(reorderedSink.header.settings).optString("voiceId"),
+                "reordered settings parsed");
+        equals(2, reorderedSink.chapters.size(), "reordered chapter count");
+        equals(2, reorderedSink.translations.size(), "reordered translation count");
+        equals("failed", reorderedSink.translations.get(0).state, "reordered failed translation preserved");
+        equals("done", reorderedSink.translations.get(1).state, "reordered done translation preserved");
+        equals("Chapter 2", reorderedSink.chapters.get(1).title, "reordered chapter member fields");
+        equals(500L, reorderedSink.resume.msOffset, "reordered resume");
+        equals("Lantern", reorderedSink.glossary.get(0).source, "reordered glossary");
+        equals("Mi-ra", reorderedSink.pronunciation.get(0).target, "reordered pronunciation");
+        equals(List.of("begin", "chapter", "chapter", "translation", "translation", "bookmark",
+                "glossary", "pronunciation", "resume", "end"), reorderedSink.events,
+                "reordered collections applied canonically after header");
+
+        // Version anywhere at top level: v2 manifest with version last.
+        String reorderedManifest = "{\"books\":[\"books/0.json\",\"books/1.json\"],\"exported\":99,"
+                + "\"globalPronunciation\":[{\"source\":\"G\",\"target\":\"H\"}],\"version\":2}";
+        List<BackupFormat.EntryData> reorderedGlobal = new ArrayList<>();
+        BackupFormat.Manifest reorderedParsed = BackupFormat.readManifest(
+                new JsonReader(new StringReader(reorderedManifest)),
+                entry -> reorderedGlobal.add(entry), null);
+        equals(2, reorderedParsed.version, "manifest version last");
+        equals(2, reorderedParsed.bookEntries.size(), "manifest entries before version");
+        equals("books/0.json", reorderedParsed.bookEntries.get(0), "manifest first entry");
+        equals("G", reorderedGlobal.get(0).source, "manifest global before version");
+
+        // Reordered legacy root: version last, books first, and reordered book members.
+        String reorderedLegacy = "{\"books\":[{"
+                + "\"translations\":[{\"chapterIndex\":0,\"passageIndex\":0,\"sourceRevision\":\"r\","
+                + "\"model\":\"gemini\",\"promptVersion\":1,\"styleRevision\":0,\"glossaryRevision\":0,"
+                + "\"revision\":1,\"state\":\"done\",\"text\":\"T\",\"updated\":5}],"
+                + "\"chapters\":[{\"index\":0,\"title\":\"C\",\"sourceUrl\":\"\",\"sourceRevision\":\"r\","
+                + "\"text\":\"T\"}],"
+                + "\"resume\":{\"chapterIndex\":0,\"passageIndex\":0,\"sentenceIndex\":0,\"msOffset\":0},"
+                + "\"title\":\"Old\",\"author\":\"\",\"cover\":\"\",\"source\":\"\",\"kind\":\"text\","
+                + "\"created\":1,\"lastOpened\":2,"
+                + "\"settings\":{\"voiceId\":\"v\",\"nextUrl\":\"https://old/next\"}"
+                + "}],\"globalPronunciation\":[{\"source\":\"A\",\"target\":\"B\"}],\"exported\":123,"
+                + "\"version\":1}";
+        List<BackupFormat.EntryData> reorderedLegacyGlobal = new ArrayList<>();
+        RecordingSink reorderedLegacySink = new RecordingSink();
+        BackupFormat.Manifest reorderedLegacyManifest = BackupFormat.readManifest(
+                new JsonReader(new StringReader(reorderedLegacy)),
+                entry -> reorderedLegacyGlobal.add(entry), reorderedLegacySink);
+        equals(1, reorderedLegacyManifest.version, "legacy version last");
+        equals(1, reorderedLegacyGlobal.size(), "legacy global processed");
+        equals(1, reorderedLegacySink.begin, "legacy reordered begin once");
+        equals(1, reorderedLegacySink.end, "legacy reordered end once");
+        equals("Old", reorderedLegacySink.header.title, "legacy header after collections");
+        check(reorderedLegacySink.header.settings.contains("nextUrl"), "legacy settings after collections");
+        equals(1, reorderedLegacySink.chapters.size(), "legacy chapter before translation");
+        equals(1, reorderedLegacySink.translations.size(), "legacy translation before chapters");
+        equals(0, reorderedLegacySink.translations.get(0).chapterIndex, "legacy translation key");
+        equals(List.of("begin", "chapter", "translation", "resume", "end"), reorderedLegacySink.events,
+                "legacy reordered collections applied canonically");
 
         // A malformed item after beginBook aborts the per-book import.
         RecordingSink broken = new RecordingSink();
