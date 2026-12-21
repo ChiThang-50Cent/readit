@@ -29,11 +29,15 @@ import java.util.List;
 final class BackupFormat {
     static final int VERSION = 2;
     static final String MANIFEST_ENTRY = "library.json";
+    /** Per-value bound for streamed entries; legacy library.json itself is not size-capped. */
+    static final int MAX_STRING_CHARS = 16 * 1024 * 1024;
 
     static final class BookHeader {
         String uid = "", title = "", author = "", cover = "", coverEntry = "", source = "", kind = "";
         String settings = "", nextUrl = "";
         boolean settingsPresent;
+        int chapterCount;
+        String firstChapterHash = "";
         long created, lastOpened;
     }
 
@@ -325,7 +329,7 @@ final class BackupFormat {
                         inferredVersion = kind;
                         do {
                             if (kind == 1) readBookObject(reader, version1Books, tempDir, null);
-                            else manifest.bookEntries.add(reader.nextString());
+                            else manifest.bookEntries.add(boundedString(reader));
                         } while (reader.hasNext());
                     }
                     reader.endArray();
@@ -392,8 +396,8 @@ final class BackupFormat {
                 }
                 JsonWriter writer = new JsonWriter(
                         new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8));
-                writer.beginArray();
                 writers[kind] = writer;
+                writer.beginArray();
             }
             return writers[kind];
         }
@@ -515,6 +519,8 @@ final class BackupFormat {
     static void readBookObject(JsonReader reader, Sink sink, File tempDir, StagingStats stats) throws IOException {
         if (sink == null) throw new IOException("This export is damaged.");
         BookHeader header = new BookHeader();
+        header.chapterCount = 0;
+        header.firstChapterHash = BackupMerge.firstChapterHash("");
         int seenHeader = 0;
         boolean started = false;
         boolean buffering = false;
@@ -581,6 +587,7 @@ final class BackupFormat {
                     case "resume":
                         if (!started && !buffering) {
                             if ((seenHeader & ALL_HEADER_FIELDS) == ALL_HEADER_FIELDS
+                                    && header.uid != null && !header.uid.isEmpty()
                                     && "chapters".equals(name)) {
                                 started = true;
                                 sink.beginBook(header);
@@ -592,7 +599,13 @@ final class BackupFormat {
                         if (!started) {
                             if ("chapters".equals(name)) {
                                 reader.beginArray();
-                                while (reader.hasNext()) spool.addChapter(readChapterObject(reader));
+                                while (reader.hasNext()) {
+                                    ChapterData chapter = readChapterObject(reader);
+                                    if (header.chapterCount == 0)
+                                        header.firstChapterHash = BackupMerge.firstChapterHash(chapter.text);
+                                    header.chapterCount++;
+                                    spool.addChapter(chapter);
+                                }
                                 reader.endArray();
                             } else if ("translations".equals(name)) {
                                 reader.beginArray();
@@ -767,7 +780,14 @@ final class BackupFormat {
             reader.nextNull();
             return null;
         }
-        return reader.nextString();
+        return boundedString(reader);
+    }
+
+    private static String boundedString(JsonReader reader) throws IOException {
+        String value = reader.nextString();
+        if (value.length() > MAX_STRING_CHARS)
+            throw new IOException("A backup text value is too large.");
+        return value;
     }
 
     private static JSONObject readJsonObject(JsonReader reader) throws IOException {
@@ -800,7 +820,7 @@ final class BackupFormat {
                 return array;
             }
             case STRING:
-                return reader.nextString();
+                return boundedString(reader);
             case NUMBER: {
                 double value = reader.nextDouble();
                 if (value == Math.rint(value) && !Double.isInfinite(value)
