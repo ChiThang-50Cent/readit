@@ -357,12 +357,12 @@ final class Sheets extends ScreenBase {
         final long bookId = book.id;
         repo().write("saveBookSettings", lib -> {
             lib.updateSettings(bookId, new JSONObject(payload));
-            return lib.settings(lib.book(bookId));
-        }, fresh -> {
+            return null;
+        }, ignored -> {
             if (!alive()) return;
             Playback pb = p();
             if (pb != null && pb.book() != null && pb.book().id == bookId) {
-                pb.reloadBookSettings(fresh);
+                pb.reloadBookSettings();
                 host.refreshTargetLanguage();
                 host.invalidateReaderContent();
             }

@@ -954,21 +954,6 @@ public final class Playback extends Service {
         applyResolvedBookSettings(resolved);
     }
 
-    /** Applies already-loaded settings without another database read on the main thread. */
-    void reloadBookSettings(JSONObject settings) {
-        if (book == null || settings == null) return;
-        bookSettings = settings;
-        applyResolvedBookSettings(resolveBookSettings(settings, voiceId,
-                new ArrayList<>(voiceList), mode, speed, narrationVolume, musicDucking));
-        try {
-            view = buildView(passageIndex, false);
-            clampPositionToView();
-        } catch (IOException ignored) {
-            // Keep the current view.
-        }
-        if (playing) restart(true); else publish();
-    }
-
     /** Pure settings resolution; the worker calls this without touching live session fields. */
     private ResolvedSettings resolveBookSettings(JSONObject settings, String fallbackVoice,
                                                  List<Voice> voices, String fallbackMode,
