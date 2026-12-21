@@ -443,4 +443,22 @@ abstract class ScreenBase {
         divider.setLayoutParams(params);
         return divider;
     }
+
+    View readerSeekControl(int seconds, boolean forward, int color, Runnable action) {
+        FrameLayout layout = new FrameLayout(host);
+        SeekControl control = new SeekControl(host, seconds, forward, color, v -> action.run());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(host, 40), Ui.dp(host, 40));
+        lp.gravity = Gravity.CENTER;
+        control.setClickable(false);
+        control.setFocusable(false);
+        control.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        layout.addView(control, lp);
+        layout.setClickable(true);
+        layout.setFocusable(true);
+        layout.setBackground(Ui.rippleOval(host, Color.TRANSPARENT));
+        layout.setContentDescription((forward ? "Tiến " : "Lùi ") + seconds + " giây");
+        layout.setOnClickListener(v -> action.run());
+        layout.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48)));
+        return layout;
+    }
 }
