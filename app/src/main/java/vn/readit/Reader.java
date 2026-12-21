@@ -81,135 +81,133 @@ public final class Reader extends Activity {
     static final int REQUEST_MUSIC = 5;
     static final int REQUEST_BOOK_MUSIC = 6;
 
-    private static final int LIBRARY = 0, DOWNLOADS = 1, SETTINGS = 2, BOOK = 3, READER = 4, PLAYER = 5,
+    static final int LIBRARY = 0, DOWNLOADS = 1, SETTINGS = 2, BOOK = 3, READER = 4, PLAYER = 5,
             SETTINGS_SHEET = 6;
-    private static final int DOWNLOAD_FILTER_ALL = 0, DOWNLOAD_FILTER_ACTIVE = 1;
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ExecutorService OPERATION_EXECUTOR = Executors.newSingleThreadExecutor(
+    static final int DOWNLOAD_FILTER_ALL = 0, DOWNLOAD_FILTER_ACTIVE = 1;
+    static final Handler MAIN = new Handler(Looper.getMainLooper());
+    static final ExecutorService OPERATION_EXECUTOR = Executors.newSingleThreadExecutor(
             runnable -> new Thread(runnable, "readit-operations"));
-    private static final List<BackgroundOperation> OPERATIONS = new ArrayList<>();
+    static final List<BackgroundOperation> OPERATIONS = new ArrayList<>();
 
-    private Playback player;
+    Playback player;
     private ReaderRepository repository;
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private FrameLayout content;
-    private LinearLayout shell, mini, nav;
-    private FrameLayout miniCoverHost;
-    private TextView miniTitle, miniSub;
-    private ImageButton miniPlay;
-    private Ui.Meter miniMeter;
-    private int screen = LIBRARY;
-    private long screenBook;
-    private long downloadBook;
-    private int libraryCount = -1;
-    private boolean immersive, pendingPlay;
-    private int insetTop, insetBottom, insetLeft, insetRight;
-    private String sheetId = "";
-    private int sheetReturn = SETTINGS;
-    private final ArrayList<String> sheetParents = new ArrayList<>();
-    private Library.BookRow sheetBook;
-    private String glossarySource = "", glossaryTarget = "";
-    private int dictionaryScope = 1;
-    private int downloadLevel = 1, downloadScope = 0;
-    private boolean downloadWifi = true, downloadCharging = false;
-    private boolean insetsApplied;
-    private volatile boolean started;
-    private long restoreSheetBookId = -1;
-    private long pendingMusicBook = -1;
-    private boolean pasteDraftOpen;
-    private String pasteDraftTitle = "", pasteDraftText = "";
-    private final List<AlertDialog> progressDialogs = new ArrayList<>();
-    private final List<Runnable> pendingWithPlayer = new ArrayList<>();
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
+    LibraryScreen libraryScreen;
+    final Handler handler = new Handler(Looper.getMainLooper());
+    FrameLayout content;
+    LinearLayout shell, mini, nav;
+    FrameLayout miniCoverHost;
+    TextView miniTitle, miniSub;
+    ImageButton miniPlay;
+    Ui.Meter miniMeter;
+    int screen = LIBRARY;
+    long screenBook;
+    long downloadBook;
+    boolean immersive, pendingPlay;
+    int insetTop, insetBottom, insetLeft, insetRight;
+    String sheetId = "";
+    int sheetReturn = SETTINGS;
+    final ArrayList<String> sheetParents = new ArrayList<>();
+    Library.BookRow sheetBook;
+    String glossarySource = "", glossaryTarget = "";
+    int dictionaryScope = 1;
+    int downloadLevel = 1, downloadScope = 0;
+    boolean downloadWifi = true, downloadCharging = false;
+    boolean insetsApplied;
+    volatile boolean started;
+    long restoreSheetBookId = -1;
+    long pendingMusicBook = -1;
+    boolean pasteDraftOpen;
+    String pasteDraftTitle = "", pasteDraftText = "";
+    final List<AlertDialog> progressDialogs = new ArrayList<>();
+    final List<Runnable> pendingWithPlayer = new ArrayList<>();
+    final ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
             runnable -> new Thread(runnable, "readit-io"));
-    private volatile int chapterMetaToken;
-    private int downloadsMetaToken;
+    volatile int chapterMetaToken;
+    int downloadsMetaToken;
 
     // Reader
-    private ListView readerList;
-    private ReaderAdapter readerAdapter;
-    private LinearLayout readerTopBar, readerTabsBar, readerDock;
-    private TextView readerVoice, readerTime, readerReturn;
-    private ImageButton readerPlay;
-    private Ui.Meter readerMeter;
-    private TextView[] readerModeTabs;
-    private TextView readerBookLabel;
-    private ImageButton readerBookmark;
-    private String narratorPick, previewingVoice;
-    private int readerOrigin = BOOK, playerOrigin = READER, bookOrigin = LIBRARY;
+    ListView readerList;
+    ReaderAdapter readerAdapter;
+    LinearLayout readerTopBar, readerTabsBar, readerDock;
+    TextView readerVoice, readerTime, readerReturn;
+    ImageButton readerPlay;
+    Ui.Meter readerMeter;
+    TextView[] readerModeTabs;
+    TextView readerBookLabel;
+    ImageButton readerBookmark;
+    String narratorPick, previewingVoice;
+    int readerOrigin = BOOK, playerOrigin = READER, bookOrigin = LIBRARY;
     /** Docked bottom bar of the open page (settings actions, player dock), kept clear by snackbars. */
-    private View pageDock;
+    View pageDock;
     /** Progress row of the library's "Đọc tiếp" card and the chapter it shows. */
-    private LinearLayout libraryProgress;
-    private long libraryProgressChapter = -1;
-    private int readerBookmarkPassage = -1;
-    private int readerTheme;
-    private int readerInk;
-    private long readerBookId = -1, readerChapterId = -1;
-    private String readerMode;
-    private int readerPassageCount = -1, readerChapterCount = -1;
-    private boolean readerNeedsTranslation;
-    private float readerFontSize = 18f, readerLineSpacing = 1.25f;
-    private int readerPassageIndex = -1, readerSentenceIndex = -1;
-    private String readerStatusText = "";
-    private boolean readerChromeHidden;
-    private boolean readerRestoreSuppressed;
+    int readerBookmarkPassage = -1;
+    int readerTheme;
+    int readerInk;
+    long readerBookId = -1, readerChapterId = -1;
+    String readerMode;
+    int readerPassageCount = -1, readerChapterCount = -1;
+    boolean readerNeedsTranslation;
+    float readerFontSize = 18f, readerLineSpacing = 1.25f;
+    int readerPassageIndex = -1, readerSentenceIndex = -1;
+    String readerStatusText = "";
+    boolean readerChromeHidden;
+    boolean readerRestoreSuppressed;
     /** True while the highlighted sentence is followed automatically. */
-    private boolean readerFollow = true;
-    private boolean readerAutoFollow;
+    boolean readerFollow = true;
+    boolean readerAutoFollow;
     /** Invalidates pending follow layout callbacks when the target or follow state changes. */
-    private int readerFollowToken;
-    private boolean readerFollowPending;
+    int readerFollowToken;
+    boolean readerFollowPending;
     /** Invalidates frames of the current bounded follow scroll animation. */
-    private int readerScrollToken;
-    private boolean readerRefreshScheduled;
-    private int readerScrollState = AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
-    private boolean readerDeferredUpdate;
-    private String readerCurrentSignature = "";
-    private boolean readerPlaybackActive;
-    private int readerListWidth, readerListHeight, readerListPadTop, readerListPadBottom;
-    private int readerListPadLeft, readerListPadRight;
-    private boolean readerListClipToPadding;
-    private long readerRetryAt;
-    private long readerVisibleRefreshAt;
-    private static final long READER_VISIBLE_REFRESH_MS = 600;
-    private static final long READER_RETRY_REFRESH_MS = 3500;
-    private long savedAnchorBook = -1, savedAnchorChapter = -1;
-    private int savedAnchorPos = -1, savedAnchorTop;
-    private boolean savedFollowSuspended;
-    private final Map<Integer, CachedPassage> passageCache = new HashMap<>();
-    private long readerCacheBook = -1, readerCacheChapter = -1;
-    private String readerCacheMode = "";
-    private long readerViewRevision = -1;
-    private long sampleCacheBook = -1, sampleCacheChapter = -1;
-    private String sampleCacheText = "";
+    int readerScrollToken;
+    boolean readerRefreshScheduled;
+    int readerScrollState = AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
+    boolean readerDeferredUpdate;
+    String readerCurrentSignature = "";
+    boolean readerPlaybackActive;
+    int readerListWidth, readerListHeight, readerListPadTop, readerListPadBottom;
+    int readerListPadLeft, readerListPadRight;
+    boolean readerListClipToPadding;
+    long readerRetryAt;
+    long readerVisibleRefreshAt;
+    static final long READER_VISIBLE_REFRESH_MS = 600;
+    static final long READER_RETRY_REFRESH_MS = 3500;
+    long savedAnchorBook = -1, savedAnchorChapter = -1;
+    int savedAnchorPos = -1, savedAnchorTop;
+    boolean savedFollowSuspended;
+    final Map<Integer, CachedPassage> passageCache = new HashMap<>();
+    long readerCacheBook = -1, readerCacheChapter = -1;
+    String readerCacheMode = "";
+    long readerViewRevision = -1;
+    long sampleCacheBook = -1, sampleCacheChapter = -1;
+    String sampleCacheText = "";
 
     // Player
-    private TextView playerTitle, playerBook, playerStatus, playerElapsed, playerRemaining, playerMode;
-    private ImageButton playerPlay;
-    private WaveView playerWave;
-    private Tool playerSpeedTool, playerVoiceTool, playerMusicTool, playerTimerTool;
-    private long waveChapterId = -1;
-    private int waveAudioCount = -1;
-    private boolean waveLoading;
+    TextView playerTitle, playerBook, playerStatus, playerElapsed, playerRemaining, playerMode;
+    ImageButton playerPlay;
+    WaveView playerWave;
+    Tool playerSpeedTool, playerVoiceTool, playerMusicTool, playerTimerTool;
+    long waveChapterId = -1;
+    int waveAudioCount = -1;
+    boolean waveLoading;
 
     // Downloads
-    private LinearLayout downloadsJobs;
-    private int downloadsFilter = DOWNLOAD_FILTER_ALL;
-    private String downloadsSignature = "";
-    private final Map<Long, DownloadCardHolder> downloadCardHolders = new HashMap<>();
-    private final Map<Long, OfflineCardHolder> offlineCardHolders = new HashMap<>();
-    private TextView downloadsStorageValue, downloadsStorageSub;
-    private Ui.Meter downloadsStorageMeter;
-    private long downloadsStorageUsed, downloadsStorageTotal, downloadsStorageFree;
+    LinearLayout downloadsJobs;
+    int downloadsFilter = DOWNLOAD_FILTER_ALL;
+    String downloadsSignature = "";
+    final Map<Long, DownloadCardHolder> downloadCardHolders = new HashMap<>();
+    final Map<Long, OfflineCardHolder> offlineCardHolders = new HashMap<>();
+    TextView downloadsStorageValue, downloadsStorageSub;
+    Ui.Meter downloadsStorageMeter;
+    long downloadsStorageUsed, downloadsStorageTotal, downloadsStorageFree;
 
-    private Dialog soundDialog;
-    private final Set<Long> artworkAttempted = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Runnable playerChanged = new Runnable() {
+    Dialog soundDialog;
+    final Set<Long> artworkAttempted = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    final Runnable playerChanged = new Runnable() {
         @Override public void run() { onPlayerChanged(); }
     };
 
-    private final Runnable downloadsTicker = new Runnable() {
+    final Runnable downloadsTicker = new Runnable() {
         @Override public void run() {
             if (!started || screen != DOWNLOADS || player == null) return;
             refreshDownloads();
@@ -217,7 +215,7 @@ public final class Reader extends Activity {
         }
     };
 
-    private final Runnable waveTicker = new Runnable() {
+    final Runnable waveTicker = new Runnable() {
         @Override public void run() {
             if (!started || screen != PLAYER || player == null) return;
             loadWaveform();
@@ -225,7 +223,7 @@ public final class Reader extends Activity {
         }
     };
 
-    private final Runnable readerRefresh = new Runnable() {
+    final Runnable readerRefresh = new Runnable() {
         @Override public void run() {
             readerRefreshScheduled = false;
             if (started && screen == READER && readerList != null && alive()) updateReader();
@@ -240,6 +238,7 @@ public final class Reader extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        libraryScreen = new LibraryScreen(this);
         if (state != null) restoreState(state);
         Window window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
@@ -294,7 +293,7 @@ public final class Reader extends Activity {
         if (state == null) receive(getIntent());
     }
 
-    private final android.content.ServiceConnection connection = new android.content.ServiceConnection() {
+    final android.content.ServiceConnection connection = new android.content.ServiceConnection() {
         @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder binder) {
             player = ((Playback.Binding) binder).get();
             if (player.library() != null) repository = new ReaderRepository(Reader.this, player.library());
@@ -357,17 +356,17 @@ public final class Reader extends Activity {
         super.onStop();
     }
 
-    private void startDownloadsTicker() {
+    void startDownloadsTicker() {
         handler.removeCallbacks(downloadsTicker);
         if (started && screen == DOWNLOADS && player != null) handler.postDelayed(downloadsTicker, 1500);
     }
 
-    private void startWaveTicker() {
+    void startWaveTicker() {
         handler.removeCallbacks(waveTicker);
         if (started && screen == PLAYER && player != null) handler.postDelayed(waveTicker, 5000);
     }
 
-    private void runPendingWithPlayer() {
+    void runPendingWithPlayer() {
         if (pendingWithPlayer.isEmpty()) return;
         List<Runnable> actions = new ArrayList<>(pendingWithPlayer);
         pendingWithPlayer.clear();
@@ -381,7 +380,7 @@ public final class Reader extends Activity {
     }
 
     /** Starts an operation that needs the bound playback service, queuing it until connected. */
-    private void runWhenConnected(Runnable action) {
+    void runWhenConnected(Runnable action) {
         if (player != null) action.run();
         else pendingWithPlayer.add(action);
     }
@@ -460,7 +459,7 @@ public final class Reader extends Activity {
      * Starts a user-visible mutation on the process-wide executor so it survives Activity
      * recreation. Progress and results follow the currently attached alive Activity.
      */
-    private void runOperation(String title, String message, boolean cancelable, String cancelMessage,
+    void runOperation(String title, String message, boolean cancelable, String cancelMessage,
                               OperationBody body,
                               OperationSuccess onSuccess,
                               java.util.function.BiConsumer<Reader, Throwable> onError) {
@@ -487,7 +486,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private void showOperationProgress(BackgroundOperation op) {
+    void showOperationProgress(BackgroundOperation op) {
         if (!alive() || player == null || op.dialog != null) return;
         op.host = this;
         boolean canCancel = op.cancelable && !op.cancelled.get();
@@ -504,7 +503,7 @@ public final class Reader extends Activity {
         if (op.progressTotal > 0) ui.setProgress(op.progressDone, op.progressTotal, message);
     }
 
-    private void dismissOperationProgress(BackgroundOperation op) {
+    void dismissOperationProgress(BackgroundOperation op) {
         if (op.dialogSuppress != null) op.dialogSuppress[0] = true;
         AlertDialog dialog = op.dialog;
         op.dialog = null;
@@ -512,7 +511,7 @@ public final class Reader extends Activity {
         if (dialog != null) dismissProgress(dialog);
     }
 
-    private static void completeOperation(BackgroundOperation op) {
+    static void completeOperation(BackgroundOperation op) {
         op.finished = true;
         Reader host = op.host;
         if (host != null && !host.alive()) {
@@ -537,7 +536,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private static void detachOperations(Reader activity) {
+    static void detachOperations(Reader activity) {
         for (BackgroundOperation op : new ArrayList<>(OPERATIONS)) {
             if (op.host != activity) continue;
             activity.dismissOperationProgress(op);
@@ -545,7 +544,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private void bindOperations(boolean claim) {
+    void bindOperations(boolean claim) {
         if (!alive() || !started) return;
         for (BackgroundOperation op : new ArrayList<>(OPERATIONS)) {
             if (claim) {
@@ -564,7 +563,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private boolean applyOperationResult(BackgroundOperation op) {
+    boolean applyOperationResult(BackgroundOperation op) {
         if (op.cancelledByUser) {
             if (op.cancelMessage != null) Ui.toast(this, op.cancelMessage);
             return false;
@@ -578,7 +577,7 @@ public final class Reader extends Activity {
         return false;
     }
 
-    private static void setOperationProgress(BackgroundOperation op, long done, long total, String text) {
+    static void setOperationProgress(BackgroundOperation op, long done, long total, String text) {
         int value = total <= 0 ? 0 : (int) Math.max(0, Math.min(1000, Math.round(done * 1000.0 / total)));
         int max = total <= 0 ? 0 : 1000;
         op.progressDone = value;
@@ -589,7 +588,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private static void postOperationProgress(BackgroundOperation op, java.util.function.Consumer<Reader> action) {
+    static void postOperationProgress(BackgroundOperation op, java.util.function.Consumer<Reader> action) {
         MAIN.post(() -> {
             Reader host = op.host;
             if (host != null && host.alive()) action.accept(host);
@@ -599,36 +598,36 @@ public final class Reader extends Activity {
     static void installModel(Activity activity, Playback player, ModelStore.Pack pack) {
         if (!(activity instanceof Reader)) return;
         Reader reader = (Reader) activity;
-        if (pack == null || player == null || player.models == null || reader.player == null) return;
+        if (pack == null || player == null || player.models() == null || reader.player == null) return;
         reader.startModelInstall(pack);
     }
 
     static void inspectModelUrl(Activity activity, Playback player, String url) {
         if (!(activity instanceof Reader)) return;
         Reader reader = (Reader) activity;
-        if (url == null || player == null || player.models == null || reader.player == null) return;
+        if (url == null || player == null || player.models() == null || reader.player == null) return;
         reader.startModelInspectUrl(url);
     }
 
     static void inspectModelZip(Activity activity, Playback player, Uri uri) {
         if (!(activity instanceof Reader)) return;
         Reader reader = (Reader) activity;
-        if (uri == null || player == null || player.models == null || reader.player == null) return;
+        if (uri == null || player == null || player.models() == null || reader.player == null) return;
         reader.startModelInspectZip(uri);
     }
 
-    private void startModelInspectUrl(final String url) {
-        if (player == null || player.models == null) return;
-        final ModelStore models = player.models;
+    void startModelInspectUrl(final String url) {
+        if (player == null || player.models() == null) return;
+        final ModelStore models = player.models();
         runOperation("Đang kiểm tra model", "Đang đọc liên kết model…", false, null,
                 op -> models.inspectUrl(url),
                 (activity, result, op) -> showModelConfirm(activity, op, (ModelStore.Pack) result, models),
                 (activity, error) -> Ui.toast(activity, ErrorCodes.message(error)));
     }
 
-    private void startModelInspectZip(final Uri uri) {
-        if (player == null || player.models == null) return;
-        final ModelStore models = player.models;
+    void startModelInspectZip(final Uri uri) {
+        if (player == null || player.models() == null) return;
+        final ModelStore models = player.models();
         runOperation("Đang kiểm tra gói model", "Đang đọc tệp ZIP…", false, null,
                 op -> models.inspectZip(uri),
                 (activity, result, op) -> showModelConfirm(activity, op, (ModelStore.Pack) result, models),
@@ -636,7 +635,7 @@ public final class Reader extends Activity {
                         ErrorCodes.message(error)));
     }
 
-    private static boolean showModelConfirm(Reader activity, BackgroundOperation op, ModelStore.Pack pack,
+    static boolean showModelConfirm(Reader activity, BackgroundOperation op, ModelStore.Pack pack,
                                             ModelStore models) {
         boolean[] suppress = new boolean[1];
         AlertDialog dialog = Models.confirmPack(activity, pack, suppress,
@@ -647,7 +646,7 @@ public final class Reader extends Activity {
         return true;
     }
 
-    private void confirmModelInspection(BackgroundOperation op, ModelStore.Pack pack) {
+    void confirmModelInspection(BackgroundOperation op, ModelStore.Pack pack) {
         op.awaitingConfirmation = false;
         op.dialogSuppress = null;
         op.dialog = null;
@@ -655,7 +654,7 @@ public final class Reader extends Activity {
         startModelInstall(pack);
     }
 
-    private void cancelModelInspection(BackgroundOperation op, ModelStore.Pack pack, ModelStore models) {
+    void cancelModelInspection(BackgroundOperation op, ModelStore.Pack pack, ModelStore models) {
         op.awaitingConfirmation = false;
         op.dialogSuppress = null;
         op.dialog = null;
@@ -663,10 +662,10 @@ public final class Reader extends Activity {
         models.discard(pack);
     }
 
-    private void startModelInstall(final ModelStore.Pack pack) {
-        if (player == null || player.models == null || pack == null) return;
+    void startModelInstall(final ModelStore.Pack pack) {
+        if (player == null || player.models() == null || pack == null) return;
         final Playback bound = player;
-        final ModelStore models = bound.models;
+        final ModelStore models = bound.models();
         runOperation("Đang cài " + pack.name, "Đang bắt đầu…", true, "Đã hủy cài đặt.",
                 op -> {
                     try {
@@ -719,7 +718,7 @@ public final class Reader extends Activity {
         out.putString("pasteDraftText", pasteDraftText);
     }
 
-    private void restoreState(Bundle state) {
+    void restoreState(Bundle state) {
         screen = state.getInt("screen", LIBRARY);
         screenBook = state.getLong("screenBook", 0);
         bookOrigin = state.getInt("bookOrigin", LIBRARY);
@@ -751,14 +750,14 @@ public final class Reader extends Activity {
         pasteDraftText = state.getString("pasteDraftText", "");
     }
 
-    private AlertDialog showProgress(String title, String message) {
+    AlertDialog showProgress(String title, String message) {
         if (!alive()) return null;
         AlertDialog dialog = Ui.progress(this, title, message);
         progressDialogs.add(dialog);
         return dialog;
     }
 
-    private AlertDialog showProgress(String title, String message, String cancelLabel, Runnable onCancel) {
+    AlertDialog showProgress(String title, String message, String cancelLabel, Runnable onCancel) {
         if (!alive()) return null;
         final AlertDialog[] ref = new AlertDialog[1];
         ref[0] = Ui.progress(this, title, message, cancelLabel, () -> {
@@ -769,7 +768,7 @@ public final class Reader extends Activity {
         return ref[0];
     }
 
-    private void dismissProgress(AlertDialog dialog) {
+    void dismissProgress(AlertDialog dialog) {
         if (dialog == null) return;
         progressDialogs.remove(dialog);
         try {
@@ -779,47 +778,43 @@ public final class Reader extends Activity {
         }
     }
 
-    private Library library() { return player == null ? null : player.library(); }
+    Library library() { return player == null ? null : player.library(); }
 
     Playback playback() { return player; }
 
     ReaderRepository repository() { return repository; }
 
-    private String errorText(Throwable error) {
+    String errorText(Throwable error) {
         String code = ErrorCodes.code(error);
         return code + " · " + ErrorCodes.message(code);
     }
 
-    private void onPlayerChanged() {
+    void onPlayerChanged() {
         if (!alive()) return;
         updateMini();
-        if (screen == READER && readerList == null && player != null && player.book != null) {
+        if (screen == READER && readerList == null && player != null && player.book() != null) {
             show(READER);
             return;
         }
-        if (screen == PLAYER && playerTitle == null && player != null && player.book != null) {
+        if (screen == PLAYER && playerTitle == null && player != null && player.book() != null) {
             show(PLAYER);
             return;
         }
         if (screen == READER) updateReader();
         else if (screen == PLAYER) updatePlayer();
-        else if (screen == LIBRARY && player != null && player.library != null) {
-            int count = player.library.books().size();
-            if (libraryCount >= 0 && count != libraryCount) show(LIBRARY);
-            // The shelf can render before the player restores its chapter; follow the player's clock then.
-            else if (libraryProgress != null && player.chapter != null && player.chapter.id == libraryProgressChapter)
-                bindReadingProgress(libraryProgress, player.chapterPositionMs(), player.chapterDurationMs());
+        else if (screen == LIBRARY && player != null && player.library() != null) {
+            libraryScreen.onPlayerChanged();
         }
-        if (pendingPlay && player != null && player.book != null && !player.loading) {
+        if (pendingPlay && player != null && player.book() != null && !player.loading()) {
             pendingPlay = false;
             player.play();
         }
     }
 
-    private void ensureArtwork() {
-        if (player == null || player.library == null) return;
+    void ensureArtwork() {
+        if (player == null || player.library() == null) return;
         final Playback bound = player;
-        final Library lib = bound.library;
+        final Library lib = bound.library();
         final android.content.Context app = getApplicationContext();
         io(() -> {
             boolean changed = false;
@@ -843,17 +838,18 @@ public final class Reader extends Activity {
             }
             if (changed) post(() -> {
                 if (screen == LIBRARY) show(LIBRARY);
-                else if (screen == BOOK && player != null && player.book != null) show(BOOK);
+                else if (screen == BOOK && player != null && player.book() != null) show(BOOK);
             });
         });
     }
 
     // ------------------------------------------------------------------- navigation
 
-    private void show(int target) {
+    void show(int target) {
         if (player == null) return;
         if (screen == DOWNLOADS) handler.removeCallbacks(downloadsTicker);
         if (screen == PLAYER) handler.removeCallbacks(waveTicker);
+        if (screen == LIBRARY && target != LIBRARY) libraryScreen.stop();
         if (screen == BOOK && target != BOOK) chapterMetaToken++;
         if (screen == DOWNLOADS && target != DOWNLOADS) downloadsMetaToken++;
         if (screen == READER && readerList != null) {
@@ -878,14 +874,14 @@ public final class Reader extends Activity {
         applySystemBarAppearance(false);
         content.removeAllViews();
         switch (target) {
-            case LIBRARY: buildLibrary(); break;
+            case LIBRARY: libraryScreen.build(); break;
             case DOWNLOADS: buildDownloads(); break;
             case SETTINGS: buildSettings(); break;
             case BOOK: buildBook(); break;
             case READER: buildReader(); updateReader(); break;
             case PLAYER: buildPlayer(); updatePlayer(); break;
             case SETTINGS_SHEET: buildSettingsSheet(); break;
-            default: buildLibrary();
+            default: libraryScreen.build();
         }
         updateNav();
         updateMini();
@@ -894,10 +890,10 @@ public final class Reader extends Activity {
         else if (target == PLAYER) startWaveTicker();
     }
 
-    private void updateChrome() {
+    void updateChrome() {
         if (mini == null || nav == null) return;
         boolean miniScreen = screen == LIBRARY || screen == DOWNLOADS;
-        mini.setVisibility(!miniScreen || player == null || player.book == null ? View.GONE : View.VISIBLE);
+        mini.setVisibility(!miniScreen || player == null || player.book() == null ? View.GONE : View.VISIBLE);
         nav.setVisibility(screen == LIBRARY || screen == DOWNLOADS || screen == SETTINGS ? View.VISIBLE : View.GONE);
         applyChromeInsets();
     }
@@ -915,7 +911,7 @@ public final class Reader extends Activity {
         return Math.max(root.getHeight() - top, insetBottom);
     }
 
-    private void applyChromeInsets() {
+    void applyChromeInsets() {
         if (mini == null || nav == null) return;
         mini.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14),
                 nav.getVisibility() == View.VISIBLE ? Ui.dp(this, 8) : Math.max(Ui.dp(this, 8), insetBottom + Ui.dp(this, 8)));
@@ -924,16 +920,16 @@ public final class Reader extends Activity {
         if (screen == READER && readerList != null) applyReaderInsets();
     }
 
-    private void addAutoRetrySetting(LinearLayout page) {
+    void addAutoRetrySetting(LinearLayout page) {
         addSwitch(page, "Tự thử lại khi dịch lỗi", "settings", "autoRetryTranslation");
         sheetNote(page, "Mọi sách · tối đa 2 lần, mỗi lần đều tính phí.");
     }
 
-    private void addAutoFollowSetting(LinearLayout page) {
+    void addAutoFollowSetting(LinearLayout page) {
         addSwitch(page, "Cuộn theo giọng đọc", "ui", "autoFollow");
     }
 
-    private void addSwitch(LinearLayout page, String label, String store, String key) {
+    void addSwitch(LinearLayout page, String label, String store, String key) {
         android.content.SharedPreferences prefs = getSharedPreferences(store, 0);
         LinearLayout row = Ui.row(this);
         row.setMinimumHeight(Ui.dp(this, 56));
@@ -947,7 +943,7 @@ public final class Reader extends Activity {
         page.addView(row);
     }
 
-    private void updateNav() {
+    void updateNav() {
         if (nav == null) return;
         for (int i = 0; i < nav.getChildCount(); i++) {
             View child = nav.getChildAt(i);
@@ -965,7 +961,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private LinearLayout buildNav() {
+    LinearLayout buildNav() {
         LinearLayout bar = Ui.row(this);
         bar.setBackgroundColor(0xff18181b);
         bar.setGravity(Gravity.CENTER);
@@ -975,7 +971,7 @@ public final class Reader extends Activity {
         return bar;
     }
 
-    private LinearLayout navItem(String label, int icon, Runnable click) {
+    LinearLayout navItem(String label, int icon, Runnable click) {
         LinearLayout item = Ui.column(this);
         item.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
         item.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
@@ -1000,11 +996,11 @@ public final class Reader extends Activity {
         return item;
     }
 
-    private LinearLayout.LayoutParams weight() {
+    LinearLayout.LayoutParams weight() {
         return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
     }
 
-    private LinearLayout buildMini() {
+    LinearLayout buildMini() {
         LinearLayout host = Ui.column(this);
         host.setBackgroundColor(Ui.BG);
         host.setVisibility(View.GONE);
@@ -1053,36 +1049,36 @@ public final class Reader extends Activity {
         return host;
     }
 
-    private void updateMini() {
+    void updateMini() {
         if (mini == null) return;
-        if (player == null || player.book == null) {
+        if (player == null || player.book() == null) {
             mini.setVisibility(View.GONE);
             return;
         }
         updateChrome();
-        Library.BookRow fresh = player.library == null ? player.book : player.library.book(player.book.id);
-        if (fresh == null) fresh = player.book;
+        Library.BookRow fresh = player.library() == null ? player.book() : player.library().book(player.book().id);
+        if (fresh == null) fresh = player.book();
         String titleText;
-        if (player.chapter == null) {
+        if (player.chapter() == null) {
             titleText = shortBookTitle(fresh);
         } else {
             String chapter = chapterShort(player.chapterTitle());
             titleText = chapter.isEmpty() ? shortBookTitle(fresh) : chapter;
         }
         miniTitle.setText(titleText);
-        String narrator = player.voiceId == null || player.voiceId.isEmpty() ? ""
-                : player.voiceName(player.voiceId);
+        String narrator = player.voiceId() == null || player.voiceId().isEmpty() ? ""
+                : player.voiceName(player.voiceId());
         if (narrator == null || narrator.trim().isEmpty() || "No narrator".equals(narrator)) {
             narrator = fresh.author == null ? "" : fresh.author.trim();
         }
         if (narrator == null || narrator.trim().isEmpty()) narrator = shortBookTitle(fresh);
-        long position = player.chapter == null ? 0 : player.chapterPositionMs();
-        long total = player.chapter == null ? 0 : player.chapterDurationMs();
-        if (total <= 0 && player.chapter != null && player.library != null) {
-            total = Durations.chapter(player.library, player.chapter);
+        long position = player.chapter() == null ? 0 : player.chapterPositionMs();
+        long total = player.chapter() == null ? 0 : player.chapterDurationMs();
+        if (total <= 0 && player.chapter() != null && player.library() != null) {
+            total = Durations.chapter(player.library(), player.chapter());
         }
         miniSub.setText(narrator + " · " + Ui.time(position) + " / " + Ui.time(total));
-        boolean active = player.playing && !player.paused;
+        boolean active = player.playing() && !player.paused();
         miniPlay.setImageResource(active ? R.drawable.pause : R.drawable.play);
         miniPlay.setContentDescription(active ? "Tạm dừng" : "Phát");
         miniMeter.setFraction(player.chapterProgress());
@@ -1094,490 +1090,39 @@ public final class Reader extends Activity {
      * Saved position on a chapter's timeline. The chapter loaded in the player reports its live clock
      * (it times the current passage by the narrated sentences), so every screen shows the same time.
      */
-    private long chapterPosition(Library lib, Library.ChapterRow chapter, Library.ResumeRow resume) {
-        if (player.chapter != null && player.chapter.id == chapter.id) return player.chapterPositionMs();
+    long chapterPosition(Library lib, Library.ChapterRow chapter, Library.ResumeRow resume) {
+        if (player.chapter() != null && player.chapter().id == chapter.id) return player.chapterPositionMs();
         return Durations.position(lib, chapter, resume);
     }
 
-    private View messagePage(String message) {
-        LinearLayout column = Ui.column(this);
-        column.setGravity(Gravity.CENTER);
-        column.setPadding(Ui.dp(this, 24), Ui.dp(this, 60), Ui.dp(this, 24), Ui.dp(this, 24));
-        TextView label = Ui.text(this, message, 16, Ui.MUTED);
-        label.setGravity(Gravity.CENTER);
-        column.addView(label);
-        return column;
-    }
 
-    private ScrollView pageScroll(LinearLayout page) {
-        ScrollView scroll = Ui.scroll(this, page);
-        scroll.setBackgroundColor(Ui.BG);
-        return scroll;
-    }
 
-    private void addRoot(View view) {
-        content.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-    }
 
-    private void buildLibrary() {
-        Library lib = library();
-        if (lib == null) {
-            addRoot(messagePage("Đang khởi động…"));
-            return;
-        }
-        List<Library.BookRow> books = lib.books();
-        libraryCount = books.size();
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.BG);
 
-        LinearLayout header = Ui.row(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(Ui.dp(this, 12), insetTop + Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
-        header.setMinimumHeight(insetTop + Ui.dp(this, 58));
-        SpannableString brandText = new SpannableString("ReadIt");
-        brandText.setSpan(new ForegroundColorSpan(Ui.PEACH), 4, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        TextView brand = Ui.text(this, "", 28, Ui.TEXT);
-        brand.setText(brandText);
-        brand.setTypeface(Ui.serifTypeface(this, 640));
-        brand.setLetterSpacing(-0.035f);
-        brand.setSingleLine(true);
-        brand.setPadding(Ui.dp(this, 8), 0, 0, 0);
-        header.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        header.addView(Ui.icon(this, R.drawable.search, "Tìm sách", Ui.TEXT, 48, v -> searchLibrary()));
-        header.addView(Ui.icon(this, R.drawable.add, "Thêm sách", Ui.TEXT, 48, v -> importMenu()));
-        root.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout page = Ui.column(this);
-        page.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), Ui.dp(this, 24));
-        ScrollView scroll = Ui.scroll(this, page);
-        scroll.setBackgroundColor(Ui.BG);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        addRoot(root);
 
-        int contentW = Math.max(Ui.dp(this, 200), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40));
-        page.addView(Ui.spacer(this, 10));
 
-        if (books.isEmpty()) {
-            TextView emptyTitle = Ui.serif(this, "Kệ sách đang chờ bạn", 25, Ui.TEXT);
-            emptyTitle.setTypeface(Ui.serifTypeface(this, 620));
-            emptyTitle.setLetterSpacing(-0.02f);
-            page.addView(emptyTitle);
-            TextView emptyText = Ui.text(this, "Nhập EPUB, TXT, HTML hoặc dán liên kết để bắt đầu đọc.", 14, Ui.MUTED);
-            emptyText.setLineSpacing(0, 1.15f);
-            LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            emptyParams.topMargin = Ui.dp(this, 8);
-            page.addView(emptyText, emptyParams);
-            TextView emptyAction = Ui.button(this, "Thêm sách", R.drawable.add, true, v -> importMenu());
-            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
-            actionParams.topMargin = Ui.dp(this, 18);
-            page.addView(emptyAction, actionParams);
-            return;
-        }
 
-        Library.BookRow recent = books.get(0);
-        List<Library.ChapterRow> recentChapters = lib.chapters(recent.id);
-        Library.ResumeRow recentResume = lib.resume(recent.id);
-        Library.ChapterRow savedChapter = recentResume == null ? null
-                : chapterById(recentChapters, recentResume.chapterId);
-        boolean hasResume = savedChapter != null;
-        Library.ChapterRow recentChapter = hasResume ? savedChapter
-                : (recentChapters.isEmpty() ? null : recentChapters.get(0));
-        final Library.BookRow featureBook = recent;
-        final long featureChapter = hasResume ? savedChapter.id : 0;
 
-        TextView continueTitle = Ui.sans(this, hasResume ? "Đọc tiếp" : "Sách gần đây", 19, Ui.TEXT, 760);
-        continueTitle.setLetterSpacing(-0.01f);
-        page.addView(continueTitle);
-
-        LinearLayout feature = Ui.row(this);
-        feature.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams featureParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        featureParams.topMargin = Ui.dp(this, 10);
-        featureParams.bottomMargin = Ui.dp(this, 14);
-        page.addView(feature, featureParams);
-
-        int coverW = Math.max(Ui.dp(this, 88), Math.min(Ui.dp(this, 140), Math.round(contentW * 0.38f)));
-        int coverH = Math.round(coverW / 0.695f);
-        View cover = Ui.cover(this, recent, toDp(coverW), toDp(coverH), 10);
-        cover.setContentDescription("Chi tiết " + shortBookTitle(recent));
-        cover.setOnClickListener(v -> {
-            screenBook = featureBook.id;
-            show(BOOK);
-        });
-        feature.addView(cover, new LinearLayout.LayoutParams(coverW, coverH));
-
-        LinearLayout info = Ui.column(this);
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        infoParams.leftMargin = Ui.dp(this, 16);
-        feature.addView(info, infoParams);
-
-        String byline = bookAuthorLine(recent);
-        if (!byline.isEmpty()) info.addView(Ui.text(this, byline, 12, Ui.MUTED));
-
-        TextView featureTitle = Ui.serif(this, shortBookTitle(recent), 20, Ui.TEXT);
-        featureTitle.setTypeface(Ui.serifTypeface(this, 640));
-        featureTitle.setLetterSpacing(-0.02f);
-        featureTitle.setMaxLines(2);
-        featureTitle.setEllipsize(TextUtils.TruncateAt.END);
-        featureTitle.setLineSpacing(Ui.dp(this, 1), 1.12f);
-        featureTitle.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 4));
-        info.addView(featureTitle);
-
-        String chapterLine = "Chưa có chương";
-        if (recentChapter != null) {
-            String display = chapterDisplay(recentChapter.title);
-            chapterLine = display.isEmpty() ? recentChapter.title : display;
-        }
-        if (chapterLine != null && !chapterLine.trim().equalsIgnoreCase(shortBookTitle(recent).trim())) {
-            TextView chapterView = Ui.text(this, chapterLine, 12, Ui.MUTED);
-            chapterView.setSingleLine(true);
-            chapterView.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(chapterView);
-        }
-
-        long position = hasResume ? chapterPosition(lib, savedChapter, recentResume) : 0;
-        long total = recentChapter == null ? 0 : Durations.chapter(lib, recentChapter);
-        LinearLayout progress = readingProgress(position, total);
-        libraryProgress = progress;
-        libraryProgressChapter = hasResume ? savedChapter.id : -1;
-        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        progressParams.topMargin = Ui.dp(this, 8);
-        progressParams.bottomMargin = Ui.dp(this, 10);
-        info.addView(progress, progressParams);
-
-        TextView readButton = Ui.button(this, hasResume ? "Đọc tiếp" : "Bắt đầu đọc",
-                R.drawable.book_open, true, v -> read(featureBook.id, featureChapter));
-        info.addView(readButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
-
-        String sort = getSharedPreferences("ui", 0).getString("librarySort", "recent");
-        String sortName = "title".equals(sort) ? "Tên sách" : "author".equals(sort) ? "Tác giả" : "Gần đây";
-
-        LinearLayout cap = Ui.row(this);
-        cap.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams capParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        capParams.topMargin = Ui.dp(this, 6);
-        capParams.bottomMargin = Ui.dp(this, 4);
-        page.addView(cap, capParams);
-        TextView shelfTitle = Ui.sans(this, "Trên kệ", 19, Ui.TEXT, 760);
-        shelfTitle.setLetterSpacing(-0.01f);
-        cap.addView(shelfTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-        LinearLayout sortButton = Ui.row(this);
-        sortButton.setGravity(Gravity.CENTER_VERTICAL);
-        sortButton.setMinimumHeight(Ui.dp(this, 48));
-        sortButton.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 6), 0);
-        sortButton.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
-        sortButton.setContentDescription("Sắp xếp sách: " + sortName);
-        TextView sortLabel = Ui.text(this, sortName, 13, Ui.PEACH);
-        sortLabel.setTypeface(Ui.sans(this, 650));
-        sortLabel.setSingleLine(true);
-        sortButton.addView(sortLabel);
-        ImageView sortIcon = new ImageView(this);
-        sortIcon.setImageResource(R.drawable.tune);
-        sortIcon.setColorFilter(Ui.PEACH);
-        sortIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams sortIconParams = new LinearLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16));
-        sortIconParams.leftMargin = Ui.dp(this, 5);
-        sortButton.addView(sortIcon, sortIconParams);
-        sortButton.setOnClickListener(v -> sortLibrary());
-        cap.addView(sortButton);
-
-        List<Library.BookRow> shelf = new ArrayList<>(books);
-        if ("title".equals(sort)) {
-            Collections.sort(shelf, (a, b) -> shortBookTitle(a).compareToIgnoreCase(shortBookTitle(b)));
-        } else if ("author".equals(sort)) {
-            Collections.sort(shelf, (a, b) -> {
-                int byAuthor = bookAuthorLine(a).compareToIgnoreCase(bookAuthorLine(b));
-                return byAuthor != 0 ? byAuthor : shortBookTitle(a).compareToIgnoreCase(shortBookTitle(b));
-            });
-        }
-
-        int gap = Ui.dp(this, 12);
-        for (int rowStart = 0; rowStart < shelf.size(); rowStart += 3) {
-            LinearLayout line = Ui.row(this);
-            line.setGravity(Gravity.TOP);
-            LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (rowStart > 0) lineParams.topMargin = Ui.dp(this, 14);
-            for (int column = 0; column < 3; column++) {
-                int index = rowStart + column;
-                if (index >= shelf.size()) {
-                    line.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-                    continue;
-                }
-                View card = shelfCard(lib, shelf.get(index));
-                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                if (column > 0) cardParams.leftMargin = gap;
-                line.addView(card, cardParams);
-            }
-            page.addView(line, lineParams);
-        }
-    }
-
-    private View shelfCard(Library lib, Library.BookRow book) {
-        int contentW = Math.max(Ui.dp(this, 200), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40));
-        int cardW = Math.max(Ui.dp(this, 72), (contentW - Ui.dp(this, 24)) / 3);
-        int coverH = Math.round(cardW / 0.695f);
-        LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.ripple(this, Color.TRANSPARENT, 10));
-        View cover = Ui.cover(this, book, toDp(cardW), toDp(coverH), 8);
-        card.addView(cover, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, coverH));
-        TextView title = Ui.sans(this, shortBookTitle(book), 12, Ui.TEXT, 650);
-        title.setMaxLines(2);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setLineSpacing(Ui.dp(this, 1), 1.15f);
-        title.setPadding(0, Ui.dp(this, 8), 0, 0);
-        card.addView(title);
-        String byline = bookAuthorLine(book);
-        if (!byline.isEmpty()) {
-            TextView small = Ui.text(this, byline, 12, Ui.MUTED);
-            small.setSingleLine(true);
-            small.setEllipsize(TextUtils.TruncateAt.END);
-            small.setPadding(0, Ui.dp(this, 2), 0, 0);
-            card.addView(small);
-        }
-        card.setOnClickListener(v -> {
-            screenBook = book.id;
-            show(BOOK);
-        });
-        card.setOnLongClickListener(v -> {
-            Ui.choose(this, shortBookTitle(book),
-                    List.of("Đọc tiếp", "Nghe", "Chi tiết sách", "Tải xuống", "Xóa sách"), which -> {
-                        if (which == 0) read(book.id, 0);
-                        else if (which == 1) listenTo(book.id, 0);
-                        else if (which == 2) {
-                            screenBook = book.id;
-                            show(BOOK);
-                        } else if (which == 3) newDownload(book.id);
-                        else deleteBook(book);
-                    });
-            return true;
-        });
-        return card;
-    }
-
-    private void searchLibrary() {
-        Library lib = library();
-        if (lib == null) return;
-        final List<Library.BookRow> books = lib.books();
-        if (books.isEmpty()) {
-            Ui.toast(this, "Thư viện đang trống.");
-            return;
-        }
-        LinearLayout body = Ui.column(this);
-        final EditText query = Ui.sheetField(this, "Tên sách hoặc tác giả", "");
-        query.setSingleLine(true);
-        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        body.addView(query, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        final LinearLayout results = Ui.column(this);
-        body.addView(results, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        final AlertDialog[] sheet = new AlertDialog[1];
-        final Runnable[] refresh = new Runnable[1];
-        refresh[0] = () -> {
-            results.removeAllViews();
-            String q = query.getText().toString().trim().toLowerCase(Locale.ROOT);
-            if (q.isEmpty()) {
-                TextView hint = Ui.text(this, "Nhập tên sách hoặc tác giả để tìm.", 13, Ui.MUTED);
-                hint.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 8));
-                results.addView(hint);
-                return;
-            }
-            List<Library.BookRow> matches = new ArrayList<>();
-            for (Library.BookRow book : books) {
-                String haystack = (book.title + " " + (book.author == null ? "" : book.author))
-                        .toLowerCase(Locale.ROOT);
-                if (haystack.contains(q)) matches.add(book);
-            }
-            if (matches.isEmpty()) {
-                TextView none = Ui.text(this, "Không tìm thấy sách phù hợp.", 13, Ui.MUTED);
-                none.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 8));
-                results.addView(none);
-                return;
-            }
-            for (Library.BookRow book : matches) {
-                LinearLayout row = Ui.row(this);
-                row.setMinimumHeight(Ui.dp(this, 56));
-                row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-                row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
-                ImageView icon = new ImageView(this);
-                icon.setImageResource(R.drawable.book_open);
-                icon.setColorFilter(Ui.PEACH);
-                icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
-                LinearLayout text = Ui.column(this);
-                text.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 10), 0);
-                TextView name = Ui.sans(this, shortBookTitle(book), 15, Ui.TEXT, 650);
-                name.setSingleLine(true);
-                name.setEllipsize(TextUtils.TruncateAt.END);
-                text.addView(name);
-                String byline = bookAuthorLine(book);
-                if (!byline.isEmpty()) {
-                    TextView sub = Ui.text(this, byline, 12, Ui.MUTED);
-                    sub.setSingleLine(true);
-                    sub.setEllipsize(TextUtils.TruncateAt.END);
-                    text.addView(sub);
-                }
-                row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                ImageView chevron = new ImageView(this);
-                chevron.setImageResource(R.drawable.chevron_right);
-                chevron.setColorFilter(Ui.MUTED);
-                chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(chevron, new LinearLayout.LayoutParams(Ui.dp(this, 16), Ui.dp(this, 16)));
-                row.setOnClickListener(v -> {
-                    if (sheet[0] != null) sheet[0].dismiss();
-                    screenBook = book.id;
-                    show(BOOK);
-                });
-                results.addView(row);
-                View divider = new View(this);
-                divider.setBackgroundColor(Ui.SHEET_LINE);
-                results.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            }
-        };
-        query.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(android.text.Editable s) { refresh[0].run(); }
-        });
-        sheet[0] = Ui.sheet(this, "Tìm sách", body);
-        refresh[0].run();
-    }
-
-    private void sortLibrary() {
-        final String current = getSharedPreferences("ui", 0).getString("librarySort", "recent");
-        final String[] keys = {"recent", "title", "author"};
-        String[] labels = {"Gần đây", "Tên sách", "Tác giả"};
-        LinearLayout body = Ui.column(this);
-        final AlertDialog[] sheet = new AlertDialog[1];
-        for (int i = 0; i < keys.length; i++) {
-            final String key = keys[i];
-            LinearLayout row = Ui.row(this);
-            row.setMinimumHeight(Ui.dp(this, 56));
-            row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-            row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
-            TextView label = Ui.sans(this, labels[i], 15, key.equals(current) ? Ui.PEACH : Ui.TEXT, 650);
-            row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            if (key.equals(current)) {
-                ImageView check = new ImageView(this);
-                check.setImageResource(R.drawable.check);
-                check.setColorFilter(Ui.PEACH);
-                check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(check, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
-            }
-            row.setOnClickListener(v -> {
-                getSharedPreferences("ui", 0).edit().putString("librarySort", key).apply();
-                if (sheet[0] != null) sheet[0].dismiss();
-                show(LIBRARY);
-            });
-            body.addView(row);
-            if (i < keys.length - 1) {
-                View divider = new View(this);
-                divider.setBackgroundColor(Ui.SHEET_LINE);
-                body.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            }
-        }
-        sheet[0] = Ui.sheet(this, "Sắp xếp", body);
-    }
-
-    private void allBooksDialog(List<Library.BookRow> books) {
-        List<String> names = new ArrayList<>();
-        for (Library.BookRow book : books) names.add(shortBookTitle(book));
-        Ui.choose(this, "Tất cả sách", names, which -> {
-            screenBook = books.get(which).id;
-            show(BOOK);
-        });
-    }
-
-    private Library.ChapterRow chapterById(List<Library.ChapterRow> chapters, long id) {
-        for (Library.ChapterRow chapter : chapters) if (chapter.id == id) return chapter;
-        return null;
-    }
-
-    private String shortBookTitle(Library.BookRow book) {
-        return book == null ? "" : Ui.shortTitle(book.title);
-    }
 
     static String chapterDisplay(String chapter) {
         return ReaderFormat.chapterDisplay(chapter);
     }
 
-    private static String chapterShort(String chapter) {
-        return ReaderFormat.chapterShort(chapter);
-    }
 
-    private static String partOfChapter(String chapter) {
-        return ReaderFormat.partOfChapter(chapter);
-    }
 
-    private static String bookAuthorLine(Library.BookRow book) {
-        return ReaderFormat.bookAuthorLine(book);
-    }
 
-    private String spanText(long millis) {
-        return ReaderFormat.spanText(millis);
-    }
 
-    private int toDp(int px) {
-        return ReaderFormat.toDp(px, getResources().getDisplayMetrics().density);
-    }
 
-    private LinearLayout readingProgress(long position, long total) {
-        LinearLayout line = Ui.row(this);
-        line.setMinimumHeight(Ui.dp(this, 22));
-        TextView left = Ui.text(this, "", 12, Ui.MUTED);
-        left.setTypeface(Ui.sans(this, 550));
-        line.addView(left);
-        Ui.Meter track = Ui.meter(this, 4);
-        track.colors(Ui.TRACK, Ui.PEACH);
-        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 4), 1);
-        trackParams.leftMargin = Ui.dp(this, 10);
-        trackParams.rightMargin = Ui.dp(this, 10);
-        line.addView(track, trackParams);
-        TextView right = Ui.text(this, "", 12, Ui.MUTED);
-        right.setTypeface(Ui.sans(this, 550));
-        line.addView(right);
-        bindReadingProgress(line, position, total);
-        return line;
-    }
 
-    private void bindReadingProgress(LinearLayout line, long position, long total) {
-        ((TextView) line.getChildAt(0)).setText(Ui.time(position));
-        ((Ui.Meter) line.getChildAt(1)).setFraction(total <= 0 ? 0f
-                : Math.max(0f, Math.min(1f, position / (float) total)));
-        ((TextView) line.getChildAt(2)).setText(Ui.time(total));
-    }
 
-    private void compactAction(TextView button) {
-        button.setTextSize(14);
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
-        android.graphics.drawable.Drawable icon = button.getCompoundDrawables()[0];
-        if (icon != null) {
-            icon.setBounds(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
-            button.setCompoundDrawables(icon, null, null, null);
-        }
-        button.setCompoundDrawablePadding(Ui.dp(this, 6));
-        button.setSingleLine(true);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-    }
 
-    private void listenTo(long bookId, long chapterId) {
+    void listenTo(long bookId, long chapterId) {
         if (player == null) return;
         screenBook = bookId;
         final int origin = screen;
-        boolean changed = player.loading || player.book == null || player.book.id != bookId
-                || (chapterId != 0 && (player.chapter == null || player.chapter.id != chapterId));
+        boolean changed = player.loading() || player.book() == null || player.book().id != bookId
+                || (chapterId != 0 && (player.chapter() == null || player.chapter().id != chapterId));
         if (!changed) {
             show(PLAYER);
             player.play();
@@ -1589,11 +1134,11 @@ public final class Reader extends Activity {
         starter[0] = new Runnable() {
             @Override public void run() {
                 if (!started || player == null || screen != origin || screenBook != bookId) return;
-                boolean sameBook = player.book != null && player.book.id == bookId;
-                if (!sameBook || player.loading) {
+                boolean sameBook = player.book() != null && player.book().id == bookId;
+                if (!sameBook || player.loading()) {
                     if (++attempts[0] < 150) {
                         handler.postDelayed(starter[0], 100);
-                    } else if (sameBook && !player.loading) {
+                    } else if (sameBook && !player.loading()) {
                         show(PLAYER);
                         player.play();
                     }
@@ -1608,7 +1153,7 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------------ book
 
-    private void buildBook() {
+    void buildBook() {
         Library lib = library();
         Library.BookRow book = lib == null ? null : lib.book(screenBook);
         if (book == null) {
@@ -1637,7 +1182,7 @@ public final class Reader extends Activity {
         List<Library.ChapterRow> chapters = lib.chapters(book.id);
         Library.ResumeRow resume = lib.resume(book.id);
         Library.ChapterRow current = resume == null ? (chapters.isEmpty() ? null : chapters.get(0))
-                : chapterById(chapters, resume.chapterId);
+                : ReaderRepository.chapterById(chapters, resume.chapterId);
         if (current == null && !chapters.isEmpty()) current = chapters.get(0);
         final long openChapterId = resume == null ? 0 : resume.chapterId;
         final long activeChapter = resume == null ? 0 : resume.chapterId;
@@ -1844,8 +1389,8 @@ public final class Reader extends Activity {
             }
             Library.ChapterRow chapter = chapters.get(position);
             holder.chapter = chapter;
-            boolean active = chapter.id == activeChapter || (player != null && player.chapter != null
-                    && player.chapter.id == chapter.id && player.book != null && player.book.id == book.id);
+            boolean active = chapter.id == activeChapter || (player != null && player.chapter() != null
+                    && player.chapter().id == chapter.id && player.book() != null && player.book().id == book.id);
             holder.mark.setImageResource(active ? R.drawable.waveform : R.drawable.book_open);
             holder.mark.setColorFilter(Ui.PEACH);
             String display = chapterDisplay(chapter.title);
@@ -1862,7 +1407,7 @@ public final class Reader extends Activity {
             if (duration > 0) {
                 if (smallText.length() > 0) smallText.append(" · ");
                 if (active) {
-                    long currentPosition = player != null && player.chapter != null && player.chapter.id == chapter.id
+                    long currentPosition = player != null && player.chapter() != null && player.chapter().id == chapter.id
                             ? player.chapterPositionMs() : activePosition;
                     long left = Math.max(0, duration - Math.max(0, currentPosition));
                     smallText.append("còn ").append(spanText(left > 0 ? left : 60000L));
@@ -1892,7 +1437,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private long resumePosition(Library lib, Library.ChapterRow chapter, Library.ResumeRow resume) {
+    long resumePosition(Library lib, Library.ChapterRow chapter, Library.ResumeRow resume) {
         if (lib == null || chapter == null || resume == null || resume.chapterId != chapter.id) return 0;
         try {
             long position = Durations.positionInChapter(lib.chapterText(chapter), resume.passageIndex,
@@ -1903,7 +1448,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private void loadBookChapterData(final Library lib, final Library.BookRow book,
+    void loadBookChapterData(final Library lib, final Library.BookRow book,
                                      final List<Library.ChapterRow> chapters, final Library.ResumeRow resume,
                                      final Library.ChapterRow current, final BookChapterAdapter adapter,
                                      final TextView meta, final LinearLayout progress,
@@ -1935,8 +1480,8 @@ public final class Reader extends Activity {
                 if (token != chapterMetaToken || screen != BOOK || screenBook != book.id) return;
                 adapter.setCounts(counts);
                 adapter.setActivePosition(activePositionValue);
-                long position = player != null && player.chapter != null && current != null
-                        && player.chapter.id == current.id ? player.chapterPositionMs() : currentPosition;
+                long position = player != null && player.chapter() != null && current != null
+                        && player.chapter().id == current.id ? player.chapterPositionMs() : currentPosition;
                 bindReadingProgress(progress, position, currentDuration);
             });
             long total = 0;
@@ -1963,7 +1508,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private void chapterMenu(Library.BookRow book, Library.ChapterRow chapter) {
+    void chapterMenu(Library.BookRow book, Library.ChapterRow chapter) {
         List<String> items = List.of("Đọc chương này", "Nghe chương này", "Tải bản dịch chương này",
                 "Tải sách nói chương này");
         String label = chapterDisplay(chapter.title);
@@ -1974,28 +1519,28 @@ public final class Reader extends Activity {
         });
     }
 
-    private void chapterDownloadMenu(Library.BookRow book, Library.ChapterRow chapter) {
+    void chapterDownloadMenu(Library.BookRow book, Library.ChapterRow chapter) {
         String label = chapterDisplay(chapter.title);
         Ui.choose(this, label.isEmpty() ? chapter.title : label,
                 List.of("Tải bản dịch chương này", "Tải sách nói chương này"),
                 which -> downloadChapter(book, chapter, which == 0 ? Downloads.TRANSLATED : Downloads.AUDIOBOOK));
     }
 
-    private void downloadChapter(Library.BookRow book, Library.ChapterRow chapter, String level) {
-        if (player.gemini == null || !player.gemini.configured()) {
+    void downloadChapter(Library.BookRow book, Library.ChapterRow chapter, String level) {
+        if (player.gemini() == null || !player.gemini().configured()) {
             Ui.toast(this, "Cần khóa Gemini: Cài đặt → Gemini API.");
             return;
         }
         android.content.SharedPreferences prefs = getSharedPreferences("settings", 0);
-        Downloads.start(this, player.library, book.id, level, Downloads.chapterScope(chapter.id),
+        Downloads.start(this, player.library(), book.id, level, Downloads.chapterScope(chapter.id),
                 prefs.getBoolean("downloadWifi", true), prefs.getBoolean("downloadCharging", false));
         Ui.toast(this, "Đã thêm vào hàng đợi tải.");
     }
 
-    private void bookMenu(Library.BookRow book) {
+    void bookMenu(Library.BookRow book) {
         List<String> items = new ArrayList<>(List.of("Cài đặt sách", "Dấu trang và ghi chú", "Thuật ngữ",
                 "Phát âm tên riêng", "Tải sách này", "Model giọng đọc"));
-        boolean hasNext = !player.library.nextUrl(book.id).isEmpty();
+        boolean hasNext = !player.library().nextUrl(book.id).isEmpty();
         if (hasNext) items.add("Tải chương tiếp theo");
         items.add("Xóa sách");
         Ui.choose(this, "Tùy chọn sách", items, which -> {
@@ -2010,9 +1555,9 @@ public final class Reader extends Activity {
         });
     }
 
-    private void fetchNext(Library.BookRow book) {
-        if (player == null || player.library == null) return;
-        final Library lib = player.library;
+    void fetchNext(Library.BookRow book) {
+        if (player == null || player.library() == null) return;
+        final Library lib = player.library();
         runOperation("Đang tải chương tiếp theo", "Đang tải chương tiếp theo…", false, null,
                 op -> Importer.addNextChapter(lib, book),
                 (activity, result, op) -> {
@@ -2023,15 +1568,15 @@ public final class Reader extends Activity {
                 (activity, error) -> Ui.toast(activity, activity.errorText(error)));
     }
 
-    private void deleteBook(Library.BookRow book) {
+    void deleteBook(Library.BookRow book) {
         String name = shortBookTitle(book);
         Ui.confirm(this, "Xóa " + name + "?",
                 "Sách, bản dịch và âm thanh của sách sẽ bị xóa.", "Xóa", () -> {
-                    if (player == null || player.library == null) return;
-                    final Library lib = player.library;
+                    if (player == null || player.library() == null) return;
+                    final Library lib = player.library();
                     final long bookId = book.id;
                     final android.content.Context app = getApplicationContext();
-                    if (player.book != null && player.book.id == bookId) player.closeBook();
+                    if (player.book() != null && player.book().id == bookId) player.closeBook();
                     runOperation("Đang xóa sách", "Đang xóa " + name + "…", false, null,
                             op -> {
                                 for (Library.JobRow job : lib.jobs()) {
@@ -2042,7 +1587,7 @@ public final class Reader extends Activity {
                             },
                             (activity, result, op) -> {
                                 if (activity.screen == READER
-                                        && (activity.player == null || activity.player.book == null))
+                                        && (activity.player == null || activity.player.book() == null))
                                     activity.show(LIBRARY);
                                 else if (activity.screen == BOOK && activity.screenBook == bookId)
                                     activity.show(LIBRARY);
@@ -2055,18 +1600,18 @@ public final class Reader extends Activity {
                 });
     }
 
-    private void read(long bookId, long chapterId) {
+    void read(long bookId, long chapterId) {
         if (player == null) return;
         screenBook = bookId;
-        boolean changed = player.book == null || player.book.id != bookId
-                || (chapterId != 0 && (player.chapter == null || player.chapter.id != chapterId));
+        boolean changed = player.book() == null || player.book().id != bookId
+                || (chapterId != 0 && (player.chapter() == null || player.chapter().id != chapterId));
         if (changed) player.openBook(bookId, chapterId);
         show(READER);
     }
 
     // ---------------------------------------------------------------------- reader
 
-    private static final int READER_HEADER = 0, READER_PASSAGE = 1, READER_FOOTER = 2;
+    static final int READER_HEADER = 0, READER_PASSAGE = 1, READER_FOOTER = 2;
 
     private static final class PassageHolder {
         int passage = -1;
@@ -2132,39 +1677,39 @@ public final class Reader extends Activity {
         }
     }
 
-    private int passageCount() {
-        return player == null || player.passages == null ? 0 : player.passages.size();
+    int passageCount() {
+        return player == null || player.passages() == null ? 0 : player.passages().size();
     }
 
-    private String playerMode() {
-        return player == null || player.mode == null ? Reading.ORIGINAL : player.mode;
+    String playerMode() {
+        return player == null || player.mode() == null ? Reading.ORIGINAL : player.mode();
     }
 
-    private boolean readerLightTheme() {
+    boolean readerLightTheme() {
         return readerTheme == Ui.THEME_LIGHT || readerTheme == Ui.THEME_SEPIA;
     }
 
-    private int readerMutedColor() {
+    int readerMutedColor() {
         return readerLightTheme() ? 0xff6b5c46 : 0xffbcb9bd;
     }
 
-    private int readerTranslationColor() {
+    int readerTranslationColor() {
         return readerLightTheme() ? 0xff201d18 : 0xffddd8d5;
     }
 
-    private int readerErrorColor() {
+    int readerErrorColor() {
         return readerLightTheme() ? 0xff8a2f2f : Ui.RED;
     }
 
-    private Reading.View safePassageView(int passage) {
+    Reading.View safePassageView(int passage) {
         if (player == null || passage < 0) return Reading.build("", null, playerMode());
         Reading.View view = player.passageView(passage);
         return view != null ? view : Reading.build("", null, playerMode());
     }
 
-    private boolean adapterShowsCurrentChapter() {
-        return readerAdapter != null && player != null && player.book != null && player.chapter != null
-                && readerAdapter.bookId == player.book.id && readerAdapter.chapterId == player.chapter.id;
+    boolean adapterShowsCurrentChapter() {
+        return readerAdapter != null && player != null && player.book() != null && player.chapter() != null
+                && readerAdapter.bookId == player.book().id && readerAdapter.chapterId == player.chapter().id;
     }
 
     private static final class CachedPassage {
@@ -2172,27 +1717,27 @@ public final class Reader extends Activity {
         String error;
     }
 
-    private long currentTranslationRevision() {
-        if (player == null || player.library == null) return -1;
+    long currentTranslationRevision() {
+        if (player == null || player.library() == null) return -1;
         try {
-            String value = player.library.meta("translation_revision");
+            String value = player.library().meta("translation_revision");
             return value == null ? 0 : Long.parseLong(value);
         } catch (RuntimeException ignored) {
             return -1;
         }
     }
 
-    private void resetPassageCache() {
+    void resetPassageCache() {
         passageCache.clear();
-        readerCacheBook = player != null && player.book != null ? player.book.id : -1;
-        readerCacheChapter = player != null && player.chapter != null ? player.chapter.id : -1;
+        readerCacheBook = player != null && player.book() != null ? player.book().id : -1;
+        readerCacheChapter = player != null && player.chapter() != null ? player.chapter().id : -1;
         readerCacheMode = playerMode();
         readerViewRevision = currentTranslationRevision();
     }
 
-    private void ensurePassageCacheKey() {
-        long bookId = player != null && player.book != null ? player.book.id : -1;
-        long chapterId = player != null && player.chapter != null ? player.chapter.id : -1;
+    void ensurePassageCacheKey() {
+        long bookId = player != null && player.book() != null ? player.book().id : -1;
+        long chapterId = player != null && player.chapter() != null ? player.chapter().id : -1;
         String mode = playerMode();
         if (bookId != readerCacheBook || chapterId != readerCacheChapter || !mode.equals(readerCacheMode)) {
             passageCache.clear();
@@ -2202,7 +1747,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private boolean refreshPassageRevision() {
+    boolean refreshPassageRevision() {
         long revision = currentTranslationRevision();
         boolean changed = revision != readerViewRevision;
         if (changed) {
@@ -2211,7 +1756,7 @@ public final class Reader extends Activity {
         }
         if (!changed && readerNeedsTranslation && adapterShowsCurrentChapter()
                 && player != null && passageCount() > 0) {
-            int passage = Math.max(0, Math.min(player.passageIndex, passageCount() - 1));
+            int passage = Math.max(0, Math.min(player.passageIndex(), passageCount() - 1));
             String liveError = safePassageError(passage);
             CachedPassage cached = passageCache.get(passage);
             String cachedError = cached == null ? null : cached.error;
@@ -2224,7 +1769,7 @@ public final class Reader extends Activity {
         return changed;
     }
 
-    private CachedPassage cachedPassage(int passage) {
+    CachedPassage cachedPassage(int passage) {
         ensurePassageCacheKey();
         CachedPassage cached = passageCache.get(passage);
         if (cached != null) return cached;
@@ -2240,8 +1785,8 @@ public final class Reader extends Activity {
         if (adapterShowsCurrentChapter()) {
             if (!Reading.ORIGINAL.equals(mode)) {
                 try {
-                    if (!player.translator.sameLanguage(player.book, player.chapter, passage))
-                        translation = player.translator.existing(player.book, player.chapter, passage);
+                    if (!player.translator().sameLanguage(player.book(), player.chapter(), passage))
+                        translation = player.translator().existing(player.book(), player.chapter(), passage);
                 } catch (RuntimeException ignored) {
                     translation = null;
                 }
@@ -2261,24 +1806,24 @@ public final class Reader extends Activity {
         return result;
     }
 
-    private Reading.View adapterPassageView(int passage) {
+    Reading.View adapterPassageView(int passage) {
         return cachedPassage(passage).view;
     }
 
-    private String safePassageError(int passage) {
+    String safePassageError(int passage) {
         if (player == null || passage < 0) return null;
         String error = player.passageError(passage);
         return error == null || error.isEmpty() ? null : error;
     }
 
-    private String passageSignature(Reading.View view, String error, boolean fallback) {
+    String passageSignature(Reading.View view, String error, boolean fallback) {
         String text = view == null || view.text == null ? "" : view.text;
         boolean translated = view != null && view.translated;
         return text.hashCode() + "|" + text.length() + "|" + translated + "|" + fallback + "|"
                 + (error == null ? "" : error);
     }
 
-    private void buildReader() {
+    void buildReader() {
         readerAutoFollow = getSharedPreferences("ui", 0).getBoolean("autoFollow", true);
         handler.removeCallbacks(readerRefresh);
         readerRefreshScheduled = false;
@@ -2293,11 +1838,11 @@ public final class Reader extends Activity {
         readerDock = null;
         readerBookLabel = null;
         readerBookmark = null;
-        if (player == null || player.book == null) {
+        if (player == null || player.book() == null) {
             addRoot(messagePage("Đang mở sách…"));
             return;
         }
-        if (player.chapter == null) {
+        if (player.chapter() == null) {
             addRoot(messagePage("Đang mở chương…"));
             return;
         }
@@ -2309,22 +1854,22 @@ public final class Reader extends Activity {
         applySystemBarAppearance(readerLightTheme());
         content.setBackgroundColor(background);
         readerChromeHidden = false;
-        readerBookId = player.book.id;
-        readerChapterId = player.chapter.id;
-        readerChapterCount = player.chapters == null ? 0 : player.chapters.size();
+        readerBookId = player.book().id;
+        readerChapterId = player.chapter().id;
+        readerChapterCount = player.chapters() == null ? 0 : player.chapters().size();
         readerPassageCount = passageCount();
         readerMode = playerMode();
         readerNeedsTranslation = player.needsTranslation();
         resetPassageCache();
-        readerPassageIndex = player.passageIndex;
-        readerSentenceIndex = player.sentenceIndex;
-        readerStatusText = player.status == null ? "" : player.status;
+        readerPassageIndex = player.passageIndex();
+        readerSentenceIndex = player.sentenceIndex();
+        readerStatusText = player.status() == null ? "" : player.status();
         readerVisibleRefreshAt = 0;
         readerRetryAt = 0;
         readerCurrentSignature = "";
         readerScrollState = AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
         readerDeferredUpdate = false;
-        readerPlaybackActive = player.playing && !player.paused;
+        readerPlaybackActive = player.playing() && !player.paused();
         final boolean suppressSaved = readerRestoreSuppressed;
         readerRestoreSuppressed = false;
         LinearLayout page = Ui.column(this);
@@ -2337,7 +1882,7 @@ public final class Reader extends Activity {
         bar.setMinimumHeight(Ui.dp(this, 58));
         bar.setPadding(Ui.dp(this, 8), insetTop + Ui.dp(this, 4), Ui.dp(this, 8), 0);
         bar.addView(Ui.icon(this, R.drawable.arrow, "Quay lại", readerInk, 48, v -> show(readerOrigin)));
-        TextView title = Ui.text(this, shortBookTitle(player.book), 16, readerInk);
+        TextView title = Ui.text(this, shortBookTitle(player.book()), 16, readerInk);
         readerBookLabel = title;
         title.setTypeface(Ui.sans(this, 720));
         title.setGravity(Gravity.CENTER);
@@ -2404,7 +1949,7 @@ public final class Reader extends Activity {
         readerListPadRight = 0;
         readerListClipToPadding = false;
         readerAdapter = new ReaderAdapter();
-        readerAdapter.setPassages(player.book.id, player.chapter.id, player.passages);
+        readerAdapter.setPassages(player.book().id, player.chapter().id, player.passages());
         list.setAdapter(readerAdapter);
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
@@ -2515,7 +2060,7 @@ public final class Reader extends Activity {
         voiceHost.addView(chevron, chevronParams);
         toolRow.addView(voiceHost, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        TextView speed = Ui.text(this, Ui.speed(player.speed), 13, accent);
+        TextView speed = Ui.text(this, Ui.speed(player.speed()), 13, accent);
         speed.setTypeface(Ui.sans(this, 700));
         speed.setGravity(Gravity.CENTER);
         speed.setSingleLine(true);
@@ -2525,7 +2070,7 @@ public final class Reader extends Activity {
         speed.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
         speed.setFocusable(true);
         speed.setOnClickListener(v -> speedDialog());
-        speed.setContentDescription("Tốc độ đọc " + Ui.speed(player.speed));
+        speed.setContentDescription("Tốc độ đọc " + Ui.speed(player.speed()));
         toolRow.addView(speed);
 
         toolRow.addView(Ui.icon(this, R.drawable.text, "Chữ và giao diện", readerInk, 48,
@@ -2607,14 +2152,14 @@ public final class Reader extends Activity {
         clearSavedReaderAnchor();
         readerFollow = suppressSaved ? true : !savedSuspended;
         updateReaderReturnButton();
-        if (player.passageIndex >= 0 && player.passageIndex < passageCount()) {
+        if (player.passageIndex() >= 0 && player.passageIndex() < passageCount()) {
             readerCurrentSignature = currentPassageSignature(readerMode, readerNeedsTranslation);
         }
         whenReaderLaidOut(list, () -> {
-            if (readerList != list || screen != READER || player == null || player.book == null
-                    || player.chapter == null) return;
-            boolean restored = !suppressSaved && savedBook == player.book.id
-                    && savedChapter == player.chapter.id && savedPos >= 0 && readerAdapter != null;
+            if (readerList != list || screen != READER || player == null || player.book() == null
+                    || player.chapter() == null) return;
+            boolean restored = !suppressSaved && savedBook == player.book().id
+                    && savedChapter == player.chapter().id && savedPos >= 0 && readerAdapter != null;
             if (restored) {
                 readerFollow = !savedSuspended;
                 int pos = Math.max(0, Math.min(savedPos, Math.max(0, readerAdapter.getCount() - 1)));
@@ -2630,7 +2175,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private View readerHeaderView(View convertView) {
+    View readerHeaderView(View convertView) {
         ReaderHeaderHolder holder;
         if (convertView != null && convertView.getTag() instanceof ReaderHeaderHolder) {
             holder = (ReaderHeaderHolder) convertView.getTag();
@@ -2675,7 +2220,7 @@ public final class Reader extends Activity {
             root.setTag(holder);
             convertView = root;
         }
-        holder.chapter.setText(player != null && player.chapter != null ? player.chapter.title : "");
+        holder.chapter.setText(player != null && player.chapter() != null ? player.chapter().title : "");
         holder.chapter.setTextColor(readerInk);
         String status = readerStatusText == null ? "" : readerStatusText;
         holder.status.setText(status);
@@ -2686,10 +2231,10 @@ public final class Reader extends Activity {
     }
 
     /** Explains why a translated mode shows the original, and offers to translate without playing. */
-    private void bindTranslationBanner(ReaderHeaderHolder holder) {
+    void bindTranslationBanner(ReaderHeaderHolder holder) {
         boolean translating = player != null && player.translatingChapter();
         double[] gap = !translating && player != null && readerNeedsTranslation
-                && !(player.playing && !player.paused) ? player.chapterTranslationGap() : null;
+                && !(player.playing() && !player.paused()) ? player.chapterTranslationGap() : null;
         if (!translating && (gap == null || gap[0] < 1)) {
             holder.banner.setVisibility(View.GONE);
             return;
@@ -2701,7 +2246,7 @@ public final class Reader extends Activity {
         holder.banner.setVisibility(View.VISIBLE);
     }
 
-    private View readerFooterView(View convertView) {
+    View readerFooterView(View convertView) {
         ReaderFooterHolder holder;
         if (convertView != null && convertView instanceof LinearLayout
                 && convertView.getTag() instanceof ReaderFooterHolder) {
@@ -2742,8 +2287,8 @@ public final class Reader extends Activity {
             root.setTag(holder);
             convertView = root;
         }
-        int index = player == null ? -1 : player.chapterIndex;
-        List<Library.ChapterRow> chapters = player == null ? null : player.chapters;
+        int index = player == null ? -1 : player.chapterIndex();
+        List<Library.ChapterRow> chapters = player == null ? null : player.chapters();
         boolean hasNext = readerHasNextChapter();
         String nextTitle = hasNext && chapters != null && index + 1 < chapters.size()
                 ? chapterDisplay(chapters.get(index + 1).title) : "";
@@ -2760,13 +2305,13 @@ public final class Reader extends Activity {
     }
 
     /** True when another chapter is stored, or the web source can import one. */
-    private boolean readerHasNextChapter() {
-        if (player == null || player.book == null || player.chapters == null) return false;
-        if (player.chapterIndex + 1 < player.chapters.size()) return true;
-        return !player.library.nextUrl(player.book.id).isEmpty();
+    boolean readerHasNextChapter() {
+        if (player == null || player.book() == null || player.chapters() == null) return false;
+        if (player.chapterIndex() + 1 < player.chapters().size()) return true;
+        return !player.library().nextUrl(player.book().id).isEmpty();
     }
 
-    private TextView readerActionButton(String label, Runnable action) {
+    TextView readerActionButton(String label, Runnable action) {
         TextView button = Ui.text(this, label, 13.5f, readerInk);
         button.setTypeface(Ui.sans(this, 720));
         button.setGravity(Gravity.CENTER);
@@ -2781,7 +2326,7 @@ public final class Reader extends Activity {
         return button;
     }
 
-    private View readerPassageView(int passage, View convertView) {
+    View readerPassageView(int passage, View convertView) {
         PassageHolder holder;
         if (convertView != null && convertView.getTag() instanceof PassageHolder) {
             holder = (PassageHolder) convertView.getTag();
@@ -2901,9 +2446,9 @@ public final class Reader extends Activity {
     }
 
     /** Darker peach that keeps the play button and progress fill readable on the light reader themes. */
-    private static final int LIGHT_ACCENT = 0xffc9772f;
+    static final int LIGHT_ACCENT = 0xffc9772f;
 
-    private View readerSeekControl(int seconds, boolean forward, int color, Runnable action) {
+    View readerSeekControl(int seconds, boolean forward, int color, Runnable action) {
         FrameLayout host = new FrameLayout(this);
         SeekControl control = new SeekControl(this, seconds, forward, color, v -> action.run());
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
@@ -2921,7 +2466,7 @@ public final class Reader extends Activity {
         return host;
     }
 
-    private GradientDrawable readerWarningBackground() {
+    GradientDrawable readerWarningBackground() {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(readerLightTheme() ? 0xfffbeee2 : 0xff2a2220);
         drawable.setCornerRadius(Ui.dp(this, 16));
@@ -2929,18 +2474,8 @@ public final class Reader extends Activity {
         return drawable;
     }
 
-    private View mixDivider() {
-        View divider = new View(this);
-        divider.setBackgroundColor(0xff3b393f);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        params.topMargin = Ui.dp(this, 12);
-        params.bottomMargin = Ui.dp(this, 12);
-        divider.setLayoutParams(params);
-        return divider;
-    }
 
-    private int offsetAt(TextView text, float x, float y) {
+    int offsetAt(TextView text, float x, float y) {
         Layout layout = text.getLayout();
         if (layout == null || layout.getLineCount() <= 0) return 0;
         int line = layout.getLineForVertical((int) Math.max(0, y - text.getTotalPaddingTop()));
@@ -2949,14 +2484,14 @@ public final class Reader extends Activity {
         return Math.max(0, Math.min(text.length(), offset));
     }
 
-    private void setReaderMode(int mode) {
+    void setReaderMode(int mode) {
         if (player == null) return;
         String chosen = mode == 0 ? Reading.ORIGINAL : mode == 1 ? Reading.VIETNAMESE : Reading.BILINGUAL;
         if (!chosen.equals(playerMode())) player.setMode(chosen);
         updateReader();
     }
 
-    private int themeBackground(int theme) {
+    int themeBackground(int theme) {
         switch (theme) {
             case Ui.THEME_AMOLED: return 0xff000000;
             case Ui.THEME_LIGHT: return 0xfff7f2e7;
@@ -2965,23 +2500,23 @@ public final class Reader extends Activity {
         }
     }
 
-    private int themeText(int theme) {
+    int themeText(int theme) {
         return theme == Ui.THEME_LIGHT || theme == Ui.THEME_SEPIA ? 0xff201d18 : 0xfff2f0fa;
     }
 
-    private int highlightColor() {
+    int highlightColor() {
         return readerLightTheme() ? 0xff8a5a12 : 0xffffbf94;
     }
 
-    private float readingSize() {
+    float readingSize() {
         return getSharedPreferences("ui", 0).getFloat("font", 18f);
     }
 
-    private float lineSpacing() {
+    float lineSpacing() {
         return getSharedPreferences("ui", 0).getFloat("spacing", 1.25f);
     }
 
-    private void updateReaderTabs() {
+    void updateReaderTabs() {
         int mode = Reading.BILINGUAL.equals(readerMode) ? 2 : Reading.VIETNAMESE.equals(readerMode) ? 1 : 0;
         boolean light = readerLightTheme();
         for (int i = 0; i < readerModeTabs.length; i++) {
@@ -3000,33 +2535,33 @@ public final class Reader extends Activity {
         }
     }
 
-    private void updateReader() {
+    void updateReader() {
         if (readerList == null || readerAdapter == null || player == null || screen != READER) return;
-        if (player.book == null || player.chapter == null) return;
-        if (readerBookLabel != null) readerBookLabel.setText(shortBookTitle(player.book));
-        List<String> currentPassages = player.passages == null ? Collections.emptyList() : player.passages;
+        if (player.book() == null || player.chapter() == null) return;
+        if (readerBookLabel != null) readerBookLabel.setText(shortBookTitle(player.book()));
+        List<String> currentPassages = player.passages() == null ? Collections.emptyList() : player.passages();
         String mode = playerMode();
         boolean needs = player.needsTranslation();
         float size = readingSize();
         float spacing = lineSpacing();
-        String status = player.status == null ? "" : player.status;
-        int chapters = player.chapters == null ? 0 : player.chapters.size();
-        boolean chapterChanged = readerBookId != player.book.id || readerChapterId != player.chapter.id
+        String status = player.status() == null ? "" : player.status();
+        int chapters = player.chapters() == null ? 0 : player.chapters().size();
+        boolean chapterChanged = readerBookId != player.book().id || readerChapterId != player.chapter().id
                 || readerPassageCount != currentPassages.size()
                 || readerAdapter.sourceList != currentPassages;
         boolean styleChanged = !mode.equals(readerMode) || size != readerFontSize
                 || spacing != readerLineSpacing || needs != readerNeedsTranslation;
-        boolean highlightChanged = readerPassageIndex != player.passageIndex
-                || readerSentenceIndex != player.sentenceIndex;
+        boolean highlightChanged = readerPassageIndex != player.passageIndex()
+                || readerSentenceIndex != player.sentenceIndex();
         boolean statusChanged = !status.equals(readerStatusText);
         boolean chaptersChanged = chapters != readerChapterCount;
         long now = System.currentTimeMillis();
-        boolean active = player.playing && !player.paused;
+        boolean active = player.playing() && !player.paused();
         boolean playbackStarted = active && !readerPlaybackActive;
         readerPlaybackActive = active;
         boolean retryRecent = now - readerRetryAt < READER_RETRY_REFRESH_MS;
         boolean refreshVisible = retryRecent || now - readerVisibleRefreshAt >= READER_VISIBLE_REFRESH_MS;
-        if (player.passageIndex != readerBookmarkPassage) updateBookmarkIcon();
+        if (player.passageIndex() != readerBookmarkPassage) updateBookmarkIcon();
         boolean scrolling = readerScrollState != AbsListView.OnScrollListener.SCROLL_STATE_IDLE;
         if (scrolling && !chapterChanged) {
             readerDeferredUpdate = true;
@@ -3034,18 +2569,18 @@ public final class Reader extends Activity {
             readerDeferredUpdate = false;
             readerStatusText = status;
             readerChapterCount = chapters;
-            readerBookId = player.book.id;
-            readerChapterId = player.chapter.id;
+            readerBookId = player.book().id;
+            readerChapterId = player.chapter().id;
             readerPassageCount = currentPassages.size();
             readerMode = mode;
             readerNeedsTranslation = needs;
             readerFontSize = size;
             readerLineSpacing = spacing;
             updateReaderTabs();
-            readerPassageIndex = player.passageIndex;
-            readerSentenceIndex = player.sentenceIndex;
+            readerPassageIndex = player.passageIndex();
+            readerSentenceIndex = player.sentenceIndex();
             readerVisibleRefreshAt = now;
-            readerAdapter.setPassages(player.book.id, player.chapter.id, currentPassages);
+            readerAdapter.setPassages(player.book().id, player.chapter().id, currentPassages);
             resetPassageCache();
             readerCurrentSignature = currentPassageSignature(mode, needs);
             updateReaderReturnButton();
@@ -3071,8 +2606,8 @@ public final class Reader extends Activity {
                 followAnimate = false;
             }
             if (highlightChanged) {
-                readerPassageIndex = player.passageIndex;
-                readerSentenceIndex = player.sentenceIndex;
+                readerPassageIndex = player.passageIndex();
+                readerSentenceIndex = player.sentenceIndex();
                 followAfter = followAfter || readerFollow;
                 followAnimate = true;
             }
@@ -3108,7 +2643,7 @@ public final class Reader extends Activity {
             } else {
                 if (highlightChanged) {
                     updatePassageRow(previousPassage);
-                    if (previousPassage != player.passageIndex) updatePassageRow(player.passageIndex);
+                    if (previousPassage != player.passageIndex()) updatePassageRow(player.passageIndex());
                 }
                 if (statusChanged) refreshHeaderIfVisible();
             }
@@ -3147,7 +2682,7 @@ public final class Reader extends Activity {
                 dock.elapsed.setTextColor(muted);
             }
             if (dock.speed != null) {
-                String speed = Ui.speed(player.speed);
+                String speed = Ui.speed(player.speed());
                 dock.speed.setText(speed);
                 dock.speed.setTextColor(highlightColor());
                 dock.speed.setContentDescription("Tốc độ đọc " + speed);
@@ -3163,7 +2698,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private void scheduleReaderRefresh(long now) {
+    void scheduleReaderRefresh(long now) {
         if (readerRefreshScheduled) return;
         long elapsed = now - readerVisibleRefreshAt;
         long delay = Math.max(1L, READER_VISIBLE_REFRESH_MS - elapsed);
@@ -3171,9 +2706,9 @@ public final class Reader extends Activity {
         handler.postDelayed(readerRefresh, delay);
     }
 
-    private String currentPassageSignature(String mode, boolean needs) {
+    String currentPassageSignature(String mode, boolean needs) {
         if (player == null || passageCount() <= 0) return "";
-        int passage = Math.max(0, Math.min(player.passageIndex, passageCount() - 1));
+        int passage = Math.max(0, Math.min(player.passageIndex(), passageCount() - 1));
         CachedPassage cached = readerAdapter != null ? cachedPassage(passage) : null;
         Reading.View view = cached != null ? cached.view : safePassageView(passage);
         boolean fallback = Reading.originalFallback(view, mode, needs);
@@ -3181,19 +2716,19 @@ public final class Reader extends Activity {
         return passageSignature(view, error, fallback);
     }
 
-    private void invalidateReaderContent() {
+    void invalidateReaderContent() {
         passageCache.clear();
         readerVisibleRefreshAt = 0;
         if (screen == READER && readerList != null) updateReader();
     }
 
-    private void updatePassageRow(int passage) {
+    void updatePassageRow(int passage) {
         if (readerAdapter == null || passage < 0 || passage >= passageCount()) return;
         View child = passageChild(passage);
         if (child != null) readerPassageView(passage, child);
     }
 
-    private boolean visiblePassageContentChanged() {
+    boolean visiblePassageContentChanged() {
         if (readerList == null || player == null) return false;
         String mode = readerMode;
         boolean needs = readerNeedsTranslation;
@@ -3212,19 +2747,19 @@ public final class Reader extends Activity {
         return false;
     }
 
-    private void refreshHeaderIfVisible() {
+    void refreshHeaderIfVisible() {
         if (readerList == null || readerList.getChildCount() == 0) return;
         if (readerList.getFirstVisiblePosition() != 0) return;
         View child = readerList.getChildAt(0);
         if (child == null || !(child.getTag() instanceof ReaderHeaderHolder)) return;
         ReaderHeaderHolder holder = (ReaderHeaderHolder) child.getTag();
-        holder.chapter.setText(player != null && player.chapter != null ? player.chapter.title : "");
+        holder.chapter.setText(player != null && player.chapter() != null ? player.chapter().title : "");
         String status = readerStatusText == null ? "" : readerStatusText;
         holder.status.setText(status);
         holder.status.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    private CharSequence styled(Reading.View view, int highlightSentence, boolean originalFallback) {
+    CharSequence styled(Reading.View view, int highlightSentence, boolean originalFallback) {
         String text = view.text == null ? "" : view.text;
         SpannableString span = new SpannableString(text);
         boolean bilingual = Reading.BILINGUAL.equals(playerMode()) && view.translated;
@@ -3255,7 +2790,7 @@ public final class Reader extends Activity {
         return span;
     }
 
-    private void suspendReaderFollow() {
+    void suspendReaderFollow() {
         if (!readerFollow) {
             cancelReaderScroll();
             return;
@@ -3267,39 +2802,39 @@ public final class Reader extends Activity {
         updateReaderReturnButton();
     }
 
-    private void enableReaderFollow(boolean animate) {
+    void enableReaderFollow(boolean animate) {
         if (screen != READER || readerList == null || player == null) return;
         readerFollow = true;
         updateReaderReturnButton();
         requestReaderFollow(animate);
     }
 
-    private void returnToCurrent() {
+    void returnToCurrent() {
         if (player == null || readerList == null) return;
         enableReaderFollow(true);
     }
 
-    private void toggleReaderPlayback() {
+    void toggleReaderPlayback() {
         if (player == null) return;
-        boolean wasActive = player.playing && !player.paused;
+        boolean wasActive = player.playing() && !player.paused();
         player.toggle();
-        if (!wasActive && player.playing && !player.paused) enableReaderFollow(true);
+        if (!wasActive && player.playing() && !player.paused()) enableReaderFollow(true);
     }
 
-    private void explicitReaderTransport(Runnable action) {
+    void explicitReaderTransport(Runnable action) {
         if (player == null) return;
         action.run();
         enableReaderFollow(true);
     }
 
-    private void updateReaderReturnButton() {
+    void updateReaderReturnButton() {
         if (readerReturn == null) return;
         boolean show = (!readerAutoFollow || !readerFollow) && player != null
-                && player.book != null && player.chapter != null;
+                && player.book() != null && player.chapter() != null;
         readerReturn.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
-    private void toggleReaderChrome() {
+    void toggleReaderChrome() {
         if (screen != READER || readerList == null) return;
         int[] anchor = readerAutoFollow && readerFollow ? null : captureReaderAnchor();
         readerChromeHidden = !readerChromeHidden;
@@ -3312,7 +2847,7 @@ public final class Reader extends Activity {
         else restoreReaderAnchor(anchor);
     }
 
-    private void applyReaderInsets() {
+    void applyReaderInsets() {
         if (readerList == null) return;
         int top = readerChromeHidden ? insetTop : 0;
         int bottom = readerChromeHidden ? insetBottom : 0;
@@ -3336,7 +2871,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private int[] captureReaderAnchor() {
+    int[] captureReaderAnchor() {
         if (readerList == null || readerAdapter == null || readerList.getChildCount() == 0) return null;
         int first = readerList.getFirstVisiblePosition();
         View child = readerList.getChildAt(0);
@@ -3344,7 +2879,7 @@ public final class Reader extends Activity {
         return new int[]{first, child.getTop() - readerList.getPaddingTop()};
     }
 
-    private void restoreReaderAnchor(int[] anchor) {
+    void restoreReaderAnchor(int[] anchor) {
         if (anchor == null || readerList == null || readerAdapter == null) return;
         int count = readerAdapter.getCount();
         if (count <= 0) return;
@@ -3352,20 +2887,20 @@ public final class Reader extends Activity {
         readerList.setSelectionFromTop(pos, anchor[1]);
     }
 
-    private void captureSavedReaderAnchor() {
-        if (player == null || player.book == null || player.chapter == null || readerList == null) {
+    void captureSavedReaderAnchor() {
+        if (player == null || player.book() == null || player.chapter() == null || readerList == null) {
             savedAnchorPos = -1;
             return;
         }
         int[] anchor = captureReaderAnchor();
-        savedAnchorBook = player.book.id;
-        savedAnchorChapter = player.chapter.id;
+        savedAnchorBook = player.book().id;
+        savedAnchorChapter = player.chapter().id;
         savedAnchorPos = anchor == null ? -1 : anchor[0];
         savedAnchorTop = anchor == null ? 0 : anchor[1];
         savedFollowSuspended = !readerFollow;
     }
 
-    private void clearSavedReaderAnchor() {
+    void clearSavedReaderAnchor() {
         savedAnchorBook = -1;
         savedAnchorChapter = -1;
         savedAnchorPos = -1;
@@ -3373,7 +2908,7 @@ public final class Reader extends Activity {
         savedFollowSuspended = false;
     }
 
-    private void whenReaderLaidOut(View view, Runnable action) {
+    void whenReaderLaidOut(View view, Runnable action) {
         if (view == null) return;
         final ViewTreeObserver observer = view.getViewTreeObserver();
         if (!observer.isAlive()) {
@@ -3398,7 +2933,7 @@ public final class Reader extends Activity {
      * Every request bumps the token so stale layout callbacks and scroll animations cannot move
      * the list after a newer target, a manual drag or leaving the reader.
      */
-    private void requestReaderFollow(final boolean animate) {
+    void requestReaderFollow(final boolean animate) {
         if (!readerFollow || screen != READER || readerList == null || readerAdapter == null
                 || player == null) return;
         final int token = ++readerFollowToken;
@@ -3412,22 +2947,22 @@ public final class Reader extends Activity {
         });
     }
 
-    private void cancelReaderScroll() {
+    void cancelReaderScroll() {
         readerScrollToken++;
     }
 
-    private void followCurrentNow(boolean animate) {
+    void followCurrentNow(boolean animate) {
         if (!readerFollow || screen != READER || player == null || readerList == null
                 || readerAdapter == null) return;
-        int passage = player.passageIndex;
-        int sentence = player.sentenceIndex;
+        int passage = player.passageIndex();
+        int sentence = player.sentenceIndex();
         if (passage < 0 || passage >= passageCount()) return;
         cancelReaderScroll();
         if (adjustToSentence(passage, sentence, animate)) return;
         ensurePassageVisibleNow(passage, sentence);
     }
 
-    private View passageChild(int passage) {
+    View passageChild(int passage) {
         if (readerList == null) return null;
         int index = (passage + 1) - readerList.getFirstVisiblePosition();
         if (index < 0 || index >= readerList.getChildCount()) return null;
@@ -3438,7 +2973,7 @@ public final class Reader extends Activity {
     }
 
     /** Visible reading band inside the list, kept clear of padding and the controls around it. */
-    private int[] visibleReadingBand() {
+    int[] visibleReadingBand() {
         if (readerList == null) return null;
         int height = readerList.getHeight();
         if (height <= 0) return null;
@@ -3457,7 +2992,7 @@ public final class Reader extends Activity {
      * Bounds of the followed sentence inside one rendered passage item, including every line of
      * a multi-line sentence. Coordinates are relative to the passage item's top.
      */
-    private int[] sentenceBounds(View passageView, int passage, int sentence) {
+    int[] sentenceBounds(View passageView, int passage, int sentence) {
         if (passageView == null || !(passageView.getTag() instanceof PassageHolder)) return null;
         PassageHolder holder = (PassageHolder) passageView.getTag();
         Reading.View view = holder.view != null ? holder.view : safePassageView(passage);
@@ -3475,7 +3010,7 @@ public final class Reader extends Activity {
         return new int[]{textTop + layout.getLineTop(firstLine), textTop + layout.getLineBottom(lastLine)};
     }
 
-    private boolean adjustToSentence(int passage, int sentence, boolean animate) {
+    boolean adjustToSentence(int passage, int sentence, boolean animate) {
         if (readerList == null || player == null) return false;
         View child = passageChild(passage);
         if (child == null) return false;
@@ -3502,7 +3037,7 @@ public final class Reader extends Activity {
      * the exact offset that places the followed (translated) sentence inside the reading band.
      * This avoids ListView's intermediate passage-top jump and any layout callback race.
      */
-    private void ensurePassageVisibleNow(int passage, int sentence) {
+    void ensurePassageVisibleNow(int passage, int sentence) {
         if (readerList == null || readerAdapter == null || player == null) return;
         if (passage < 0 || passage >= passageCount()) return;
         int width = readerList.getWidth() - readerList.getPaddingLeft() - readerList.getPaddingRight();
@@ -3534,7 +3069,7 @@ public final class Reader extends Activity {
     }
 
     /** Short bounded programmatic scroll; cancellable by touch, new targets and leaving reader. */
-    private void animateReaderScrollBy(final int delta) {
+    void animateReaderScrollBy(final int delta) {
         if (readerList == null || delta == 0) return;
         cancelReaderScroll();
         final ListView list = readerList;
@@ -3561,7 +3096,7 @@ public final class Reader extends Activity {
         list.postOnAnimation(step);
     }
 
-    private void refreshScreen() {
+    void refreshScreen() {
         if (screen == READER) show(READER);
         else if (screen == PLAYER) show(PLAYER);
         else if (screen == SETTINGS) show(SETTINGS);
@@ -3570,8 +3105,8 @@ public final class Reader extends Activity {
 
     // ---------------------------------------------------------------------- player
 
-    private void buildPlayer() {
-        if (player == null || player.book == null) {
+    void buildPlayer() {
+        if (player == null || player.book() == null) {
             addRoot(messagePage("Chưa có nội dung đang phát."));
             return;
         }
@@ -3612,7 +3147,7 @@ public final class Reader extends Activity {
         int coverWidth = Math.min(Math.round(artBudget * 160f / 230f),
                 Math.min(190, Math.round(widthDp * 0.52f)));
         int coverHeight = Math.round(coverWidth * 230f / 160f);
-        View cover = Ui.cover(this, player.book, coverWidth, coverHeight, 8);
+        View cover = Ui.cover(this, player.book(), coverWidth, coverHeight, 8);
         LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(
                 Ui.dp(this, coverWidth), Ui.dp(this, coverHeight));
         coverParams.gravity = Gravity.CENTER_HORIZONTAL;
@@ -3631,7 +3166,7 @@ public final class Reader extends Activity {
         playerTitle.setEllipsize(TextUtils.TruncateAt.END);
         name.addView(playerTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         name.addView(Ui.icon(this, R.drawable.bookmark_outline, "Đánh dấu", Ui.MUTED, 48,
-                v -> addBookmark(player.passageIndex, player.sentenceIndex, false)));
+                v -> addBookmark(player.passageIndex(), player.sentenceIndex(), false)));
         page.addView(name);
 
         playerBook = Ui.text(this, "", 13, Ui.MUTED);
@@ -3691,7 +3226,7 @@ public final class Reader extends Activity {
         LinearLayout tools = Ui.row(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(0, Ui.dp(this, 10), 0, 0);
-        playerSpeedTool = tool(R.drawable.gauge, Ui.speed(player.speed), v -> speedDialog());
+        playerSpeedTool = tool(R.drawable.gauge, Ui.speed(player.speed()), v -> speedDialog());
         playerVoiceTool = tool(R.drawable.mic, "Giọng", v -> openSheet("narrator", PLAYER));
         playerMusicTool = tool(R.drawable.sound, "Âm thanh", v -> showSoundMix());
         playerTimerTool = tool(R.drawable.timer, "Hẹn giờ", v -> sleepDialog());
@@ -3711,7 +3246,7 @@ public final class Reader extends Activity {
         LinearLayout dockInner = Ui.column(this);
         dockInner.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20),
                 insetBottom + Ui.dp(this, 18));
-        playerMode = Ui.text(this, modeLabel(player.mode), 12, Ui.MUTED);
+        playerMode = Ui.text(this, modeLabel(player.mode()), 12, Ui.MUTED);
         playerMode.setGravity(Gravity.CENTER);
         playerMode.setPadding(0, 0, 0, Ui.dp(this, 6));
         dockInner.addView(playerMode);
@@ -3745,7 +3280,7 @@ public final class Reader extends Activity {
         loadWaveform();
     }
 
-    private Tool tool(int icon, String label, View.OnClickListener click) {
+    Tool tool(int icon, String label, View.OnClickListener click) {
         Tool holder = new Tool();
         holder.view = Ui.column(this);
         holder.view.setGravity(Gravity.CENTER);
@@ -3771,7 +3306,7 @@ public final class Reader extends Activity {
         return holder;
     }
 
-    private void setTool(Tool tool, String label, boolean active) {
+    void setTool(Tool tool, String label, boolean active) {
         if (tool == null) return;
         tool.label.setText(label);
         int color = active ? Ui.PEACH : 0xffd4cfd0;
@@ -3780,11 +3315,11 @@ public final class Reader extends Activity {
         tool.view.setContentDescription(label + (active ? ", đang bật" : ""));
     }
 
-    private void updatePlayer() {
-        if (playerTitle == null || player == null || player.book == null || screen != PLAYER) return;
-        playerTitle.setText(player.chapter == null ? player.book.title : chapterShort(player.chapterTitle()));
-        String author = player.book.author == null ? "" : player.book.author.trim();
-        String meta = shortBookTitle(player.book);
+    void updatePlayer() {
+        if (playerTitle == null || player == null || player.book() == null || screen != PLAYER) return;
+        playerTitle.setText(player.chapter() == null ? player.book().title : chapterShort(player.chapterTitle()));
+        String author = player.book().author == null ? "" : player.book().author.trim();
+        String meta = shortBookTitle(player.book());
         if (!author.isEmpty()) {
             meta += " · " + author;
         } else {
@@ -3792,10 +3327,10 @@ public final class Reader extends Activity {
             if (!part.isEmpty()) meta += " · " + part;
         }
         playerBook.setText(meta);
-        String status = player.status == null ? "" : player.status;
+        String status = player.status() == null ? "" : player.status();
         playerStatus.setText(status);
         playerStatus.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
-        boolean active = player.playing && !player.paused;
+        boolean active = player.playing() && !player.paused();
         playerPlay.setImageResource(active ? R.drawable.pause : R.drawable.play);
         playerPlay.setContentDescription(active ? "Tạm dừng" : "Phát");
         long position = player.chapterPositionMs();
@@ -3806,39 +3341,36 @@ public final class Reader extends Activity {
         playerRemaining.setContentDescription("Tổng thời lượng " + Ui.time(total));
         playerWave.setProgress((float) position / total);
         if (playerMode != null) {
-            playerMode.setText(modeLabel(player.mode));
-            playerMode.setContentDescription("Chế độ đọc: " + modeLabel(player.mode));
+            playerMode.setText(modeLabel(player.mode()));
+            playerMode.setContentDescription("Chế độ đọc: " + modeLabel(player.mode()));
         }
-        setTool(playerSpeedTool, Ui.speed(player.speed), false);
+        setTool(playerSpeedTool, Ui.speed(player.speed()), false);
         setTool(playerVoiceTool, "Giọng", false);
         setTool(playerMusicTool, "Âm thanh", player.musicTrackCount() > 0);
         setTool(playerTimerTool, sleepLabel(), player.sleepMinutes() > 0 || player.sleepAtChapterEnd());
         loadWaveform();
     }
 
-    private String sleepLabel() {
+    String sleepLabel() {
         if (player == null) return "Hẹn giờ";
         if (player.sleepAtChapterEnd()) return "Hết chương";
         if (player.sleepMinutes() > 0) return player.sleepMinutes() + " phút";
         return "Hẹn giờ";
     }
 
-    private String modeLabel(String mode) {
+    String modeLabel(String mode) {
         if (Reading.BILINGUAL.equals(mode)) return "Song ngữ";
         if (Reading.ORIGINAL.equals(mode)) return "Gốc";
         return targetLabel();
     }
 
-    private String targetLabel() {
-        if (player == null || player.book == null) return "Tiếng Việt";
-        return targetLanguageLabel(Language.target(player.library.settings(player.book)));
+    String targetLabel() {
+        if (player == null || player.book() == null) return "Tiếng Việt";
+        return targetLanguageLabel(Language.target(player.library().settings(player.book())));
     }
 
-    private static String targetLanguageLabel(String code) {
-        return ReaderFormat.targetLanguageLabel(code);
-    }
 
-    private void openReadAlong() {
+    void openReadAlong() {
         if (player == null) return;
         // Reader navigation must not change the narration language or restart playback.
         clearSavedReaderAnchor();
@@ -3847,14 +3379,14 @@ public final class Reader extends Activity {
         returnToCurrent();
     }
 
-    private void loadWaveform() {
-        if (player == null || player.chapter == null || player.library == null || waveLoading) return;
-        Library.ChapterRow chapter = player.chapter;
-        int count = player.library.chapterAudioCount(chapter.id);
+    void loadWaveform() {
+        if (player == null || player.chapter() == null || player.library() == null || waveLoading) return;
+        Library.ChapterRow chapter = player.chapter();
+        int count = player.library().chapterAudioCount(chapter.id);
         final long chapterId = chapter.id;
         if (waveChapterId == chapterId && waveAudioCount == count) return;
         waveLoading = true;
-        final Library lib = player.library;
+        final Library lib = player.library();
         io(() -> {
             float[] levels = new float[0];
             boolean loadedOk = false;
@@ -3878,7 +3410,7 @@ public final class Reader extends Activity {
                         waveAudioCount = count;
                     }
                     if (screen == PLAYER && playerWave != null && player != null
-                            && player.chapter != null && player.chapter.id == chapterId) {
+                            && player.chapter() != null && player.chapter().id == chapterId) {
                         playerWave.setLevels(loaded);
                         long position = player.chapterPositionMs();
                         playerWave.setProgress((float) position / Math.max(1, player.chapterDurationMs()));
@@ -3890,14 +3422,14 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------- sound mix
 
-    private void showSoundMix() {
-        if (player == null || player.book == null) {
+    void showSoundMix() {
+        if (player == null || player.book() == null) {
             Ui.toast(this, "Mở một cuốn sách để trộn âm thanh nền.");
             return;
         }
         if (soundDialog != null) soundDialog.dismiss();
-        Library lib = player.library;
-        JSONObject settings = lib.settings(player.book);
+        Library lib = player.library();
+        JSONObject settings = lib.settings(player.book());
         List<String> playlist = new ArrayList<>();
         JSONArray array = settings.optJSONArray("music");
         if (array != null) for (int i = 0; i < array.length(); i++) playlist.add(array.optString(i));
@@ -4079,10 +3611,10 @@ public final class Reader extends Activity {
         soundDialog = Ui.sheet(this, "Trộn âm thanh", body);
     }
 
-    private void addMusicUris(List<Uri> uris) {
-        if (player == null || player.book == null || player.library == null) return;
-        Library.BookRow book = player.book;
-        JSONObject settings = player.library.settings(book);
+    void addMusicUris(List<Uri> uris) {
+        if (player == null || player.book() == null || player.library() == null) return;
+        Library.BookRow book = player.book();
+        JSONObject settings = player.library().settings(book);
         List<String> values = new ArrayList<>();
         JSONArray array = settings.optJSONArray("music");
         if (array != null) for (int i = 0; i < array.length(); i++) values.add(array.optString(i));
@@ -4099,7 +3631,7 @@ public final class Reader extends Activity {
         }, 350);
     }
 
-    private static SeekBar.OnSeekBarChangeListener mixerVolumeListener(TextView label,
+    static SeekBar.OnSeekBarChangeListener mixerVolumeListener(TextView label,
                                                                        java.util.function.IntConsumer commit) {
         return new SeekBar.OnSeekBarChangeListener() {
             private boolean dragging;
@@ -4123,7 +3655,7 @@ public final class Reader extends Activity {
         };
     }
 
-    private void chooseBuiltinMusic(List<String> playlist, java.util.function.Consumer<List<String>> save) {
+    void chooseBuiltinMusic(List<String> playlist, java.util.function.Consumer<List<String>> save) {
         final AlertDialog[] dialog = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
         boolean[] selected = new boolean[BuiltinMusic.TRACKS.length];
@@ -4149,7 +3681,7 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------- downloads
 
-    private void buildDownloads() {
+    void buildDownloads() {
         Library lib = library();
         if (lib == null) {
             addRoot(messagePage("Đang khởi động…"));
@@ -4220,9 +3752,9 @@ public final class Reader extends Activity {
         refreshDownloads();
     }
 
-    private void refreshDownloads() {
+    void refreshDownloads() {
         if (downloadsJobs == null || player == null || screen != DOWNLOADS) return;
-        Library lib = player.library;
+        Library lib = player.library();
         if (lib == null) return;
         List<Library.JobRow> jobs = lib.jobs();
         List<Library.JobRow> active = new ArrayList<>();
@@ -4328,7 +3860,7 @@ public final class Reader extends Activity {
         }
     }
 
-    private void loadDownloadsMetadata(Library lib, List<Library.BookRow> offline,
+    void loadDownloadsMetadata(Library lib, List<Library.BookRow> offline,
                                        List<Library.BookRow> allBooks, int token) {
         for (Library.BookRow book : offline) {
             if (token != downloadsMetaToken) return;
@@ -4387,7 +3919,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private View downloadHeading(String label) {
+    View downloadHeading(String label) {
         TextView heading = Ui.text(this, label, 13.5f, Ui.PEACH);
         heading.setTypeface(Ui.sans(this, 720));
         heading.setLetterSpacing(0.01f);
@@ -4395,14 +3927,14 @@ public final class Reader extends Activity {
         return heading;
     }
 
-    private View downloadEmpty(String message) {
+    View downloadEmpty(String message) {
         TextView empty = Ui.text(this, message, 14, Ui.MUTED);
         empty.setLineSpacing(0, 1.15f);
         empty.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 14));
         return empty;
     }
 
-    private View downloadsRow(int icon, String label, String value, String sub, View.OnClickListener click) {
+    View downloadsRow(int icon, String label, String value, String sub, View.OnClickListener click) {
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(Ui.dp(this, 59));
@@ -4470,7 +4002,7 @@ public final class Reader extends Activity {
         String baseMeta;
     }
 
-    private void storageSheet(long used, long total, long free) {
+    void storageSheet(long used, long total, long free) {
         final AlertDialog[] sheet = new AlertDialog[1];
         LinearLayout body = Ui.column(this);
         TextView summary = Ui.text(this, "Thư viện đang dùng " + Ui.size(used) + " · Còn trống " + Ui.size(free),
@@ -4507,7 +4039,7 @@ public final class Reader extends Activity {
         sheet[0] = Ui.sheet(this, "Bộ nhớ và sao lưu", body);
     }
 
-    private View downloadCard(Library lib, Library.JobRow job) {
+    View downloadCard(Library lib, Library.JobRow job) {
         Library.BookRow book = lib.book(job.bookId);
         final String state = job.state == null ? "" : job.state;
         boolean resumable = "paused".equals(state) || "failed".equals(state);
@@ -4614,7 +4146,7 @@ public final class Reader extends Activity {
         return card;
     }
 
-    private void bindDownloadCard(DownloadCardHolder holder, Library.JobRow job) {
+    void bindDownloadCard(DownloadCardHolder holder, Library.JobRow job) {
         String state = job.state == null ? "" : job.state;
         boolean resumable = "paused".equals(state) || "failed".equals(state);
         int total = Math.max(1, job.total);
@@ -4636,7 +4168,7 @@ public final class Reader extends Activity {
         holder.action.setContentDescription(resumable ? "Tiếp tục tải" : "Tạm dừng tải");
     }
 
-    private View offlineCard(Library lib, Library.BookRow book) {
+    View offlineCard(Library lib, Library.BookRow book) {
         int contentW = Math.max(Ui.dp(this, 200), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40));
         int coverW = Math.max(Ui.dp(this, 76), Math.min(Ui.dp(this, 112), Math.round(contentW * 0.32f)));
         int coverH = Math.round(coverW / 0.695f);
@@ -4712,8 +4244,8 @@ public final class Reader extends Activity {
     }
 
     /** Frees a book's audio, or its translations plus the audio made from them; text stays. */
-    private void deleteDownloaded(Library.BookRow book, boolean audioOnly) {
-        if (player.book != null && player.book.id == book.id && player.playing && !player.paused) {
+    void deleteDownloaded(Library.BookRow book, boolean audioOnly) {
+        if (player.book() != null && player.book().id == book.id && player.playing() && !player.paused()) {
             Ui.toast(this, "Tạm dừng phát trước khi xóa.");
             return;
         }
@@ -4721,33 +4253,30 @@ public final class Reader extends Activity {
                 audioOnly ? "Văn bản và bản dịch vẫn giữ. Âm thanh được tạo lại khi nghe."
                         : "Bản dịch, kể cả bản đã sửa, và âm thanh đọc từ đó sẽ bị xóa. Bản gốc vẫn giữ.",
                 audioOnly ? "Xóa âm thanh" : "Xóa bản dịch", () -> {
-                    if (audioOnly) player.library.deleteBookAudio(book.id);
-                    else player.library.deleteBookTranslations(book.id);
-                    if (player.book != null && player.book.id == book.id) invalidateReaderContent();
+                    if (audioOnly) player.library().deleteBookAudio(book.id);
+                    else player.library().deleteBookTranslations(book.id);
+                    if (player.book() != null && player.book().id == book.id) invalidateReaderContent();
                     downloadsSignature = "";
                     refreshDownloads();
                     Ui.toast(this, audioOnly ? "Đã xóa âm thanh." : "Đã xóa bản dịch.");
                 });
     }
 
-    private void newDownload(Long preselect) {
+    void newDownload(Long preselect) {
         if (player == null) return;
         if (preselect != null) downloadBook = preselect;
         openSheet("newdownload", screen);
     }
 
-    private static String scopeValue(int position) {
-        return ReaderFormat.scopeValue(position);
-    }
 
     // -------------------------------------------------------------------- settings
 
-    private void buildSettings() {
+    void buildSettings() {
         if (player == null) {
             addRoot(messagePage("Đang khởi động…"));
             return;
         }
-        Library lib = player.library;
+        Library lib = player.library();
         LinearLayout page = Ui.column(this);
         page.setBackgroundColor(Ui.BG);
         page.setPadding(insetLeft + Ui.dp(this, 20), insetTop + Ui.dp(this, 12),
@@ -4760,35 +4289,35 @@ public final class Reader extends Activity {
         page.addView(Ui.spacer(this, 6));
 
         String narrationLanguage = player.narrationLanguage();
-        String targetLanguage = player.book == null ? Language.VI : Language.target(lib.settings(player.book));
-        String voiceValue = !Language.VI.equals(narrationLanguage) ? "Android TTS" : voiceLabel(player.voiceId);
+        String targetLanguage = player.book() == null ? Language.VI : Language.target(lib.settings(player.book()));
+        String voiceValue = !Language.VI.equals(narrationLanguage) ? "Android TTS" : voiceLabel(player.voiceId());
 
         // Book-specific settings sit in their own card so they are not mistaken for app defaults.
-        if (player.book != null) {
+        if (player.book() != null) {
             settingGroup(page, "Sách đang đọc");
             LinearLayout card = Ui.column(this);
             card.setBackground(Ui.background(this, Ui.PANEL, 16));
             card.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4));
-            TextView bookTitle = Ui.sans(this, shortBookTitle(player.book), 15, Ui.TEXT, 720);
+            TextView bookTitle = Ui.sans(this, shortBookTitle(player.book()), 15, Ui.TEXT, 720);
             bookTitle.setSingleLine(true);
             bookTitle.setEllipsize(TextUtils.TruncateAt.END);
             bookTitle.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
             card.addView(bookTitle);
             String languageValue = languageSummary();
             settingRow(card, R.drawable.languages, "Ngôn ngữ", languageValue, v -> openSheet("languages", SETTINGS));
-            settingRow(card, R.drawable.book_open, "Chế độ đọc", viModeName(player.mode, targetLanguage),
+            settingRow(card, R.drawable.book_open, "Chế độ đọc", viModeName(player.mode(), targetLanguage),
                     v -> modeDialog());
             settingRow(card, R.drawable.edit, "Hồ sơ dịch", profileSummary(), v -> openSheet("profile", SETTINGS));
-            settingRow(card, R.drawable.book_open, "Thuật ngữ", lib.glossary(player.book.id).size() + " mục",
+            settingRow(card, R.drawable.book_open, "Thuật ngữ", lib.glossary(player.book().id).size() + " mục",
                     v -> openSheet("glossary", SETTINGS));
-            int pronunciations = lib.pronunciations(player.book.id).size();
+            int pronunciations = lib.pronunciations(player.book().id).size();
             settingRow(card, R.drawable.mic, "Phát âm", pronunciations == 0 ? "Không có" : pronunciations + " mục",
                     v -> openSheet("dictionary", SETTINGS));
-            int bookmarks = lib.bookmarks(player.book.id).size();
+            int bookmarks = lib.bookmarks(player.book().id).size();
             settingRow(card, R.drawable.bookmark_outline, "Dấu trang và ghi chú",
                     bookmarks == 0 ? "Chưa có" : bookmarks + " mục", v -> bookmarksForBook());
             settingRow(card, R.drawable.tune, "Tất cả cài đặt sách", "",
-                    v -> openBookSheet("book", player.book, SETTINGS));
+                    v -> openBookSheet("book", player.book(), SETTINGS));
             page.addView(card);
         }
 
@@ -4796,7 +4325,7 @@ public final class Reader extends Activity {
         settingRow(page, R.drawable.mic, "Giọng đọc", voiceValue, v -> openSheet("narrator", SETTINGS));
         settingRow(page, R.drawable.headphone, "Model giọng đọc", activeModelName(),
                 v -> openSheet("models", SETTINGS));
-        settingRow(page, R.drawable.gauge, "Tốc độ", speedText(player.speed), v -> settingsSpeedSheet());
+        settingRow(page, R.drawable.gauge, "Tốc độ", speedText(player.speed()), v -> settingsSpeedSheet());
         String musicValue = "Tắt";
         if (player.musicTrackCount() > 0) {
             musicValue = player.musicTrackName(player.currentMusicIndex());
@@ -4812,7 +4341,7 @@ public final class Reader extends Activity {
 
         settingGroup(page, "Dữ liệu");
         settingRow(page, R.drawable.key, "Gemini API",
-                player.gemini != null && player.gemini.configured() ? "Đã kết nối" : "Chưa đặt",
+                player.gemini() != null && player.gemini().configured() ? "Đã kết nối" : "Chưa đặt",
                 v -> openSheet("api", SETTINGS));
         settingRow(page, R.drawable.chart, "Chi phí và hạn mức", "", v -> openSheet("budget", SETTINGS));
         settingRow(page, R.drawable.download, "Tải ngoại tuyến", downloadSummary(),
@@ -4832,7 +4361,7 @@ public final class Reader extends Activity {
         page.addView(Ui.spacer(this, 16));
     }
 
-    private void settingGroup(LinearLayout page, String label) {
+    void settingGroup(LinearLayout page, String label) {
         TextView header = Ui.text(this, label, 13, Ui.PEACH);
         header.setTypeface(Ui.sans(this, 700));
         header.setLetterSpacing(0.01f);
@@ -4843,7 +4372,7 @@ public final class Reader extends Activity {
         page.addView(header, params);
     }
 
-    private void settingRow(LinearLayout page, int icon, String label, String value, View.OnClickListener click) {
+    void settingRow(LinearLayout page, int icon, String label, String value, View.OnClickListener click) {
         LinearLayout row = Ui.row(this);
         row.setMinimumHeight(Ui.dp(this, 56));
         row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
@@ -4882,72 +4411,11 @@ public final class Reader extends Activity {
         addDivider(page);
     }
 
-    private void addDivider(LinearLayout parent) {
-        View divider = new View(this);
-        divider.setBackgroundColor(Ui.LINE);
-        parent.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-    }
 
-    private TextView designButton(String label, int icon, int style, View.OnClickListener click) {
-        // style: 0 secondary, 1 primary, 2 danger, 3 link
-        int color = style == 1 ? Ui.PEACH_INK : style == 2 ? 0xffffa9ac : style == 3 ? Ui.PEACH : Ui.TEXT;
-        int background = style == 1 ? Ui.PEACH : style == 2 ? 0xff45272e
-                : style == 3 ? Color.TRANSPARENT : Ui.PANEL;
-        TextView button = Ui.text(this, label, 15, color);
-        button.setTypeface(Ui.sans(this, 600));
-        button.setGravity(Gravity.CENTER);
-        button.setMinHeight(Ui.dp(this, 48));
-        button.setMinWidth(Ui.dp(this, 48));
-        button.setPadding(Ui.dp(this, style == 3 ? 10 : 18), Ui.dp(this, 10),
-                Ui.dp(this, style == 3 ? 10 : 18), Ui.dp(this, 10));
-        button.setMaxLines(2);
-        if (icon != 0) {
-            button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
-            button.setCompoundDrawableTintList(ColorStateList.valueOf(color));
-            button.setCompoundDrawablePadding(Ui.dp(this, 9));
-        }
-        button.setBackground(Ui.ripple(this, background, style == 1 ? 16 : 12));
-        button.setOnClickListener(click);
-        button.setFocusable(true);
-        return button;
-    }
 
-    private TextView badge(String label, int textColor, int backgroundColor) {
-        TextView pill = Ui.text(this, label, 12, textColor);
-        pill.setTypeface(Ui.sans(this, 650));
-        pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
-        pill.setBackground(Ui.background(this, backgroundColor, 12));
-        return pill;
-    }
 
-    private void finishDocked(LinearLayout page, View dock) {
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.BG);
-        root.setPadding(0, insetTop, 0, 0);
-        addSheetHeader(root, page);
-        ScrollView scroll = Ui.scroll(this, page);
-        scroll.setBackgroundColor(Ui.BG);
-        scroll.setClipToPadding(true);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        pageDock = null;
-        if (dock != null) {
-            View line = new View(this);
-            line.setBackgroundColor(Ui.LINE);
-            root.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            LinearLayout bar = Ui.column(this);
-            bar.setBackgroundColor(Ui.PANEL);
-            bar.setPadding(insetLeft + Ui.dp(this, 20), Ui.dp(this, 10),
-                    insetRight + Ui.dp(this, 20), insetBottom + Ui.dp(this, 14));
-            bar.addView(dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            pageDock = bar;
-        }
-        addRoot(root);
-    }
 
-    private void settingsSpeedSheet() {
+    void settingsSpeedSheet() {
         if (player == null) return;
         float[] rates = {0.75f, 1f, 1.15f, 1.25f, 1.5f, 2f};
         LinearLayout content = Ui.column(this);
@@ -4962,7 +4430,7 @@ public final class Reader extends Activity {
                     continue;
                 }
                 final float rate = rates[index];
-                boolean selected = Math.abs(player.speed - rate) < 0.005f;
+                boolean selected = Math.abs(player.speed() - rate) < 0.005f;
                 TextView chip = Ui.text(this, speedText(rate), 13, selected ? Ui.PEACH : Ui.TEXT);
                 chip.setTypeface(Ui.sans(this, selected ? 700 : 560));
                 chip.setGravity(Gravity.CENTER);
@@ -4987,7 +4455,7 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------ sheets
 
-    private void openSheet(String id, int returnTo) {
+    void openSheet(String id, int returnTo) {
         if (screen == SETTINGS_SHEET) sheetParents.add(sheetId);
         else {
             sheetParents.clear();
@@ -4995,7 +4463,7 @@ public final class Reader extends Activity {
         }
         sheetId = id;
         narratorPick = null;
-        sheetBook = player == null ? null : player.book;
+        sheetBook = player == null ? null : player.book();
         if ("newdownload".equals(id)) {
             downloadWifi = getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
             downloadCharging = getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
@@ -5003,7 +4471,7 @@ public final class Reader extends Activity {
         show(SETTINGS_SHEET);
     }
 
-    private void openBookSheet(String id, Library.BookRow book, int returnTo) {
+    void openBookSheet(String id, Library.BookRow book, int returnTo) {
         if (screen == SETTINGS_SHEET) sheetParents.add(sheetId);
         else {
             sheetParents.clear();
@@ -5019,7 +4487,7 @@ public final class Reader extends Activity {
         show(SETTINGS_SHEET);
     }
 
-    private void sheetBack() {
+    void sheetBack() {
         if (!sheetParents.isEmpty()) {
             sheetId = sheetParents.remove(sheetParents.size() - 1);
             show(SETTINGS_SHEET);
@@ -5028,15 +4496,15 @@ public final class Reader extends Activity {
         }
     }
 
-    private Library.BookRow sheetBook() {
-        return resolveSheetBook(sheetBook != null ? sheetBook : (player == null ? null : player.book));
+    Library.BookRow sheetBook() {
+        return resolveSheetBook(sheetBook != null ? sheetBook : (player == null ? null : player.book()));
     }
 
-    private Library.BookRow resolveSheetBook(Library.BookRow book) {
-        if (book == null) return player == null ? null : player.book;
-        if (player != null && player.book != null && player.book.id == book.id) return player.book;
-        if (player != null && player.library != null) {
-            Library.BookRow fresh = player.library.book(book.id);
+    Library.BookRow resolveSheetBook(Library.BookRow book) {
+        if (book == null) return player == null ? null : player.book();
+        if (player != null && player.book() != null && player.book().id == book.id) return player.book();
+        if (player != null && player.library() != null) {
+            Library.BookRow fresh = player.library().book(book.id);
             if (fresh != null) return fresh;
         }
         return book;
@@ -5046,292 +4514,57 @@ public final class Reader extends Activity {
         if (screen == SETTINGS_SHEET) show(SETTINGS_SHEET);
     }
 
-    private void finishSheet(LinearLayout page) {
-        LinearLayout root = Ui.column(this);
-        root.setBackgroundColor(Ui.BG);
-        root.setPadding(0, insetTop, 0, 0);
-        addSheetHeader(root, page);
-        ScrollView scroll = Ui.scroll(this, page);
-        scroll.setBackgroundColor(Ui.BG);
-        // Keep the nav-bar inset on the viewport itself so the last row always rests above it.
-        scroll.setPadding(0, 0, 0, insetBottom);
-        scroll.setClipToPadding(true);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        addRoot(root);
-    }
 
     /** Moves the page's title bar out of the scroll so it stays put while the page scrolls. */
-    private void addSheetHeader(LinearLayout root, LinearLayout page) {
-        View bar = page.getChildCount() > 0 ? page.getChildAt(0) : null;
-        if (bar == null || !SHEET_HEADER.equals(bar.getTag())) return;
-        page.removeViewAt(0);
-        bar.setPadding(page.getPaddingLeft(), 0, page.getPaddingRight(), 0);
-        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-    }
 
-    private static final String SHEET_HEADER = "sheet-header";
+    static final String SHEET_HEADER = "sheet-header";
 
-    private LinearLayout sheetPage(String title, String info) {
-        return sheetPage(title, null, null, info);
-    }
 
-    private LinearLayout sheetPage(String title, String action, Runnable actionClick) {
-        return sheetPage(title, action, actionClick, null);
-    }
 
     /** {@code info} puts an ⓘ button in the header that opens the page's longer explanation. */
-    private LinearLayout sheetPage(String title, String action, Runnable actionClick, String info) {
-        LinearLayout page = Ui.column(this);
-        page.setBackgroundColor(Ui.BG);
-        page.setPadding(insetLeft + Ui.dp(this, 20), Ui.dp(this, 4), insetRight + Ui.dp(this, 20),
-                Ui.dp(this, 20));
-        LinearLayout bar = Ui.row(this);
-        bar.setTag(SHEET_HEADER);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Ui.BG);
-        bar.setMinimumHeight(Ui.dp(this, 56));
-        bar.addView(Ui.icon(this, R.drawable.arrow, "Quay lại", Ui.TEXT, 48, v -> sheetBack()));
-        TextView heading = Ui.text(this, title, 17, Ui.TEXT);
-        heading.setTypeface(Ui.sans(this, 700));
-        heading.setGravity(Gravity.CENTER);
-        heading.setMaxLines(2);
-        heading.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
-        bar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (action != null) {
-            TextView button = Ui.text(this, action, 14, Ui.PEACH);
-            button.setTypeface(Ui.sans(this, 700));
-            button.setGravity(Gravity.CENTER);
-            button.setMinHeight(Ui.dp(this, 48));
-            button.setMinWidth(Ui.dp(this, 48));
-            button.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-            button.setOnClickListener(v -> actionClick.run());
-            bar.addView(button);
-        } else if (info != null) {
-            bar.addView(Ui.icon(this, R.drawable.info, "Giải thích", Ui.MUTED, 48, v -> infoSheet(title, info)));
-        } else {
-            View blank = new View(this);
-            bar.addView(blank, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
-        }
-        page.addView(bar);
-        page.addView(Ui.spacer(this, 8));
-        return page;
-    }
 
-    private static final String SAME_LANGUAGE_NOTE = "Trùng ngôn ngữ gốc nên không dịch.";
+    static final String SAME_LANGUAGE_NOTE = "Trùng ngôn ngữ gốc nên không dịch.";
 
-    private static final String LANGUAGES_INFO = "Đổi ngôn ngữ dịch không xóa bản dịch và âm thanh cũ; chuyển "
+    static final String LANGUAGES_INFO = "Đổi ngôn ngữ dịch không xóa bản dịch và âm thanh cũ; chuyển "
             + "về là dùng lại được. Ngôn ngữ mới chỉ được dịch khi bạn mở hoặc tải chương.\n\n"
             + "Tự nhận diện dựa vào chữ viết của sách.\n\n"
             + "Mặc định chỉ áp dụng cho sách nhập sau này; mỗi sách giữ ngôn ngữ riêng.";
 
-    private static final String PROFILE_INFO = "Hồ sơ chỉ áp dụng cho đoạn dịch mới. Bản dịch theo hồ sơ cũ vẫn "
+    static final String PROFILE_INFO = "Hồ sơ chỉ áp dụng cho đoạn dịch mới. Bản dịch theo hồ sơ cũ vẫn "
             + "được giữ và dùng lại khi bạn chuyển về, không tốn thêm phí.\n\n"
             + "Tên riêng: mặc định giữ nguyên. Thuật ngữ luôn được ưu tiên hơn lựa chọn này.\n\n"
             + "Xưng hô: để trống thì tự chọn theo ngữ cảnh. Ví dụ: “em” cho nữ chính, “anh” cho nam chính.";
 
-    private static final String PRONUNCIATION_INFO = "Chỉ đổi cách đọc, chữ trong sách giữ nguyên.\n\n"
+    static final String PRONUNCIATION_INFO = "Chỉ đổi cách đọc, chữ trong sách giữ nguyên.\n\n"
             + "Viết cách đọc bằng âm tiết tiếng Việt, ví dụ “Gai”. Tên phải khớp đúng chữ hoa/thường và trọn "
             + "cụm. Chỉ áp dụng cho giọng tiếng Việt.\n\n"
             + "Mục của sách được ưu tiên hơn mục dùng chung. Chỉ những câu có tên đã đổi mới cần tạo lại âm thanh.\n\n"
             + "Tự đọc tên nước ngoài (thử nghiệm): chỉ cho sách này và giọng Turbo, khi đoạn văn cho biết rõ "
             + "tên đọc theo tiếng Anh hoặc Pháp. Không chắc thì giữ cách đọc cũ; mục bạn tự thêm luôn được ưu tiên.";
 
-    private void infoSheet(String title, String text) {
-        LinearLayout body = Ui.dialogBody(this);
-        TextView copy = Ui.text(this, text, 14.5f, Ui.TEXT);
-        copy.setLineSpacing(Ui.dp(this, 3), 1.15f);
-        body.addView(copy, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Ui.sheet(this, title, body);
-    }
 
-    private void sheetNote(LinearLayout page, String text) {
-        TextView note = Ui.text(this, text, 13, Ui.MUTED);
-        note.setLineSpacing(0, 1.15f);
-        note.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
-        page.addView(note);
-    }
 
-    private void sheetLabel(LinearLayout page, String label) {
-        TextView header = Ui.text(this, label, 13.5f, Ui.PEACH);
-        header.setTypeface(Ui.sans(this, 760));
-        header.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 6));
-        page.addView(header);
-    }
 
     /** Larger peach heading that separates the major groups inside a nested settings page. */
-    private void sheetSection(LinearLayout page, String label) {
-        TextView header = Ui.text(this, label, 14.5f, Ui.PEACH);
-        header.setTypeface(Ui.sans(this, 780));
-        header.setLetterSpacing(0.01f);
-        header.setPadding(0, Ui.dp(this, 26), 0, Ui.dp(this, 6));
-        page.addView(header);
-    }
 
     /** One-line switch row with the peach switch and a comfortable 56dp touch target. */
-    private LinearLayout switchRow(String label, boolean checked, Consumer<Boolean> listener) {
-        LinearLayout row = Ui.row(this);
-        row.setMinimumHeight(Ui.dp(this, 56));
-        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        TextView name = Ui.text(this, label, 14, Ui.TEXT);
-        name.setTypeface(Ui.sans(this, 560));
-        name.setMaxLines(2);
-        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        MixSwitch toggle = new MixSwitch(this);
-        toggle.setLabel(label);
-        toggle.setChecked(checked);
-        if (listener != null) toggle.listener(listener);
-        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        toggleParams.leftMargin = Ui.dp(this, 12);
-        row.addView(toggle, toggleParams);
-        row.setTag(toggle);
-        row.setOnClickListener(v -> toggle.performClick());
-        return row;
-    }
 
-    private static boolean switchChecked(View row) {
-        Object tag = row == null ? null : row.getTag();
-        return tag instanceof MixSwitch && ((MixSwitch) tag).isChecked();
-    }
 
-    private TextView choiceChip(String label, boolean selected) {
-        TextView chip = Ui.text(this, label, 13.5f, selected ? Ui.PEACH : Ui.TEXT);
-        chip.setTypeface(Ui.sans(this, selected ? 700 : 560));
-        chip.setGravity(Gravity.CENTER);
-        chip.setMinHeight(Ui.dp(this, 48));
-        chip.setMaxLines(2);
-        chip.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
-        chip.setBackground(Ui.ripple(this, selected ? Ui.SOFT : Ui.PANEL, 12));
-        return chip;
-    }
 
     /** Two-column choice grid with 48dp targets. */
-    private void choices(LinearLayout page, String[] labels, int selected, Consumer<Integer> pick) {
-        choices(page, labels, selected, null, pick);
-    }
 
-    private void choices(LinearLayout page, String[] labels, int selected, boolean[] enabled,
-                         Consumer<Integer> pick) {
-        for (int row = 0; row < labels.length; row += 2) {
-            LinearLayout line = Ui.row(this);
-            for (int column = 0; column < 2; column++) {
-                int index = row + column;
-                if (index >= labels.length) {
-                    line.addView(Ui.spacer(this, 1), new LinearLayout.LayoutParams(0, 1, 1));
-                    continue;
-                }
-                TextView chip = choiceChip(labels[index], index == selected);
-                final int value = index;
-                Ui.radioSemantics(chip, index == selected);
-                if (enabled != null && !enabled[index]) {
-                    chip.setEnabled(false);
-                    chip.setAlpha(0.38f);
-                } else chip.setOnClickListener(v -> pick.accept(value));
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                params.leftMargin = Ui.dp(this, column == 0 ? 0 : 8);
-                params.rightMargin = Ui.dp(this, column == 0 ? 8 : 0);
-                params.topMargin = Ui.dp(this, row == 0 ? 0 : 8);
-                line.addView(chip, params);
-            }
-            page.addView(line);
-        }
-    }
 
-    private void segmented(LinearLayout page, String[] labels, int selected, Consumer<Integer> pick) {
-        LinearLayout seg = Ui.row(this);
-        seg.setBackground(Ui.background(this, Ui.PANEL, 15));
-        seg.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            TextView item = Ui.text(this, labels[i], 12, i == selected ? Ui.PEACH : Ui.TEXT);
-            item.setTypeface(Ui.sans(this, i == selected ? 700 : 560));
-            item.setGravity(Gravity.CENTER);
-            item.setMaxLines(2);
-            item.setMinHeight(Ui.dp(this, 48));
-            item.setPadding(Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4));
-            item.setBackground(Ui.ripple(this, i == selected ? Ui.SOFT : Color.TRANSPARENT, 12));
-            Ui.radioSemantics(item, i == selected);
-            item.setOnClickListener(v -> pick.accept(index));
-            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            if (i > 0) itemParams.leftMargin = Ui.dp(this, 3);
-            seg.addView(item, itemParams);
-        }
-        LinearLayout.LayoutParams outer = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        outer.topMargin = Ui.dp(this, 8);
-        outer.bottomMargin = Ui.dp(this, 12);
-        page.addView(seg, outer);
-    }
 
-    private void choiceRows(LinearLayout page, String[] labels, int selected, Consumer<Integer> pick) {
-        for (int i = 0; i < labels.length; i++) {
-            final int index = i;
-            LinearLayout row = Ui.row(this);
-            row.setMinimumHeight(Ui.dp(this, 52));
-            row.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
-            row.addView(Ui.radio(this, i == selected), new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
-            Ui.radioSemantics(row, i == selected);
-            TextView text = Ui.text(this, labels[i], 14, i == selected ? Ui.PEACH : Ui.TEXT);
-            text.setTypeface(Ui.sans(this, i == selected ? 650 : 540));
-            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            textParams.leftMargin = Ui.dp(this, 12);
-            row.addView(text, textParams);
-            row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
-            row.setOnClickListener(v -> pick.accept(index));
-            page.addView(row);
-            addDivider(page);
-        }
-    }
 
-    private void kvBlock(LinearLayout page, String label, String value) {
-        if (value == null || value.isEmpty()) return;
-        LinearLayout block = Ui.column(this);
-        block.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        TextView name = Ui.text(this, label, 12, Ui.MUTED);
-        block.addView(name);
-        TextView val = Ui.text(this, breakable(value), 13.5f, Ui.TEXT);
-        val.setTypeface(Ui.sans(this, 560));
-        val.setPadding(0, Ui.dp(this, 2), 0, 0);
-        val.setLineSpacing(0, 1.18f);
-        val.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
-        block.addView(val);
-        page.addView(block);
-    }
 
-    private static String viLanguage(String code) {
-        return ReaderFormat.viLanguage(code);
-    }
 
-    private static String viModeName(String mode, String targetLang) {
-        return ReaderFormat.viModeName(mode, targetLang);
-    }
 
-    private static String viRegister(String register) {
-        return ReaderFormat.viRegister(register);
-    }
 
-    private static String viPackKind(String kind) {
-        return ReaderFormat.viPackKind(kind);
-    }
 
-    private static String breakable(String value) {
-        return ReaderFormat.breakable(value);
-    }
 
-    private static String speedText(float value) {
-        return ReaderFormat.speedText(value);
-    }
 
-    private static String themeLabel(int theme) {
-        return ReaderFormat.themeLabel(theme);
-    }
 
-    private String voiceLabel(String id) {
+    String voiceLabel(String id) {
         if (player == null) return "Chưa chọn";
         String name = player.voiceName(id);
         if (name == null || name.isEmpty() || "No narrator".equals(name)) return "Chưa chọn";
@@ -5339,9 +4572,9 @@ public final class Reader extends Activity {
     }
 
     /** WAV bytes per second for the narrator in use: Turbo renders at 48 kHz, Nano at 24 kHz. */
-    private long audioBytesPerSecond() {
+    long audioBytesPerSecond() {
         try {
-            ModelStore.Pack pack = player.models.enginePack(player.voiceId);
+            ModelStore.Pack pack = player.models().enginePack(player.voiceId());
             return pack != null && "turbo".equals(pack.engine) ? 96_000L : 48_000L;
         } catch (Exception e) {
             return 48_000L;
@@ -5349,27 +4582,24 @@ public final class Reader extends Activity {
     }
 
     /** Model pack part of a voice ID ({@code pack/preset}). */
-    private static String packOf(String voiceId) {
-        return ReaderFormat.packOf(voiceId);
-    }
 
-    private String activeModelName() {
-        if (player == null || player.models == null) return "Chưa cài";
+    String activeModelName() {
+        if (player == null || player.models() == null) return "Chưa cài";
         try {
-            if (player.voiceId == null || player.voiceId.isEmpty())
-                return player.voiceList.isEmpty() ? "Chưa cài" : "Chưa chọn";
-            ModelStore.Pack pack = player.models.enginePack(player.voiceId);
+            if (player.voiceId() == null || player.voiceId().isEmpty())
+                return player.voiceList().isEmpty() ? "Chưa cài" : "Chưa chọn";
+            ModelStore.Pack pack = player.models().enginePack(player.voiceId());
             return pack == null || pack.name == null || pack.name.isEmpty() ? "Chưa cài" : pack.name;
         } catch (Exception e) {
-            return player.voiceList.isEmpty() ? "Chưa cài" : "Chưa chọn";
+            return player.voiceList().isEmpty() ? "Chưa cài" : "Chưa chọn";
         }
     }
 
-    private String readingPreviewText() {
+    String readingPreviewText() {
         if (player == null) return "Nhập sách để xem trước chữ tại đây.";
-        Library.BookRow book = player.book;
-        if (book == null && player.library != null) {
-            List<Library.BookRow> books = player.library.books();
+        Library.BookRow book = player.book();
+        if (book == null && player.library() != null) {
+            List<Library.BookRow> books = player.library().books();
             if (!books.isEmpty()) book = books.get(0);
         }
         if (book == null) return "Nhập sách để xem trước chữ tại đây.";
@@ -5382,23 +4612,23 @@ public final class Reader extends Activity {
         return text;
     }
 
-    private String profilePreviewText(Library.BookRow book, String targetLang) {
+    String profilePreviewText(Library.BookRow book, String targetLang) {
         if (player == null || book == null) return "Chưa có sách để xem trước.";
-        Library.ChapterRow chapter = player.chapter != null && player.chapter.bookId == book.id
-                ? player.chapter : null;
+        Library.ChapterRow chapter = player.chapter() != null && player.chapter().bookId == book.id
+                ? player.chapter() : null;
         if (chapter == null) {
-            List<Library.ChapterRow> chapters = player.library.chapters(book.id);
+            List<Library.ChapterRow> chapters = player.library().chapters(book.id);
             if (!chapters.isEmpty()) chapter = chapters.get(0);
         }
         String text = null;
         if (chapter != null) {
             try {
-                String cached = player.translator.existing(book, chapter, 0);
+                String cached = player.translator().existing(book, chapter, 0);
                 if (cached != null && !cached.trim().isEmpty()) text = cached;
             } catch (RuntimeException ignored) { }
             if (text == null) {
                 try {
-                    text = player.library.chapterText(chapter);
+                    text = player.library().chapterText(chapter);
                 } catch (Exception ignored) { }
             }
         }
@@ -5411,10 +4641,10 @@ public final class Reader extends Activity {
         return text;
     }
 
-    private String languageSummary() {
-        Library.BookRow book = player == null ? null : player.book;
+    String languageSummary() {
+        Library.BookRow book = player == null ? null : player.book();
         if (book == null) return "Chưa có sách";
-        JSONObject settings = player.library.settings(book);
+        JSONObject settings = player.library().settings(book);
         String configured = Language.configuredSource(settings);
         String source = Language.source(settings, sampleText(book));
         String target = Language.target(settings);
@@ -5422,17 +4652,17 @@ public final class Reader extends Activity {
         return left + viLanguage(source) + " → " + viLanguage(target);
     }
 
-    private String profileSummary() {
-        Library.BookRow book = player == null ? null : player.book;
+    String profileSummary() {
+        Library.BookRow book = player == null ? null : player.book();
         if (book == null) return "Chưa có sách";
-        JSONObject style = player.library.settings(book).optJSONObject("style");
+        JSONObject style = player.library().settings(book).optJSONObject("style");
         String register = style == null ? "natural" : style.optString("register", "natural");
         String names = style != null && "localize".equals(style.optString("names", "keep"))
                 ? "Việt hóa tên" : "Giữ tên";
         return viRegister(register) + " · " + names;
     }
 
-    private String downloadSummary() {
+    String downloadSummary() {
         boolean wifi = getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
         boolean charging = getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
         if (wifi && charging) return "Wi-Fi · khi sạc";
@@ -5441,18 +4671,18 @@ public final class Reader extends Activity {
         return "Mọi mạng";
     }
 
-    private String sampleText(Library.BookRow book) {
+    String sampleText(Library.BookRow book) {
         if (player == null || book == null) return "";
-        Library.ChapterRow chapter = player.chapter != null && player.chapter.bookId == book.id
-                ? player.chapter : null;
+        Library.ChapterRow chapter = player.chapter() != null && player.chapter().bookId == book.id
+                ? player.chapter() : null;
         if (chapter == null) {
-            List<Library.ChapterRow> chapters = player.library.chapters(book.id);
+            List<Library.ChapterRow> chapters = player.library().chapters(book.id);
             if (chapters.isEmpty()) return "";
             chapter = chapters.get(0);
         }
         if (sampleCacheBook == book.id && sampleCacheChapter == chapter.id) return sampleCacheText;
         try {
-            String text = player.library.chapterTextPrefix(chapter, 5000);
+            String text = player.library().chapterTextPrefix(chapter, 5000);
             sampleCacheBook = book.id;
             sampleCacheChapter = chapter.id;
             sampleCacheText = text;
@@ -5462,37 +4692,33 @@ public final class Reader extends Activity {
         }
     }
 
-    private static String titleCase(String value) {
-        if (value == null || value.isEmpty()) return "";
-        return Character.toUpperCase(value.charAt(0)) + value.substring(1);
-    }
 
-    private void saveBookSetting(Library.BookRow book, String key, Object value) {
+    void saveBookSetting(Library.BookRow book, String key, Object value) {
         saveBookSettings(book, null, key, value);
     }
 
-    private void saveBookStyle(Library.BookRow book, JSONObject style) {
+    void saveBookStyle(Library.BookRow book, JSONObject style) {
         saveBookSettings(book, style, null, null);
     }
 
-    private void saveBookSettings(Library.BookRow book, JSONObject style, String key, Object value) {
+    void saveBookSettings(Library.BookRow book, JSONObject style, String key, Object value) {
         JSONObject changes = new JSONObject();
         try {
             if (style != null) changes.put("style", style);
             if (key != null) changes.put(key, value);
-            player.library.updateSettings(book.id, changes);
+            player.library().updateSettings(book.id, changes);
         } catch (JSONException e) {
             Ui.toast(this, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.");
             return;
         }
-        if (player.book != null && player.book.id == book.id) {
+        if (player.book() != null && player.book().id == book.id) {
             player.reloadBookSettings();
             invalidateReaderContent();
         }
     }
 
-    private void buildSettingsSheet() {
-        Library lib = player == null ? null : player.library;
+    void buildSettingsSheet() {
+        Library lib = player == null ? null : player.library();
         if (lib == null) { addRoot(messagePage("Đang khởi động…")); return; }
         switch (sheetId) {
             case "languages": pageLanguages(); break;
@@ -5514,7 +4740,7 @@ public final class Reader extends Activity {
 
     // ----------------------------------------------------------------- languages
 
-    private void pageLanguages() {
+    void pageLanguages() {
         final String[] sourceLabels = {"Tự nhận diện", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn", "Tiếng Việt"};
         final String[] targetLabels = {"Tiếng Việt", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn"};
         Library.BookRow book = sheetBook();
@@ -5545,7 +4771,7 @@ public final class Reader extends Activity {
             finishSheet(page);
             return;
         }
-        JSONObject settings = player.library.settings(book);
+        JSONObject settings = player.library().settings(book);
         String configured = Language.configuredSource(settings);
         String target = Language.target(settings);
         String detected = Language.detect(sampleText(book));
@@ -5578,11 +4804,11 @@ public final class Reader extends Activity {
             sheetNote(page, SAME_LANGUAGE_NOTE);
 
         sheetSection(page, "Giọng đọc cho sách này");
-        String narrationLang = Language.narration(player.mode, settings, sampleText(book));
+        String narrationLang = Language.narration(player.mode(), settings, sampleText(book));
         String chosenVoice = player.bookVoice(settings);
         String narrator = Language.VI.equals(narrationLang) ? voiceLabel(chosenVoice)
                 : "Android TTS · " + viLanguage(narrationLang);
-        sheetNote(page, "Đọc bằng " + narrator + " · chế độ " + viModeName(player.mode, target) + ".");
+        sheetNote(page, "Đọc bằng " + narrator + " · chế độ " + viModeName(player.mode(), target) + ".");
         settingRow(page, R.drawable.edit, "Hồ sơ dịch", profileSummary(),
                 v -> openBookSheet("profile", book, SETTINGS_SHEET));
 
@@ -5614,7 +4840,7 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------- profile
 
-    private void pageProfile() {
+    void pageProfile() {
         Library.BookRow book = sheetBook();
         if (book == null) {
             LinearLayout page = sheetPage("Hồ sơ dịch", null, null);
@@ -5623,7 +4849,7 @@ public final class Reader extends Activity {
             finishSheet(page);
             return;
         }
-        final Library lib = player.library;
+        final Library lib = player.library();
         JSONObject settings = lib.settings(book);
         JSONObject style = settings.optJSONObject("style");
         if (style == null) {
@@ -5786,12 +5012,12 @@ public final class Reader extends Activity {
 
     // --------------------------------------------------------------- dictionary
 
-    private void pageDictionary(boolean namesOnly) {
+    void pageDictionary(boolean namesOnly) {
         Library.BookRow book = sheetBook();
         long bookId = book == null ? 0 : book.id;
         if (dictionaryScope == 1 && book == null) dictionaryScope = 0;
         long scopeId = dictionaryScope == 0 ? 0 : bookId;
-        Library lib = player.library;
+        Library lib = player.library();
         LinearLayout page = sheetPage(namesOnly ? "Phát âm tên riêng" : "Từ điển phát âm", PRONUNCIATION_INFO);
         if (book != null) {
             boolean automatic = lib.settings(book).optBoolean(AutoForeignNames.SETTING, false);
@@ -5887,8 +5113,8 @@ public final class Reader extends Activity {
     }
 
     /** Add/edit form for one pronunciation entry, in a sheet over the list. */
-    private void pronunciationForm(long scopeId, String initialSource, String initialSpoken) {
-        Library lib = player.library;
+    void pronunciationForm(long scopeId, String initialSource, String initialSpoken) {
+        Library lib = player.library();
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.column(this);
         EditText source = Ui.field(this, "Tên trong sách", initialSource);
@@ -5942,18 +5168,18 @@ public final class Reader extends Activity {
         ref[0] = Ui.formSheet(this, initialSource.isEmpty() ? "Thêm cách đọc" : "Cách đọc", body);
     }
 
-    private List<String> chapterNames(Library.BookRow book) {
+    List<String> chapterNames(Library.BookRow book) {
         if (player == null || book == null) return Collections.emptyList();
-        Library.ChapterRow chapter = player.chapter != null && player.chapter.bookId == book.id
-                ? player.chapter : null;
+        Library.ChapterRow chapter = player.chapter() != null && player.chapter().bookId == book.id
+                ? player.chapter() : null;
         if (chapter == null) {
-            List<Library.ChapterRow> chapters = player.library.chapters(book.id);
+            List<Library.ChapterRow> chapters = player.library().chapters(book.id);
             if (chapters.isEmpty()) return Collections.emptyList();
             chapter = chapters.get(0);
         }
         String text;
         try {
-            text = player.library.chapterText(chapter);
+            text = player.library().chapterText(chapter);
         } catch (Exception e) {
             return Collections.emptyList();
         }
@@ -5987,7 +5213,7 @@ public final class Reader extends Activity {
         return result;
     }
 
-    private static final Set<String> NAME_STOPWORDS = new HashSet<>(Arrays.asList(
+    static final Set<String> NAME_STOPWORDS = new HashSet<>(Arrays.asList(
             "the", "and", "but", "for", "with", "from", "that", "this", "these", "those", "then", "than",
             "when", "where", "why", "how", "what", "who", "whom", "his", "her", "hers", "him", "she", "they",
             "them", "their", "there", "here", "have", "has", "had", "was", "were", "are", "will", "would",
@@ -6008,13 +5234,13 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------ narrator
 
-    private void pageNarrator() {
+    void pageNarrator() {
         Library.BookRow book = sheetBook();
         String language = book == null ? Language.VI
-                : Language.narration(player.mode, player.library.settings(book), sampleText(book));
+                : Language.narration(player.mode(), player.library().settings(book), sampleText(book));
         LinearLayout page = sheetPage("Chọn giọng", null, null);
         if (Language.VI.equals(language)) {
-            if (player.voiceList.isEmpty()) {
+            if (player.voiceList().isEmpty()) {
                 sheetLabel(page, "Chưa cài giọng tiếng Việt");
                 sheetNote(page, "Cài model VieNeu để nghe tiếng Việt.");
                 page.addView(designButton("Quản lý model giọng đọc", R.drawable.headphone, 1,
@@ -6028,10 +5254,10 @@ public final class Reader extends Activity {
             TextView sub = Ui.text(this, activePackName + " · Trên thiết bị", 12.5f, Ui.MUTED);
             sub.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
             page.addView(sub);
-            String picked = narratorPick == null ? player.voiceId : narratorPick;
-            for (Voice voice : player.voiceList) {
+            String picked = narratorPick == null ? player.voiceId() : narratorPick;
+            for (Voice voice : player.voiceList()) {
                 boolean selected = voice.id.equals(picked);
-                boolean inUse = voice.id.equals(player.voiceId);
+                boolean inUse = voice.id.equals(player.voiceId());
                 boolean previewing = voice.id.equals(previewingVoice);
                 LinearLayout row = Ui.row(this);
                 row.setMinimumHeight(Ui.dp(this, 64));
@@ -6082,8 +5308,8 @@ public final class Reader extends Activity {
             }
             settingRow(page, R.drawable.headphone, "Quản lý model", activePackName,
                     v -> openBookSheet("models", book, SETTINGS_SHEET));
-            boolean changed = picked != null && !picked.equals(player.voiceId);
-            if (changed && !packOf(picked).equals(packOf(player.voiceId)))
+            boolean changed = picked != null && !picked.equals(player.voiceId());
+            if (changed && !packOf(picked).equals(packOf(player.voiceId())))
                 sheetNote(page, "Giọng này thuộc model khác. Lần phát tới sẽ nạp model mới, mất vài giây.");
             TextView use = changed
                     ? designButton("Dùng giọng " + voiceLabel(picked), 0, 1, v -> {
@@ -6127,7 +5353,7 @@ public final class Reader extends Activity {
         finishDocked(page, designButton("Xong", 0, 1, v -> sheetBack()));
     }
 
-    private void openTtsSettings() {
+    void openTtsSettings() {
         try {
             startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
         } catch (RuntimeException e) {
@@ -6138,7 +5364,7 @@ public final class Reader extends Activity {
     // ---------------------------------------------------------------- appearance
 
     /** Font, spacing and theme over the open page, so each change is seen on the real text. */
-    private void typographySheet() {
+    void typographySheet() {
         if (screen != READER) {
             openSheet("reading", READER);
             return;
@@ -6177,7 +5403,7 @@ public final class Reader extends Activity {
     }
 
     /** A− / size / A+ row; saves the reading font and resizes {@code preview} when given. */
-    private LinearLayout fontSizeRow(int labelSize, TextView preview) {
+    LinearLayout fontSizeRow(int labelSize, TextView preview) {
         final float[] font = {readingSize()};
         TextView sizeLabel = Ui.title(this, Math.round(font[0]) + " px", labelSize);
         sizeLabel.setGravity(Gravity.CENTER);
@@ -6207,7 +5433,7 @@ public final class Reader extends Activity {
         return row;
     }
 
-    private void pageReading() {
+    void pageReading() {
         int theme = Ui.theme(this);
         float font = readingSize();
         float spacing = lineSpacing();
@@ -6262,11 +5488,11 @@ public final class Reader extends Activity {
 
     // ---------------------------------------------------------------- api/budget
 
-    private void pageApi() {
+    void pageApi() {
         LinearLayout page = sheetPage("Gemini API", "Khóa được mã hóa bằng Android Keystore, chỉ lưu trên máy này: "
                 + "không vào bản sao lưu, không ghi ra log, ReadIt không đọc khóa từ tệp.\n\n"
                 + "Chỉ dùng model gemini-3.5-flash-lite. Chi phí tính theo số token do Gemini trả về.");
-        boolean configured = player.gemini != null && player.gemini.configured();
+        boolean configured = player.gemini() != null && player.gemini().configured();
         sheetNote(page, configured ? "Đã lưu khóa · mã hóa trên máy." : "Cần khóa Gemini để dịch.");
         sheetLabel(page, "Khóa API");
         EditText field = Ui.field(this, "Dán khóa Gemini API", "");
@@ -6286,7 +5512,7 @@ public final class Reader extends Activity {
                 return;
             }
             try {
-                player.gemini.save(value);
+                player.gemini().save(value);
                 field.setText("");
                 Ui.toast(this, "Đã lưu khóa.");
                 refreshSheet();
@@ -6300,7 +5526,7 @@ public final class Reader extends Activity {
                     Ui.confirm(this, "Xóa khóa Gemini?", "Dịch sẽ dừng cho đến khi bạn thêm khóa mới.",
                             "Xóa khóa", () -> {
                                 try {
-                                    player.gemini.save("");
+                                    player.gemini().save("");
                                     Ui.toast(this, "Đã xóa khóa Gemini.");
                                     refreshSheet();
                                 } catch (Exception e) {
@@ -6311,10 +5537,10 @@ public final class Reader extends Activity {
         finishSheet(page);
     }
 
-    private void pageBudget() {
-        Library lib = player.library;
-        double budget = player.translator.budget();
-        double spent = player.translator.spentThisMonth();
+    void pageBudget() {
+        Library lib = player.library();
+        double budget = player.translator().budget();
+        double spent = player.translator().spentThisMonth();
         Library.UsageRow usage = lib.usageSince(lib.monthStart(0));
         int cached = lib.cachedRequestsSince(lib.monthStart(0));
         LinearLayout page = sheetPage("Chi phí và hạn mức", "Giá Gemini 3.5 Flash-Lite: $0,30 mỗi triệu token "
@@ -6346,7 +5572,7 @@ public final class Reader extends Activity {
         Ui.add(page, designButton("Lưu hạn mức", R.drawable.check_circle, 1, v -> {
             try {
                 double value = BudgetInput.parse(field.getText().toString());
-                player.translator.budget(value);
+                player.translator().budget(value);
                 Ui.toast(this, value == 0 ? "Đặt hạn mức thành không giới hạn."
                         : "Đã lưu hạn mức: " + Ui.money(value) + ".");
                 refreshSheet();
@@ -6360,7 +5586,7 @@ public final class Reader extends Activity {
 
     // ---------------------------------------------------------------- glossary
 
-    private void pageGlossary() {
+    void pageGlossary() {
         Library.BookRow book = sheetBook();
         if (book == null) {
             LinearLayout page = sheetPage("Thuật ngữ", null, null);
@@ -6369,7 +5595,7 @@ public final class Reader extends Activity {
             finishSheet(page);
             return;
         }
-        Library lib = player.library;
+        Library lib = player.library();
         LinearLayout page = sheetPage("Thuật ngữ", "Thuật ngữ được gửi kèm Gemini mỗi lần dịch và ưu tiên hơn "
                 + "lựa chọn Tên riêng trong Hồ sơ dịch.\n\nChỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên.");
         sheetNote(page, "Sách này · " + book.title);
@@ -6427,8 +5653,8 @@ public final class Reader extends Activity {
 
     // --------------------------------------------------------------- downloads
 
-    private void pageDownloads() {
-        Library lib = player.library;
+    void pageDownloads() {
+        Library lib = player.library();
         boolean wifi = getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
         boolean charging = getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
         LinearLayout page = sheetPage("Tải ngoại tuyến", "Tải chạy nền. Mặc định chỉ tải văn bản; âm thanh chỉ "
@@ -6452,8 +5678,8 @@ public final class Reader extends Activity {
         finishSheet(page);
     }
 
-    private void pageNewDownload() {
-        Library lib = player.library;
+    void pageNewDownload() {
+        Library lib = player.library();
         List<Library.BookRow> books = lib.books();
         if (books.isEmpty()) {
             LinearLayout page = sheetPage("Tạo bản tải", null, null);
@@ -6561,7 +5787,7 @@ public final class Reader extends Activity {
             String scope = scopeValue(chosenScope[0]);
             Library.BookRow book = books.get(Math.max(0, Math.min(bookSpinner.getSelectedItemPosition(),
                     books.size() - 1)));
-            double cost = Downloads.estimate(player.translator, lib, book, levels[chosenLevel[0]], scope);
+            double cost = Downloads.estimate(player.translator(), lib, book, levels[chosenLevel[0]], scope);
             String level = levels[chosenLevel[0]];
             String audio = "";
             if (Downloads.AUDIOBOOK.equals(level)) {
@@ -6585,7 +5811,7 @@ public final class Reader extends Activity {
             boolean sameBook = Language.same(Language.source(lib.settings(book), sampleText(book)),
                     Language.target(lib.settings(book)));
             boolean needsKey = !Downloads.ORIGINAL.equals(level) && !sameBook;
-            if (needsKey && (player.gemini == null || !player.gemini.configured())) {
+            if (needsKey && (player.gemini() == null || !player.gemini().configured())) {
                 error.setText("Cần khóa Gemini: Cài đặt → Gemini API.");
                 return;
             }
@@ -6617,7 +5843,7 @@ public final class Reader extends Activity {
 
     // -------------------------------------------------------------------- models
 
-    private void pageModels() {
+    void pageModels() {
         LinearLayout page = sheetPage("Model giọng đọc", "Tiếng Việt đọc bằng model VieNeu chạy ngay trên máy. "
                 + "Ngôn ngữ khác dùng giọng đọc của Android.\n\nModel chỉ tải một lần; chạm vào model đã cài để "
                 + "cập nhật hoặc gỡ. Gói ZIP được kiểm tra manifest và SHA-256 trước khi cài.");
@@ -6633,18 +5859,18 @@ public final class Reader extends Activity {
             String catalogFailure = null;
             ModelStore.Pack active = null;
             try {
-                installed = bound.models.installed();
+                installed = bound.models().installed();
             } catch (RuntimeException e) {
                 installed = Collections.emptyList();
             }
             try {
-                catalog = bound.models.catalog();
+                catalog = bound.models().catalog();
             } catch (IOException e) {
                 catalog = Collections.emptyList();
                 catalogFailure = e.getMessage();
             }
             try {
-                active = bound.models.enginePack(bound.voiceId);
+                active = bound.models().enginePack(bound.voiceId());
             } catch (Exception ignored) { }
             final List<ModelStore.Pack> result = installed;
             final List<ModelStore.Pack> available = catalog;
@@ -6663,13 +5889,13 @@ public final class Reader extends Activity {
                             ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                     heading.addView(badge("Đang dùng", 0xffbcdfc9, 0xff233830));
                     body.addView(heading);
-                    long disk = bound.models.sizeOnDisk(activePack.id);
+                    long disk = bound.models().sizeOnDisk(activePack.id);
                     TextView summary = Ui.text(this, viPackKind(activePack.kind) + " · "
                             + Ui.size(disk > 0 ? disk : activePack.sizeBytes), 12.5f, Ui.MUTED);
                     summary.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
                     body.addView(summary);
                     settingRow(body, R.drawable.info, "Chi tiết kỹ thuật", "", v -> modelDetails(activePack));
-                    settingRow(body, R.drawable.mic, "Chọn giọng", voiceLabel(bound.voiceId),
+                    settingRow(body, R.drawable.mic, "Chọn giọng", voiceLabel(bound.voiceId()),
                             v -> openBookSheet("narrator", sheetBook(), SETTINGS_SHEET));
                 }
                 sheetSection(body, "Đã cài");
@@ -6747,7 +5973,7 @@ public final class Reader extends Activity {
     }
 
     /** Per-model actions: details, update when the catalog has a newer version, remove. */
-    private void modelMenu(ModelStore.Pack pack, ModelStore.Pack update) {
+    void modelMenu(ModelStore.Pack pack, ModelStore.Pack update) {
         List<String> items = new ArrayList<>(List.of("Chi tiết kỹ thuật"));
         if (update != null) items.add("Cập nhật");
         items.add("Gỡ model");
@@ -6760,7 +5986,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private void modelDetails(ModelStore.Pack pack) {
+    void modelDetails(ModelStore.Pack pack) {
         LinearLayout body = Ui.dialogBody(this);
         if (pack.description != null && !pack.description.isEmpty() && !pack.description.equals(pack.name))
             kvBlock(body, "Mô tả", pack.description);
@@ -6768,7 +5994,7 @@ public final class Reader extends Activity {
         kvBlock(body, "Phiên bản", pack.version);
         kvBlock(body, "Loại", viPackKind(pack.kind) + " · " + pack.engine + " · " + pack.arch);
         if (pack.thirdParty) kvBlock(body, "Nguồn", "Gói bên thứ ba");
-        long disk = player.models.sizeOnDisk(pack.id);
+        long disk = player.models().sizeOnDisk(pack.id);
         kvBlock(body, "Dung lượng trên máy", Ui.size(disk > 0 ? disk : pack.sizeBytes));
         if ("engine".equals(pack.kind)) {
             int rate = "nano".equals(pack.engine) ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE;
@@ -6781,7 +6007,7 @@ public final class Reader extends Activity {
 
     // -------------------------------------------------------------- book settings
 
-    private void pageBook() {
+    void pageBook() {
         Library.BookRow book = sheetBook();
         if (book == null) {
             LinearLayout page = sheetPage("Cài đặt sách", null, null);
@@ -6790,7 +6016,7 @@ public final class Reader extends Activity {
             finishSheet(page);
             return;
         }
-        final Library lib = player.library;
+        final Library lib = player.library();
         JSONObject settings = lib.settings(book);
         final String target = Language.target(settings);
         final String source = Language.source(settings, sampleText(book));
@@ -6813,14 +6039,14 @@ public final class Reader extends Activity {
 
         sheetSection(page, "Giọng đọc");
         if (Language.VI.equals(target)) {
-            if (player.voiceList.isEmpty()) {
+            if (player.voiceList().isEmpty()) {
                 sheetNote(page, "Chưa cài giọng tiếng Việt.");
                 settingRow(page, R.drawable.headphone, "Quản lý model", "Chưa cài",
                         v -> openBookSheet("models", book, SETTINGS_SHEET));
             } else {
                 String chosen = player.bookVoice(settings);
                 settingRow(page, R.drawable.mic, "Chọn giọng đọc", voiceLabel(chosen), v -> {
-                    if (player.book != null && player.book.id == book.id)
+                    if (player.book() != null && player.book().id == book.id)
                         openBookSheet("narrator", book, SETTINGS_SHEET);
                     else Ui.toast(this, "Mở sách này để đổi giọng đọc.");
                 });
@@ -6834,12 +6060,12 @@ public final class Reader extends Activity {
 
         sheetSection(page, "Chế độ đọc");
         String[] modes = {"Gốc", viLanguage(target), "Song ngữ"};
-        int modeIndex = Reading.BILINGUAL.equals(settings.optString("mode", player.mode)) ? 2
-                : Reading.ORIGINAL.equals(settings.optString("mode", player.mode)) ? 0 : 1;
+        int modeIndex = Reading.BILINGUAL.equals(settings.optString("mode", player.mode())) ? 2
+                : Reading.ORIGINAL.equals(settings.optString("mode", player.mode())) ? 0 : 1;
         final int initialMode = modeIndex;
         segmented(page, modes, initialMode, index -> {
             String value = index == 0 ? Reading.ORIGINAL : index == 1 ? Reading.VIETNAMESE : Reading.BILINGUAL;
-            if (player.book != null && player.book.id == book.id) player.setMode(value);
+            if (player.book() != null && player.book().id == book.id) player.setMode(value);
             else saveBookSetting(book, "mode", value);
             invalidateReaderContent();
             refreshSheet();
@@ -6848,7 +6074,7 @@ public final class Reader extends Activity {
             sheetNote(page, "Trùng ngôn ngữ gốc nên hiển thị bản gốc.");
 
         sheetSection(page, "Tốc độ phát");
-        float speed = (float) settings.optDouble("speed", player.speed);
+        float speed = (float) settings.optDouble("speed", player.speed());
         final TextView speedLabel = Ui.text(this, speedText(speed), 14, Ui.PEACH);
         speedLabel.setTypeface(Ui.sans(this, 650));
         page.addView(speedLabel);
@@ -6859,7 +6085,7 @@ public final class Reader extends Activity {
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 float value = 0.5f + seekBar.getProgress() * 0.02f;
-                if (player.book != null && player.book.id == book.id) player.setSpeed(value);
+                if (player.book() != null && player.book().id == book.id) player.setSpeed(value);
                 else saveBookSetting(book, "speed", (double) value);
             }
         });
@@ -6880,7 +6106,7 @@ public final class Reader extends Activity {
                 try {
                     lib.updateSetting(book.id, "music", list);
                     JSONObject fresh = lib.settings(book);
-                    if (player.book != null && player.book.id == book.id)
+                    if (player.book() != null && player.book().id == book.id)
                         player.setMusic(selected, fresh.optBoolean("musicLoop", true),
                                 (float) fresh.optDouble("musicVolume", 0.25));
                 } catch (JSONException e) {
@@ -6900,7 +6126,7 @@ public final class Reader extends Activity {
         page.addView(switchRow("Lặp lại danh sách", settings.optBoolean("musicLoop", true),
                 value -> {
                     saveBookSetting(book, "musicLoop", value);
-                    if (player.book != null && player.book.id == book.id) player.setMusicLoop(value);
+                    if (player.book() != null && player.book().id == book.id) player.setMusicLoop(value);
                 }));
 
         sheetSection(page, "Dịch & phát âm");
@@ -6916,12 +6142,12 @@ public final class Reader extends Activity {
         finishSheet(page);
     }
 
-    private void addBookMusicUris(long bookId, List<Uri> uris) {
-        if (player == null || player.library == null) return;
-        Library.BookRow book = player.library.book(bookId);
+    void addBookMusicUris(long bookId, List<Uri> uris) {
+        if (player == null || player.library() == null) return;
+        Library.BookRow book = player.library().book(bookId);
         if (book == null) return;
         List<String> values = new ArrayList<>();
-        JSONObject updated = player.library.settings(book);
+        JSONObject updated = player.library().settings(book);
         JSONArray existing = updated.optJSONArray("music");
         if (existing != null) for (int i = 0; i < existing.length(); i++) {
             String value = existing.optString(i);
@@ -6934,9 +6160,9 @@ public final class Reader extends Activity {
         JSONArray playlist = new JSONArray();
         for (String value : values) playlist.put(value);
         try {
-            player.library.updateSetting(book.id, "music", playlist);
-            JSONObject fresh = player.library.settings(player.library.book(book.id));
-            if (player.book != null && player.book.id == book.id)
+            player.library().updateSetting(book.id, "music", playlist);
+            JSONObject fresh = player.library().settings(player.library().book(book.id));
+            if (player.book() != null && player.book().id == book.id)
                 player.setMusic(values, fresh.optBoolean("musicLoop", true),
                         (float) fresh.optDouble("musicVolume", 0.25));
         } catch (JSONException e) {
@@ -6947,7 +6173,7 @@ public final class Reader extends Activity {
         refreshSheet();
     }
 
-    private void aboutDialog() {
+    void aboutDialog() {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
         TextView copy = Ui.text(this, "ReadIt 1.0 · After Dark\n"
@@ -6965,7 +6191,7 @@ public final class Reader extends Activity {
         ref[0] = Ui.sheet(this, "Về ReadIt", body);
     }
 
-    private void licensesDialog() {
+    void licensesDialog() {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
         TextView copy = Ui.text(this, "Be Vietnam Pro và Lora được cấp phép theo SIL Open Font License 1.1.\n\n"
@@ -6986,12 +6212,12 @@ public final class Reader extends Activity {
         ref[0] = Ui.sheet(this, "Phông chữ, biểu tượng & giấy phép", body);
     }
 
-    private void bookmarksForBook() {
+    void bookmarksForBook() {
         if (player == null) return;
-        List<Library.BookRow> books = player.library.books();
+        List<Library.BookRow> books = player.library().books();
         if (books.isEmpty()) { Ui.toast(this, "Hãy nhập một cuốn sách trước."); return; }
-        if (player.book != null) {
-            bookmarksDialog(player.book);
+        if (player.book() != null) {
+            bookmarksDialog(player.book());
             return;
         }
         List<String> names = new ArrayList<>();
@@ -7001,9 +6227,9 @@ public final class Reader extends Activity {
 
     // ------------------------------------------------------------------ reader menu
 
-    private void readerMenu() {
-        if (player == null || player.book == null) return;
-        Library.BookRow book = player.book;
+    void readerMenu() {
+        if (player == null || player.book() == null) return;
+        Library.BookRow book = player.book();
         // The timer, speed and voice already sit on the dock and player, so the menu leaves them out.
         List<String> headers = List.of("Điều hướng", screen == PLAYER ? "Nghe" : "Hiển thị", "Sách này");
         List<List<String>> groups = new ArrayList<>();
@@ -7011,7 +6237,7 @@ public final class Reader extends Activity {
         List<String> move = new ArrayList<>(List.of("Mục lục", "Dấu trang và ghi chú"));
         actions.add(this::chapterList);
         actions.add(() -> bookmarksDialog(book));
-        if (player.chapterIndex > 0) {
+        if (player.chapterIndex() > 0) {
             move.add("Chương trước");
             actions.add(() -> { player.previousChapter(); updatePlayer(); });
         }
@@ -7036,7 +6262,7 @@ public final class Reader extends Activity {
                 which -> actions.get(which).run());
     }
 
-    private void modeDialog() {
+    void modeDialog() {
         if (player == null) return;
         String target = targetLabel();
         if ("Vietnamese".equals(target)) target = "Tiếng Việt";
@@ -7054,8 +6280,8 @@ public final class Reader extends Activity {
     }
 
     /** Long-press menu for one passage; every action targets the pressed passage, not the playhead. */
-    private void passageMenu(int passage, int sentence) {
-        if (player == null || player.book == null) return;
+    void passageMenu(int passage, int sentence) {
+        if (player == null || player.book() == null) return;
         String quote = sentenceText(passage, sentence);
         List<String> items = new ArrayList<>(List.of("Phát từ đây", "Thêm dấu trang", "Thêm ghi chú",
                 "Sao chép đoạn văn"));
@@ -7077,13 +6303,13 @@ public final class Reader extends Activity {
         });
     }
 
-    private String sentenceText(int passage, int sentence) {
+    String sentenceText(int passage, int sentence) {
         Reading.View view = adapterPassageView(passage);
         if (view == null || sentence < 0 || sentence >= view.sentences.size()) return "";
         return view.sentences.get(sentence).text;
     }
 
-    private void editTranslation(int passage) {
+    void editTranslation(int passage) {
         if (player == null) return;
         String current = player.translationOf(passage);
         if (current == null) current = "";
@@ -7100,77 +6326,77 @@ public final class Reader extends Activity {
                 });
     }
 
-    private void addBookmark(int passage, int sentence, boolean withNote) {
-        if (player == null || player.book == null || player.chapter == null) return;
-        Library.BookRow book = player.book;
-        Library.ChapterRow chapter = player.chapter;
+    void addBookmark(int passage, int sentence, boolean withNote) {
+        if (player == null || player.book() == null || player.chapter() == null) return;
+        Library.BookRow book = player.book();
+        Library.ChapterRow chapter = player.chapter();
         Reading.View view = safePassageView(passage);
         int offset = sentence >= 0 && sentence < view.sentences.size() ? view.sentences.get(sentence).start : 0;
         if (withNote) {
             Ui.promptQuoted(this, "Thêm ghi chú", sentenceText(passage, sentence), "Ghi chú", "", true, false,
                     "Lưu", null, null, value -> {
-                        player.library.addBookmark(book.id, chapter.id, passage, sentence, offset, value);
+                        player.library().addBookmark(book.id, chapter.id, passage, sentence, offset, value);
                         updateBookmarkIcon();
                         Ui.toast(this, "Đã lưu ghi chú.");
                     });
             return;
         }
-        long id = player.library.addBookmark(book.id, chapter.id, passage, sentence, offset, "");
+        long id = player.library().addBookmark(book.id, chapter.id, passage, sentence, offset, "");
         updateBookmarkIcon();
         Ui.snackbar(this, "Đã thêm dấu trang.", "Hoàn tác", () -> {
-            player.library.deleteBookmark(id);
+            player.library().deleteBookmark(id);
             updateBookmarkIcon();
         });
     }
 
     /** Bookmark on the passage being read, if any; the header icon toggles it. */
-    private Library.Bookmark currentBookmark() {
-        if (player == null || player.book == null || player.chapter == null) return null;
-        for (Library.Bookmark bookmark : player.library.bookmarks(player.book.id))
-            if (bookmark.chapterId == player.chapter.id && bookmark.passageIndex == player.passageIndex)
+    Library.Bookmark currentBookmark() {
+        if (player == null || player.book() == null || player.chapter() == null) return null;
+        for (Library.Bookmark bookmark : player.library().bookmarks(player.book().id))
+            if (bookmark.chapterId == player.chapter().id && bookmark.passageIndex == player.passageIndex())
                 return bookmark;
         return null;
     }
 
-    private void toggleBookmark() {
+    void toggleBookmark() {
         Library.Bookmark existing = currentBookmark();
         if (existing == null) {
-            addBookmark(player.passageIndex, player.sentenceIndex, false);
+            addBookmark(player.passageIndex(), player.sentenceIndex(), false);
             return;
         }
-        player.library.deleteBookmark(existing.id);
+        player.library().deleteBookmark(existing.id);
         updateBookmarkIcon();
         Ui.snackbar(this, "Đã bỏ dấu trang.", "Hoàn tác", () -> restoreBookmark(existing));
     }
 
-    private void restoreBookmark(Library.Bookmark bookmark) {
-        player.library.addBookmark(bookmark.bookId, bookmark.chapterId, bookmark.passageIndex,
+    void restoreBookmark(Library.Bookmark bookmark) {
+        player.library().addBookmark(bookmark.bookId, bookmark.chapterId, bookmark.passageIndex,
                 bookmark.sentenceIndex, bookmark.charOffset, bookmark.note);
         updateBookmarkIcon();
     }
 
-    private void updateBookmarkIcon() {
+    void updateBookmarkIcon() {
         if (readerBookmark == null) return;
         boolean marked = currentBookmark() != null;
-        readerBookmarkPassage = player == null ? -1 : player.passageIndex;
+        readerBookmarkPassage = player == null ? -1 : player.passageIndex();
         readerBookmark.setImageResource(marked ? R.drawable.bookmark : R.drawable.bookmark_outline);
         readerBookmark.setColorFilter(marked ? highlightColor() : readerInk);
         readerBookmark.setContentDescription(marked ? "Bỏ dấu trang" : "Đánh dấu");
     }
 
-    private void copyPassage(int passage) {
+    void copyPassage(int passage) {
         String text = safePassageView(passage).text;
         android.content.ClipboardManager clipboard = getSystemService(android.content.ClipboardManager.class);
         clipboard.setPrimaryClip(ClipData.newPlainText("Đoạn văn", text));
         Ui.toast(this, "Đã sao chép đoạn văn.");
     }
 
-    private void chapterList() {
-        if (player == null || player.book == null) return;
-        List<Library.ChapterRow> chapters = player.library.chapters(player.book.id);
+    void chapterList() {
+        if (player == null || player.book() == null) return;
+        List<Library.ChapterRow> chapters = player.library().chapters(player.book().id);
         List<String> names = new ArrayList<>(chapters.size());
         int ordinal = 0;
-        long activeChapterId = player.chapter == null ? -1 : player.chapter.id;
+        long activeChapterId = player.chapter() == null ? -1 : player.chapter().id;
         int current = -1;
         for (int i = 0; i < chapters.size(); i++) {
             Library.ChapterRow chapter = chapters.get(i);
@@ -7251,11 +6477,11 @@ public final class Reader extends Activity {
     }
 
 
-    private void speedDialog() {
+    void speedDialog() {
         if (player == null) return;
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
-        final TextView label = Ui.text(this, Ui.speed(player.speed), 20, Ui.PEACH);
+        final TextView label = Ui.text(this, Ui.speed(player.speed()), 20, Ui.PEACH);
         label.setGravity(Gravity.CENTER);
         label.setTypeface(Ui.sans(this, 700));
         body.addView(label, new LinearLayout.LayoutParams(
@@ -7271,7 +6497,7 @@ public final class Reader extends Activity {
                 chipParams.topMargin = Ui.dp(this, start == 0 ? 14 : 8);
                 if (index < presets.length) {
                     final float preset = presets[index];
-                    boolean selected = Math.abs(player.speed - preset) < 0.001f;
+                    boolean selected = Math.abs(player.speed() - preset) < 0.001f;
                     TextView chip = Ui.sheetButton(this, Ui.speed(preset), 0,
                             selected ? Ui.STYLE_SELECTED : Ui.STYLE_SUB, v -> {
                                 player.setSpeed(preset);
@@ -7286,7 +6512,7 @@ public final class Reader extends Activity {
             body.addView(line, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        SeekBar bar = Ui.slider(this, 0.5f, 2.5f, player.speed, new SeekBar.OnSeekBarChangeListener() {
+        SeekBar bar = Ui.slider(this, 0.5f, 2.5f, player.speed(), new SeekBar.OnSeekBarChangeListener() {
             private boolean dragging;
             private float speedValue(int progress) {
                 return Math.round((0.5f + progress * 0.02f) * 20) / 20f;
@@ -7294,7 +6520,7 @@ public final class Reader extends Activity {
             private void commit(int progress) {
                 if (player == null) return;
                 float value = speedValue(progress);
-                if (Math.abs(player.speed - value) > 0.0001f) {
+                if (Math.abs(player.speed() - value) > 0.0001f) {
                     player.setSpeed(value);
                     updatePlayer();
                 }
@@ -7328,7 +6554,7 @@ public final class Reader extends Activity {
         ref[0] = Ui.sheet(this, "Tốc độ đọc", body);
     }
 
-    private void sleepDialog() {
+    void sleepDialog() {
         if (player == null) return;
         List<String> items = List.of("Tắt", "5 phút", "10 phút", "15 phút", "30 phút",
                 "45 phút", "60 phút", "Hết chương này");
@@ -7352,21 +6578,21 @@ public final class Reader extends Activity {
         });
     }
 
-    private void exportArchive() {
+    void exportArchive() {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "readit-export.zip");
         startActivityForResult(intent, REQUEST_EXPORT);
     }
 
-    private void importArchive() {
+    void importArchive() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip"});
         startActivityForResult(intent, REQUEST_IMPORT);
     }
 
-    private void runTransfer(boolean export, Uri uri) {
-        if (player == null || player.library == null) return;
-        final Library lib = player.library;
+    void runTransfer(boolean export, Uri uri) {
+        if (player == null || player.library() == null) return;
+        final Library lib = player.library();
         final android.content.Context app = getApplicationContext();
         runOperation(export ? "Đang xuất" : "Đang nhập",
                 export ? "Đang ghi tệp lưu trữ…" : "Đang đọc tệp lưu trữ…", false, null,
@@ -7390,9 +6616,9 @@ public final class Reader extends Activity {
                 });
     }
 
-    private void bookmarksDialog(Library.BookRow book) {
+    void bookmarksDialog(Library.BookRow book) {
         if (player == null || book == null) return;
-        Library lib = player.library;
+        Library lib = player.library();
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
         List<Library.Bookmark> bookmarks = lib.bookmarks(book.id);
@@ -7468,9 +6694,9 @@ public final class Reader extends Activity {
     }
 
     /** Text at a bookmark: the marked sentence in the open chapter, else the start of its passage. */
-    private String bookmarkExcerpt(Library lib, Map<Long, List<String>> cache, Library.Bookmark bookmark,
+    String bookmarkExcerpt(Library lib, Map<Long, List<String>> cache, Library.Bookmark bookmark,
                                    Library.ChapterRow chapter) {
-        if (player.chapter != null && player.chapter.id == bookmark.chapterId)
+        if (player.chapter() != null && player.chapter().id == bookmark.chapterId)
             return sentenceText(bookmark.passageIndex, bookmark.sentenceIndex).trim();
         if (chapter == null) return "";
         List<String> passages = cache.computeIfAbsent(chapter.id, id -> {
@@ -7487,7 +6713,7 @@ public final class Reader extends Activity {
 
     // -------------------------------------------------------------------- importing
 
-    private void importMenu() {
+    void importMenu() {
         List<String> items = List.of("Từ liên kết web", "Từ tệp (EPUB, TXT, HTML)", "Dán văn bản");
         Ui.choose(this, "Nhập sách", items, which -> {
             if (which == 0) importLink(null);
@@ -7496,7 +6722,7 @@ public final class Reader extends Activity {
         });
     }
 
-    private void importLink(String prefill) {
+    void importLink(String prefill) {
         Ui.promptAction(this, "Nhập từ liên kết", "https://…", prefill, false, false, "Nhập",
                 value -> value.matches("(?i)https?://\\S+"), "Dán liên kết HTTP hoặc HTTPS.",
                 value -> runImport("Đang nhập liên kết", (lib, op) -> Importer.url(lib, value,
@@ -7505,18 +6731,18 @@ public final class Reader extends Activity {
                         }), op.cancelled::get), true));
     }
 
-    private void pickImportFile() {
+    void pickImportFile() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                         "text/plain", "text/html", "application/epub+zip", "application/xhtml+xml"});
         startActivityForResult(intent, REQUEST_FILE);
     }
 
-    private void importPaste() {
+    void importPaste() {
         importPaste("", "");
     }
 
-    private void importPaste(String initialTitle, String initialText) {
+    void importPaste(String initialTitle, String initialText) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
         EditText title = Ui.sheetField(this, "Tiêu đề", initialTitle == null ? "" : initialTitle);
@@ -7584,13 +6810,13 @@ public final class Reader extends Activity {
         Importer.Result run(Library lib, BackgroundOperation op) throws Exception;
     }
 
-    private void runImport(String label, ImportTask task) {
+    void runImport(String label, ImportTask task) {
         runImport(label, task, false);
     }
 
-    private void runImport(String label, ImportTask task, boolean cancelable) {
-        if (player == null || player.library == null) return;
-        final Library lib = player.library;
+    void runImport(String label, ImportTask task, boolean cancelable) {
+        if (player == null || player.library() == null) return;
+        final Library lib = player.library();
         runOperation(label, "Vui lòng chờ…", cancelable, cancelable ? "Đã hủy nhập." : null,
                 op -> task.run(lib, op),
                 (activity, result, op) -> {
@@ -7602,7 +6828,7 @@ public final class Reader extends Activity {
                 (activity, error) -> activity.showImportError(error));
     }
 
-    private void showImportError(Throwable error) {
+    void showImportError(Throwable error) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(this);
         TextView copy = Ui.text(this, errorText(error), 14.5f, Ui.MUTED);
@@ -7618,7 +6844,7 @@ public final class Reader extends Activity {
         ref[0] = Ui.sheet(this, "Không thể nhập", body);
     }
 
-    private void receive(Intent intent) {
+    void receive(Intent intent) {
         if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         String text = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (text == null) return;
@@ -7638,7 +6864,7 @@ public final class Reader extends Activity {
 
     // ---------------------------------------------------------------------- pickers
 
-    private void persist(Uri uri) {
+    void persist(Uri uri) {
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) {
@@ -7685,7 +6911,7 @@ public final class Reader extends Activity {
 
     // --------------------------------------------------------------------- immersive
 
-    private void applySystemBarAppearance(boolean light) {
+    void applySystemBarAppearance(boolean light) {
         if (Build.VERSION.SDK_INT < 30) return;
         WindowInsetsController controller = getWindow().getInsetsController();
         if (controller == null) return;
@@ -7694,7 +6920,7 @@ public final class Reader extends Activity {
         controller.setSystemBarsAppearance(light ? mask : 0, mask);
     }
 
-    private void applyImmersive(boolean value) {
+    void applyImmersive(boolean value) {
         immersive = value;
         WindowInsetsController controller = Build.VERSION.SDK_INT >= 30 ? getWindow().getInsetsController() : null;
         if (controller != null) {
@@ -7744,5 +6970,443 @@ public final class Reader extends Activity {
             // Not bound.
         }
         super.onDestroy();
+    }
+
+    // Temporary delegates while screens are extracted.
+    View messagePage(String message) {
+        LinearLayout column = Ui.column(this);
+        column.setGravity(Gravity.CENTER);
+        column.setPadding(Ui.dp(this, 24), Ui.dp(this, 60), Ui.dp(this, 24), Ui.dp(this, 24));
+        TextView label = Ui.text(this, message, 16, Ui.MUTED);
+        label.setGravity(Gravity.CENTER);
+        column.addView(label);
+        return column;
+    }
+
+    ScrollView pageScroll(LinearLayout page) {
+        ScrollView scroll = Ui.scroll(this, page);
+        scroll.setBackgroundColor(Ui.BG);
+        return scroll;
+    }
+
+    void addRoot(View view) {
+        content.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    LinearLayout readingProgress(long position, long total) {
+        LinearLayout line = Ui.row(this);
+        line.setMinimumHeight(Ui.dp(this, 22));
+        TextView left = Ui.text(this, "", 12, Ui.MUTED);
+        left.setTypeface(Ui.sans(this, 550));
+        line.addView(left);
+        Ui.Meter track = Ui.meter(this, 4);
+        track.colors(Ui.TRACK, Ui.PEACH);
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 4), 1);
+        trackParams.leftMargin = Ui.dp(this, 10);
+        trackParams.rightMargin = Ui.dp(this, 10);
+        line.addView(track, trackParams);
+        TextView right = Ui.text(this, "", 12, Ui.MUTED);
+        right.setTypeface(Ui.sans(this, 550));
+        line.addView(right);
+        bindReadingProgress(line, position, total);
+        return line;
+    }
+
+    void bindReadingProgress(LinearLayout line, long position, long total) {
+        ((TextView) line.getChildAt(0)).setText(Ui.time(position));
+        ((Ui.Meter) line.getChildAt(1)).setFraction(total <= 0 ? 0f
+                : Math.max(0f, Math.min(1f, position / (float) total)));
+        ((TextView) line.getChildAt(2)).setText(Ui.time(total));
+    }
+
+    void compactAction(TextView button) {
+        button.setTextSize(14);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        android.graphics.drawable.Drawable icon = button.getCompoundDrawables()[0];
+        if (icon != null) {
+            icon.setBounds(0, 0, Ui.dp(this, 16), Ui.dp(this, 16));
+            button.setCompoundDrawables(icon, null, null, null);
+        }
+        button.setCompoundDrawablePadding(Ui.dp(this, 6));
+        button.setSingleLine(true);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+    }
+
+    TextView designButton(String label, int icon, int style, View.OnClickListener click) {
+        // style: 0 secondary, 1 primary, 2 danger, 3 link
+        int color = style == 1 ? Ui.PEACH_INK : style == 2 ? 0xffffa9ac : style == 3 ? Ui.PEACH : Ui.TEXT;
+        int background = style == 1 ? Ui.PEACH : style == 2 ? 0xff45272e
+                : style == 3 ? Color.TRANSPARENT : Ui.PANEL;
+        TextView button = Ui.text(this, label, 15, color);
+        button.setTypeface(Ui.sans(this, 600));
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(Ui.dp(this, 48));
+        button.setMinWidth(Ui.dp(this, 48));
+        button.setPadding(Ui.dp(this, style == 3 ? 10 : 18), Ui.dp(this, 10),
+                Ui.dp(this, style == 3 ? 10 : 18), Ui.dp(this, 10));
+        button.setMaxLines(2);
+        if (icon != 0) {
+            button.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+            button.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+            button.setCompoundDrawablePadding(Ui.dp(this, 9));
+        }
+        button.setBackground(Ui.ripple(this, background, style == 1 ? 16 : 12));
+        button.setOnClickListener(click);
+        button.setFocusable(true);
+        return button;
+    }
+
+    TextView badge(String label, int textColor, int backgroundColor) {
+        TextView pill = Ui.text(this, label, 12, textColor);
+        pill.setTypeface(Ui.sans(this, 650));
+        pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
+        pill.setBackground(Ui.background(this, backgroundColor, 12));
+        return pill;
+    }
+
+    void addDivider(LinearLayout parent) {
+        View divider = new View(this);
+        divider.setBackgroundColor(Ui.LINE);
+        parent.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+    }
+
+    LinearLayout switchRow(String label, boolean checked, Consumer<Boolean> listener) {
+        LinearLayout row = Ui.row(this);
+        row.setMinimumHeight(Ui.dp(this, 56));
+        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView name = Ui.text(this, label, 14, Ui.TEXT);
+        name.setTypeface(Ui.sans(this, 560));
+        name.setMaxLines(2);
+        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        MixSwitch toggle = new MixSwitch(this);
+        toggle.setLabel(label);
+        toggle.setChecked(checked);
+        if (listener != null) toggle.listener(listener);
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toggleParams.leftMargin = Ui.dp(this, 12);
+        row.addView(toggle, toggleParams);
+        row.setTag(toggle);
+        row.setOnClickListener(v -> toggle.performClick());
+        return row;
+    }
+
+    static boolean switchChecked(View row) {
+        Object tag = row == null ? null : row.getTag();
+        return tag instanceof MixSwitch && ((MixSwitch) tag).isChecked();
+    }
+
+    TextView choiceChip(String label, boolean selected) {
+        TextView chip = Ui.text(this, label, 13.5f, selected ? Ui.PEACH : Ui.TEXT);
+        chip.setTypeface(Ui.sans(this, selected ? 700 : 560));
+        chip.setGravity(Gravity.CENTER);
+        chip.setMinHeight(Ui.dp(this, 48));
+        chip.setMaxLines(2);
+        chip.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        chip.setBackground(Ui.ripple(this, selected ? Ui.SOFT : Ui.PANEL, 12));
+        return chip;
+    }
+
+    void choices(LinearLayout page, String[] labels, int selected, Consumer<Integer> pick) {
+        choices(page, labels, selected, null, pick);
+    }
+
+    void choices(LinearLayout page, String[] labels, int selected, boolean[] enabled,
+                         Consumer<Integer> pick) {
+        for (int row = 0; row < labels.length; row += 2) {
+            LinearLayout line = Ui.row(this);
+            for (int column = 0; column < 2; column++) {
+                int index = row + column;
+                if (index >= labels.length) {
+                    line.addView(Ui.spacer(this, 1), new LinearLayout.LayoutParams(0, 1, 1));
+                    continue;
+                }
+                TextView chip = choiceChip(labels[index], index == selected);
+                final int value = index;
+                Ui.radioSemantics(chip, index == selected);
+                if (enabled != null && !enabled[index]) {
+                    chip.setEnabled(false);
+                    chip.setAlpha(0.38f);
+                } else chip.setOnClickListener(v -> pick.accept(value));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+                params.leftMargin = Ui.dp(this, column == 0 ? 0 : 8);
+                params.rightMargin = Ui.dp(this, column == 0 ? 8 : 0);
+                params.topMargin = Ui.dp(this, row == 0 ? 0 : 8);
+                line.addView(chip, params);
+            }
+            page.addView(line);
+        }
+    }
+
+    void segmented(LinearLayout page, String[] labels, int selected, Consumer<Integer> pick) {
+        LinearLayout seg = Ui.row(this);
+        seg.setBackground(Ui.background(this, Ui.PANEL, 15));
+        seg.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            TextView item = Ui.text(this, labels[i], 12, i == selected ? Ui.PEACH : Ui.TEXT);
+            item.setTypeface(Ui.sans(this, i == selected ? 700 : 560));
+            item.setGravity(Gravity.CENTER);
+            item.setMaxLines(2);
+            item.setMinHeight(Ui.dp(this, 48));
+            item.setPadding(Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4));
+            item.setBackground(Ui.ripple(this, i == selected ? Ui.SOFT : Color.TRANSPARENT, 12));
+            Ui.radioSemantics(item, i == selected);
+            item.setOnClickListener(v -> pick.accept(index));
+            LinearLayout.LayoutParams itemParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (i > 0) itemParams.leftMargin = Ui.dp(this, 3);
+            seg.addView(item, itemParams);
+        }
+        LinearLayout.LayoutParams outer = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        outer.topMargin = Ui.dp(this, 8);
+        outer.bottomMargin = Ui.dp(this, 12);
+        page.addView(seg, outer);
+    }
+
+    void choiceRows(LinearLayout page, String[] labels, int selected, Consumer<Integer> pick) {
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            LinearLayout row = Ui.row(this);
+            row.setMinimumHeight(Ui.dp(this, 52));
+            row.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
+            row.addView(Ui.radio(this, i == selected), new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+            Ui.radioSemantics(row, i == selected);
+            TextView text = Ui.text(this, labels[i], 14, i == selected ? Ui.PEACH : Ui.TEXT);
+            text.setTypeface(Ui.sans(this, i == selected ? 650 : 540));
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            textParams.leftMargin = Ui.dp(this, 12);
+            row.addView(text, textParams);
+            row.setBackground(Ui.ripple(this, Color.TRANSPARENT, 12));
+            row.setOnClickListener(v -> pick.accept(index));
+            page.addView(row);
+            addDivider(page);
+        }
+    }
+
+    void kvBlock(LinearLayout page, String label, String value) {
+        if (value == null || value.isEmpty()) return;
+        LinearLayout block = Ui.column(this);
+        block.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView name = Ui.text(this, label, 12, Ui.MUTED);
+        block.addView(name);
+        TextView val = Ui.text(this, breakable(value), 13.5f, Ui.TEXT);
+        val.setTypeface(Ui.sans(this, 560));
+        val.setPadding(0, Ui.dp(this, 2), 0, 0);
+        val.setLineSpacing(0, 1.18f);
+        val.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        block.addView(val);
+        page.addView(block);
+    }
+
+    void sheetNote(LinearLayout page, String text) {
+        TextView note = Ui.text(this, text, 13, Ui.MUTED);
+        note.setLineSpacing(0, 1.15f);
+        note.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
+        page.addView(note);
+    }
+
+    void sheetLabel(LinearLayout page, String label) {
+        TextView header = Ui.text(this, label, 13.5f, Ui.PEACH);
+        header.setTypeface(Ui.sans(this, 760));
+        header.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 6));
+        page.addView(header);
+    }
+
+    void sheetSection(LinearLayout page, String label) {
+        TextView header = Ui.text(this, label, 14.5f, Ui.PEACH);
+        header.setTypeface(Ui.sans(this, 780));
+        header.setLetterSpacing(0.01f);
+        header.setPadding(0, Ui.dp(this, 26), 0, Ui.dp(this, 6));
+        page.addView(header);
+    }
+
+    void infoSheet(String title, String text) {
+        LinearLayout body = Ui.dialogBody(this);
+        TextView copy = Ui.text(this, text, 14.5f, Ui.TEXT);
+        copy.setLineSpacing(Ui.dp(this, 3), 1.15f);
+        body.addView(copy, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Ui.sheet(this, title, body);
+    }
+
+    void finishSheet(LinearLayout page) {
+        LinearLayout root = Ui.column(this);
+        root.setBackgroundColor(Ui.BG);
+        root.setPadding(0, insetTop, 0, 0);
+        addSheetHeader(root, page);
+        ScrollView scroll = Ui.scroll(this, page);
+        scroll.setBackgroundColor(Ui.BG);
+        // Keep the nav-bar inset on the viewport itself so the last row always rests above it.
+        scroll.setPadding(0, 0, 0, insetBottom);
+        scroll.setClipToPadding(true);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        addRoot(root);
+    }
+
+    void finishDocked(LinearLayout page, View dock) {
+        LinearLayout root = Ui.column(this);
+        root.setBackgroundColor(Ui.BG);
+        root.setPadding(0, insetTop, 0, 0);
+        addSheetHeader(root, page);
+        ScrollView scroll = Ui.scroll(this, page);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setClipToPadding(true);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        pageDock = null;
+        if (dock != null) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.LINE);
+            root.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            LinearLayout bar = Ui.column(this);
+            bar.setBackgroundColor(Ui.PANEL);
+            bar.setPadding(insetLeft + Ui.dp(this, 20), Ui.dp(this, 10),
+                    insetRight + Ui.dp(this, 20), insetBottom + Ui.dp(this, 14));
+            bar.addView(dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            pageDock = bar;
+        }
+        addRoot(root);
+    }
+
+    void addSheetHeader(LinearLayout root, LinearLayout page) {
+        View bar = page.getChildCount() > 0 ? page.getChildAt(0) : null;
+        if (bar == null || !SHEET_HEADER.equals(bar.getTag())) return;
+        page.removeViewAt(0);
+        bar.setPadding(page.getPaddingLeft(), 0, page.getPaddingRight(), 0);
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    LinearLayout sheetPage(String title, String info) {
+        return sheetPage(title, null, null, info);
+    }
+
+    LinearLayout sheetPage(String title, String action, Runnable actionClick) {
+        return sheetPage(title, action, actionClick, null);
+    }
+
+    LinearLayout sheetPage(String title, String action, Runnable actionClick, String info) {
+        LinearLayout page = Ui.column(this);
+        page.setBackgroundColor(Ui.BG);
+        page.setPadding(insetLeft + Ui.dp(this, 20), Ui.dp(this, 4), insetRight + Ui.dp(this, 20),
+                Ui.dp(this, 20));
+        LinearLayout bar = Ui.row(this);
+        bar.setTag(SHEET_HEADER);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Ui.BG);
+        bar.setMinimumHeight(Ui.dp(this, 56));
+        bar.addView(Ui.icon(this, R.drawable.arrow, "Quay lại", Ui.TEXT, 48, v -> sheetBack()));
+        TextView heading = Ui.text(this, title, 17, Ui.TEXT);
+        heading.setTypeface(Ui.sans(this, 700));
+        heading.setGravity(Gravity.CENTER);
+        heading.setMaxLines(2);
+        heading.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        bar.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (action != null) {
+            TextView button = Ui.text(this, action, 14, Ui.PEACH);
+            button.setTypeface(Ui.sans(this, 700));
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(Ui.dp(this, 48));
+            button.setMinWidth(Ui.dp(this, 48));
+            button.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
+            button.setOnClickListener(v -> actionClick.run());
+            bar.addView(button);
+        } else if (info != null) {
+            bar.addView(Ui.icon(this, R.drawable.info, "Giải thích", Ui.MUTED, 48, v -> infoSheet(title, info)));
+        } else {
+            View blank = new View(this);
+            bar.addView(blank, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+        }
+        page.addView(bar);
+        page.addView(Ui.spacer(this, 8));
+        return page;
+    }
+
+    View mixDivider() {
+        View divider = new View(this);
+        divider.setBackgroundColor(0xff3b393f);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        params.topMargin = Ui.dp(this, 12);
+        params.bottomMargin = Ui.dp(this, 12);
+        divider.setLayoutParams(params);
+        return divider;
+    }
+
+    static String chapterShort(String chapter) {
+        return ReaderFormat.chapterShort(chapter);
+    }
+
+    static String partOfChapter(String chapter) {
+        return ReaderFormat.partOfChapter(chapter);
+    }
+
+    static String bookAuthorLine(Library.BookRow book) {
+        return ReaderFormat.bookAuthorLine(book);
+    }
+
+    String spanText(long millis) {
+        return ReaderFormat.spanText(millis);
+    }
+
+    int toDp(int px) {
+        return ReaderFormat.toDp(px, getResources().getDisplayMetrics().density);
+    }
+
+    static String viLanguage(String code) {
+        return ReaderFormat.viLanguage(code);
+    }
+
+    static String viModeName(String mode, String targetLang) {
+        return ReaderFormat.viModeName(mode, targetLang);
+    }
+
+    static String viRegister(String register) {
+        return ReaderFormat.viRegister(register);
+    }
+
+    static String viPackKind(String kind) {
+        return ReaderFormat.viPackKind(kind);
+    }
+
+    static String breakable(String value) {
+        return ReaderFormat.breakable(value);
+    }
+
+    static String speedText(float value) {
+        return ReaderFormat.speedText(value);
+    }
+
+    static String themeLabel(int theme) {
+        return ReaderFormat.themeLabel(theme);
+    }
+
+    static String targetLanguageLabel(String code) {
+        return ReaderFormat.targetLanguageLabel(code);
+    }
+
+    static String packOf(String voiceId) {
+        return ReaderFormat.packOf(voiceId);
+    }
+
+    static String scopeValue(int position) {
+        return ReaderFormat.scopeValue(position);
+    }
+
+    static String titleCase(String value) {
+        if (value == null || value.isEmpty()) return "";
+        return Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    }
+
+    String shortBookTitle(Library.BookRow book) {
+        return book == null ? "" : Ui.shortTitle(book.title);
     }
 }
