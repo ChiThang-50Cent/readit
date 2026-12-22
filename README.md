@@ -6,6 +6,8 @@ on-device with [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS).
 
 The interface is in Vietnamese.
 
+See the [changelog](CHANGELOG.md) for what changed in each release.
+
 ## Features
 
 - **Import** from an HTTPS web link, EPUB, TXT, HTML or pasted text.
@@ -92,6 +94,7 @@ app/src/main/
 tools/              data generation scripts and tests
 build.sh            build script
 ERROR_CODES.md      user-visible error codes
+CHANGELOG.md        changes in each release
 ```
 
 ## License
