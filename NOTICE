@@ -20,6 +20,10 @@ CMU Pronouncing Dictionary subset (app/src/main/assets/cmudict-vieneu.tsv.gz)
 SEA-G2P pronunciation data (app/src/main/assets/g2p-en.bin.gz; g2p.tsv.gz is generated at build time)
   https://github.com/pnnbao97/sea-g2p, Apache License 2.0. Extracted by tools/phonemes.py.
 
+MOSS Audio Tokenizer Nano codec graph (app/src/main/assets/moss-codec-nano-ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae-dynamic.onnx.gz)
+  https://huggingface.co/OpenMOSS-Team, Apache License 2.0.
+  Modified: cache dimensions made dynamic.
+
 Background music (app/src/main/res/raw)
   "Calm Currents", "Tokyo Sunset", "Peaceful Drift", "Lucid" by HoliznaCC0, CC0 1.0,
   https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/

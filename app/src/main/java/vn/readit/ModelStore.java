@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -154,6 +155,8 @@ final class ModelStore {
 
     private static final long MAX_PACK = 4L * 1024 * 1024 * 1024;
     private static final int MAX_MANIFEST = 2 * 1024 * 1024;
+    /** The only codec version the bundled dynamic-cache graph was made from. */
+    private static final String DYNAMIC_CODEC_VERSION = "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae";
 
     private final Context context;
     private final File root;
@@ -813,6 +816,15 @@ final class ModelStore {
         return voice.thirdParty ? fallback : null;
     }
 
+    /** Bundled codec graph with growing caches, or null when the pack must use its own graph. */
+    private byte[] dynamicCodecGraph(Pack codec) throws IOException {
+        if (!codec.id.equals("moss-codec-nano") || !codec.version.equals(DYNAMIC_CODEC_VERSION)) return null;
+        try (InputStream in = new GZIPInputStream(context.getAssets().open(
+                "moss-codec-nano-" + DYNAMIC_CODEC_VERSION + "-dynamic.onnx.gz"))) {
+            return readLimited(in, 1 << 20);
+        }
+    }
+
     synchronized boolean isOpen(Engine engine) {
         return engine != null && engine == active;
     }
@@ -851,13 +863,13 @@ final class ModelStore {
             used.add(pack.id);
             key.append('|').append(pack.id).append('@').append(pack.version);
         }
-        File codec = null;
+        Pack codec = null;
         for (String dependency : enginePack.requires) {
             int at = dependency.indexOf('@');
             Pack pack = find(dependency.substring(0, at), dependency.substring(at + 1));
             if (pack == null)
                 throw new ErrorCodes.Failure(ErrorCodes.E201, "Required model is not installed: " + dependency);
-            if (pack.kind.equals("codec")) codec = directory(pack);
+            if (pack.kind.equals("codec")) codec = pack;
             used.add(pack.id);
             key.append('|').append(dependency);
         }
@@ -875,7 +887,7 @@ final class ModelStore {
             } else {
                 if (codec == null)
                     throw new ErrorCodes.Failure(ErrorCodes.E201, "Turbo codec is not installed");
-                impl = new Turbo(directory(enginePack), codec, modelId, voiceFiles);
+                impl = new Turbo(directory(enginePack), directory(codec), modelId, voiceFiles, dynamicCodecGraph(codec));
             }
         } catch (ErrorCodes.Failure e) {
             throw e;
