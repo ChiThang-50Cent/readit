@@ -546,7 +546,7 @@ final class DownloadsScreen extends ScreenBase {
     }
 
     View offlineCard(Library.BookRow book) {
-        int contentW = Math.max(Ui.dp(host, 200), host.getResources().getDisplayMetrics().widthPixels - Ui.dp(host, 40));
+        int contentW = Math.max(Ui.dp(host, 200), host.contentWidth() - Ui.dp(host, 40));
         int coverW = Math.max(Ui.dp(host, 76), Math.min(Ui.dp(host, 112), Math.round(contentW * 0.32f)));
         int coverH = Math.round(coverW / 0.695f);
         LinearLayout card = Ui.row(host);

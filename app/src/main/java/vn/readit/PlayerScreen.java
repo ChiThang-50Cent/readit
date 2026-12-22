@@ -107,7 +107,7 @@ final class PlayerScreen extends ScreenBase {
         scroll.addView(page);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        float widthDp = host.getResources().getDisplayMetrics().widthPixels
+        float widthDp = host.contentWidth()
                 / Math.max(1f, host.getResources().getDisplayMetrics().density);
         int availableHeight = host.getResources().getConfiguration().screenHeightDp;
         // Leave enough vertical room for a wrapped Vietnamese title and the

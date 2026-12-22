@@ -102,7 +102,7 @@ final class LibraryScreen extends ScreenBase {
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         addRoot(root);
 
-        int contentW = Math.max(Ui.dp(host, 200), host.getResources().getDisplayMetrics().widthPixels - Ui.dp(host, 40));
+        int contentW = Math.max(Ui.dp(host, 200), host.contentWidth() - Ui.dp(host, 40));
         page.addView(Ui.spacer(host, 10));
 
         if (books.isEmpty()) {
@@ -273,7 +273,7 @@ final class LibraryScreen extends ScreenBase {
     }
 
     View shelfCard(Library.BookRow book) {
-        int contentW = Math.max(Ui.dp(host, 200), host.getResources().getDisplayMetrics().widthPixels - Ui.dp(host, 40));
+        int contentW = Math.max(Ui.dp(host, 200), host.contentWidth() - Ui.dp(host, 40));
         int cardW = Math.max(Ui.dp(host, 72), (contentW - Ui.dp(host, 24)) / 3);
         int coverH = Math.round(cardW / 0.695f);
         LinearLayout card = Ui.column(host);

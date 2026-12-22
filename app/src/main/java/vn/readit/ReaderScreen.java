@@ -365,6 +365,7 @@ final class ReaderScreen extends ScreenBase {
         readerInk = themeText(readerTheme);
         host.applySystemBarAppearance(readerLightTheme());
         host.content.setBackgroundColor(background);
+        host.shell.setBackgroundColor(background);
         readerChromeHidden = false;
         readerBookId = p().book().id;
         readerChapterId = p().chapter().id;

@@ -104,7 +104,7 @@ final class BookScreen extends ScreenBase {
 
         LinearLayout page = Ui.column(host);
 
-        int contentW = Math.max(Ui.dp(host, 200), host.getResources().getDisplayMetrics().widthPixels - Ui.dp(host, 40));
+        int contentW = Math.max(Ui.dp(host, 200), host.contentWidth() - Ui.dp(host, 40));
         page.addView(Ui.spacer(host, 10));
         LinearLayout feature = Ui.row(host);
         feature.setGravity(Gravity.CENTER_VERTICAL);

@@ -194,6 +194,7 @@ public final class Reader extends Activity {
             boolean first = !insetsApplied && top > 0;
             if (top != insetTop || bottom != insetBottom || left != insetLeft || right != insetRight) {
                 insetTop = top; insetBottom = bottom; insetLeft = left; insetRight = right;
+                shell.setPadding(left, 0, right, 0);
                 applyChromeInsets();
                 if (first) {
                     insetsApplied = true;
@@ -758,6 +759,7 @@ public final class Reader extends Activity {
         else if (target == BOOK && (screen == LIBRARY || screen == DOWNLOADS)) bookOrigin = screen;
         screen = target;
         applySystemBarAppearance(false);
+        shell.setBackgroundColor(Ui.BG);
         content.removeAllViews();
         switch (target) {
             case LIBRARY: libraryScreen.build(); break;
@@ -795,6 +797,11 @@ public final class Reader extends Activity {
             top = Math.min(top, at[1]);
         }
         return Math.max(root.getHeight() - top, insetBottom);
+    }
+
+    /** Width left for screens once side system bars are excluded. */
+    int contentWidth() {
+        return getResources().getDisplayMetrics().widthPixels - insetLeft - insetRight;
     }
 
     void applyChromeInsets() {

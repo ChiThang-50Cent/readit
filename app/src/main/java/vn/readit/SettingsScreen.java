@@ -46,8 +46,8 @@ final class SettingsScreen extends ScreenBase {
         Library.BookRow book = p() == null ? null : p().book();
         LinearLayout page = Ui.column(host);
         page.setBackgroundColor(Ui.BG);
-        page.setPadding(host.insetLeft + Ui.dp(host, 20), host.insetTop + Ui.dp(host, 12),
-                host.insetRight + Ui.dp(host, 20), host.insetBottom + Ui.dp(host, 28));
+        page.setPadding(Ui.dp(host, 20), host.insetTop + Ui.dp(host, 12),
+                Ui.dp(host, 20), host.insetBottom + Ui.dp(host, 28));
         addRoot(Ui.scroll(host, page));
         TextView title = Ui.text(host, "Cài đặt", 30, Ui.TEXT);
         title.setTypeface(Ui.sans(host, 800));

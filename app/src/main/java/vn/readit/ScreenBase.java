@@ -370,8 +370,8 @@ abstract class ScreenBase {
             root.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
             LinearLayout bar = Ui.column(host);
             bar.setBackgroundColor(Ui.PANEL);
-            bar.setPadding(host.insetLeft + Ui.dp(host, 20), Ui.dp(host, 10),
-                    host.insetRight + Ui.dp(host, 20), host.insetBottom + Ui.dp(host, 14));
+            bar.setPadding(Ui.dp(host, 20), Ui.dp(host, 10),
+                    Ui.dp(host, 20), host.insetBottom + Ui.dp(host, 14));
             bar.addView(dock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
             root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -401,7 +401,7 @@ abstract class ScreenBase {
     LinearLayout sheetPage(String title, String action, Runnable actionClick, String info) {
         LinearLayout page = Ui.column(host);
         page.setBackgroundColor(Ui.BG);
-        page.setPadding(host.insetLeft + Ui.dp(host, 20), Ui.dp(host, 4), host.insetRight + Ui.dp(host, 20),
+        page.setPadding(Ui.dp(host, 20), Ui.dp(host, 4), Ui.dp(host, 20),
                 Ui.dp(host, 20));
         LinearLayout bar = Ui.row(host);
         bar.setTag(SHEET_HEADER);
