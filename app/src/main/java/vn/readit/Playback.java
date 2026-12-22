@@ -47,9 +47,11 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -196,6 +198,7 @@ public final class Playback extends Service {
     private String metadataTitle, metadataArtist, metadataAlbum;
     private boolean metadataBuilt;
     private volatile boolean destroyed;
+    private volatile JSONObject bookSettings;
 
     private record Narration(String language, String voiceId, String modelId, int sampleRate) {}
 
@@ -449,10 +452,12 @@ public final class Playback extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        live = this;
         prefs = new Shared(this);
         Core core = Core.get(this);
         library = core.library;
         models = core.models;
+        models.setVoicesInvalidatedListener(() -> refreshVoices());
         gemini = core.gemini;
         translator = core.translator;
         audio = core.audio;
@@ -616,6 +621,27 @@ public final class Playback extends Service {
     void removeListener(Runnable listener) {
         if (listener != null) listeners.remove(listener);
     }
+
+    // Narrow read API for screens and dialogs; they never read or write Playback fields directly.
+    Library library() { return library; }
+    ModelStore models() { return models; }
+    Gemini gemini() { return gemini; }
+    Translator translator() { return translator; }
+    BookRow book() { return book; }
+    List<ChapterRow> chapters() { return chapters; }
+    ChapterRow chapter() { return chapter; }
+    int chapterIndex() { return chapterIndex; }
+    List<String> passages() { return passages; }
+    int passageIndex() { return passageIndex; }
+    int sentenceIndex() { return sentenceIndex; }
+    String status() { return status; }
+    String mode() { return mode; }
+    String voiceId() { return voiceId; }
+    List<Voice> voiceList() { return voiceList; }
+    boolean playing() { return playing; }
+    boolean paused() { return paused; }
+    boolean loading() { return loading; }
+    float speed() { return speed; }
 
     private final Runnable idleRelease = new Runnable() {
         @Override public void run() {
@@ -790,7 +816,8 @@ public final class Playback extends Service {
                 if (opened == null) throw new IOException("This book is no longer in the library.");
                 List<ChapterRow> list = library.chapters(bookId);
                 if (list.isEmpty()) throw new IOException("This book has no chapters.");
-                ResolvedSettings resolved = resolveBookSettings(library.settings(opened), fallbackVoice,
+                JSONObject loadedSettings = library.settings(opened);
+                ResolvedSettings resolved = resolveBookSettings(loadedSettings, fallbackVoice,
                         fallbackVoices, fallbackMode, fallbackSpeed, fallbackNarrationVolume,
                         fallbackMusicDucking);
                 ResumeRow resume = library.resume(bookId);
@@ -829,6 +856,7 @@ public final class Playback extends Service {
                     if (!applyIfCurrentGeneration(id, generation, () -> {
                         applyResolvedBookSettings(resolved);
                         book = opened;
+                        bookSettings = loadedSettings;
                         chapters = list;
                         chapterIndex = targetChapter;
                         applyLoadedChapter(loaded);
@@ -839,6 +867,10 @@ public final class Playback extends Service {
                         loading = false;
                         status = "";
                     })) return;
+                    if (pendingSettingsReloads.remove(bookId)) {
+                        // A settings write committed after this open read the row; apply it now.
+                        reloadBookSettings();
+                    }
                     publish();
                     rememberLastBook(bookId);
                 });
@@ -912,8 +944,20 @@ public final class Playback extends Service {
                 narrationVolume, musicDucking).voiceId();
     }
 
+    private JSONObject currentSettings() {
+        BookRow current = book;
+        if (current == null) return new JSONObject();
+        JSONObject cached = bookSettings;
+        if (cached != null) return cached;
+        JSONObject loaded = library.settings(current);
+        bookSettings = loaded;
+        return loaded;
+    }
+
     private void applyBookSettings(BookRow opened) {
-        ResolvedSettings resolved = resolveBookSettings(library.settings(opened), voiceId,
+        JSONObject settings = library.settings(opened);
+        bookSettings = settings;
+        ResolvedSettings resolved = resolveBookSettings(settings, voiceId,
                 new ArrayList<>(voiceList), mode, speed, narrationVolume, musicDucking);
         applyResolvedBookSettings(resolved);
     }
@@ -1982,7 +2026,7 @@ public final class Playback extends Service {
     /** Actual language of the text being narrated for the current mode and book. */
     String narrationLanguage() {
         if (book == null) return Language.VI;
-        JSONObject settings = library.settings(book);
+        JSONObject settings = currentSettings();
         String sample = "";
         if (!passages.isEmpty())
             sample = passages.get(Math.max(0, Math.min(passageIndex, passages.size() - 1)));
@@ -1992,7 +2036,7 @@ public final class Playback extends Service {
     boolean sameLanguage() {
         if (book == null || chapter == null) return false;
         String sample = passages.isEmpty() ? "" : passages.get(Math.max(0, Math.min(passageIndex, passages.size() - 1)));
-        JSONObject settings = library.settings(book);
+        JSONObject settings = currentSettings();
         return Language.same(Language.source(settings, sample), Language.target(settings));
     }
 
@@ -2002,6 +2046,31 @@ public final class Playback extends Service {
         if (!Language.VI.equals(language)) return "Android TTS · " + Language.label(language);
         return voiceName(voiceId);
     }
+
+    /** The running service instance; a replacement service created during Activity recreation takes over. */
+    private static volatile Playback live;
+
+    /** After a background settings write: reload on whichever service instance is live, regardless of host. */
+    static void reloadLiveBookSettings(long bookId) {
+        Playback current = live;
+        if (current != null) current.reloadBookSettingsFor(bookId);
+    }
+
+    /** Reloads latest settings on the service main thread after a background write, regardless of host. */
+    private void reloadBookSettingsFor(long expectedBookId) {
+        if (destroyed) return;
+        if (!isMainThread()) {
+            ui.post(() -> reloadBookSettingsFor(expectedBookId));
+            return;
+        }
+        // An open in flight may have read the row before this write; it re-reads when it applies.
+        if (loading) pendingSettingsReloads.add(expectedBookId);
+        if (book == null || book.id != expectedBookId) return;
+        reloadBookSettings();
+    }
+
+    /** Books whose settings changed while an open was in flight (main thread only). */
+    private final Set<Long> pendingSettingsReloads = new HashSet<>();
 
     /** Applies a language, mode or translation-profile change and restarts narration if needed. */
     void reloadBookSettings() {
@@ -2970,16 +3039,32 @@ public final class Playback extends Service {
         } catch (JSONException ignored) {
             // Damaged settings are reported, never overwritten with defaults.
         }
+        JSONObject cached = bookSettings;
+        if (cached != null) {
+            try { cached.put(key, value); } catch (JSONException ignored) { }
+        }
     }
 
     // -------------------------------------------------------------------- media/UI
 
     void refreshVoices() {
+        refreshVoices(null);
+    }
+
+    /** Refreshes voices and runs {@code applied} on the main thread after applyVoices+publish. */
+    void refreshVoices(Runnable applied) {
         sourceExec.execute(() -> {
-            List<Voice> voices = models.voices();
+            List<Voice> voices;
+            try {
+                voices = models.voices();
+            } catch (RuntimeException e) {
+                voices = Collections.emptyList();
+            }
+            final List<Voice> refreshed = voices;
             ui.post(() -> {
-                applyVoices(voices);
+                applyVoices(refreshed);
                 publish();
+                if (applied != null) applied.run();
             });
         });
     }
@@ -3143,6 +3228,7 @@ public final class Playback extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        if (live == this) live = null;
         listeners.clear();
         generation++;
         loading = false;

@@ -41,6 +41,15 @@ if [[ -f tools/tests/data-layer/test/vn/readit/BackupFormatTest.java ]]; then
     java -cp "$tmp/backup/classes" vn.readit.BackupFormatTest
 fi
 
+if [[ -f tools/tests/data-layer/test/vn/readit/VoiceCacheTest.java ]]; then
+    mkdir -p "$tmp/voice/src/vn/readit" "$tmp/voice/classes"
+    cp app/src/main/java/vn/readit/VoiceCache.java \
+       tools/tests/data-layer/test/vn/readit/VoiceCacheTest.java "$tmp/voice/src/vn/readit/"
+    javac -encoding UTF-8 -source 17 -target 17 -Xlint:-options -proc:none \
+        -d "$tmp/voice/classes" $(find "$tmp/voice/src" -name '*.java' | sort)
+    java -cp "$tmp/voice/classes" vn.readit.VoiceCacheTest
+fi
+
 if [[ -f tools/tests/data-layer/test/vn/readit/BackupMergeTest.java ]]; then
     mkdir -p "$tmp/merge/src/vn/readit" "$tmp/merge/classes"
     cp app/src/main/java/vn/readit/BackupMerge.java \

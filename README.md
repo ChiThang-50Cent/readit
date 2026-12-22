@@ -64,6 +64,8 @@ Desktop tests use plain `javac`/`java` and need no device, network or API key:
 ```sh
 tools/tests/reader-follow/run.sh
 tools/tests/translation-reliability/run.sh
+tools/tests/reader-format/run.sh
+tools/tests/repository-logic/run.sh
 ```
 
 The other files in `tools/tests` are single-file tests that compile against the sources in

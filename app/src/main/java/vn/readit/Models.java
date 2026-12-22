@@ -78,15 +78,15 @@ final class Models {
     }
 
     static void confirmRemove(Activity activity, Playback player, ModelStore.Pack pack) {
-        if (player == null || player.models == null || pack == null) return;
-        long used = player.models.sizeOnDisk(pack.id);
+        if (player == null || player.models() == null || pack == null) return;
+        long used = player.models().sizeOnDisk(pack.id);
         String message = "Giải phóng " + size(used) + ". Âm thanh đã tải vẫn còn; muốn đọc lại bằng giọng này "
                 + "phải cài lại model.";
         Ui.confirm(activity, "Gỡ model " + pack.name + "?", message, "Gỡ model",
                 () -> new Thread(() -> {
                     boolean removed = false;
                     try {
-                        player.models.delete(pack.id);
+                        player.models().delete(pack.id);
                         player.refreshVoices();
                         removed = true;
                     } catch (IOException e) {
@@ -103,7 +103,7 @@ final class Models {
     }
 
     static void install(Activity activity, Playback player, ModelStore.Pack pack) {
-        if (activity == null || player == null || player.models == null || pack == null) return;
+        if (activity == null || player == null || player.models() == null || pack == null) return;
         Reader.installModel(activity, player, pack);
     }
 
@@ -124,7 +124,7 @@ final class Models {
     }
 
     static void installZip(Activity activity, Uri uri, Playback player) {
-        if (activity == null || player == null || player.models == null || uri == null) return;
+        if (activity == null || player == null || player.models() == null || uri == null) return;
         Reader.inspectModelZip(activity, player, uri);
     }
 
