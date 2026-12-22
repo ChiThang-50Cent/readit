@@ -822,12 +822,24 @@ final class ModelStore {
             key.append('|').append(pack.id).append('@').append(pack.version);
         }
         File codec = null;
+        byte[] codecGraph = null;
         for (String dependency : enginePack.requires) {
             int at = dependency.indexOf('@');
             Pack pack = find(dependency.substring(0, at), dependency.substring(at + 1));
             if (pack == null)
                 throw new ErrorCodes.Failure(ErrorCodes.E201, "Required model is not installed: " + dependency);
-            if (pack.kind.equals("codec")) codec = directory(pack);
+            if (pack.kind.equals("codec")) {
+                codec = directory(pack);
+                if (pack.id.equals("moss-codec-nano")
+                        && pack.version.equals("ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae")) {
+                    try (var input = new java.util.zip.GZIPInputStream(context.getAssets().open(
+                            "moss-codec-nano-ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae-dynamic.onnx.gz"))) {
+                        codecGraph = input.readAllBytes();
+                    }
+                } else {
+                    codecGraph = null;
+                }
+            }
             used.add(pack.id);
             key.append('|').append(dependency);
         }
@@ -845,7 +857,7 @@ final class ModelStore {
             } else {
                 if (codec == null)
                     throw new ErrorCodes.Failure(ErrorCodes.E201, "Turbo codec is not installed");
-                impl = new Turbo(directory(enginePack), codec, modelId, voiceFiles);
+                impl = new Turbo(directory(enginePack), codec, modelId, voiceFiles, codecGraph);
             }
         } catch (ErrorCodes.Failure e) {
             throw e;
