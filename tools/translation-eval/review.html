@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chấm bản dịch</title>
+<style>
+  :root { color-scheme: light dark; --line: #8885; --accent: #2f7d5b; --bad: #b4532a; }
+  body { margin: 0 auto; max-width: 1500px; padding: 16px; font: 17px/1.65 Georgia, "Noto Serif", serif; }
+  header, .bar, button, label, small, summary { font-family: system-ui, sans-serif; }
+  .bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+         padding: 10px 0; background: Canvas; border-bottom: 1px solid var(--line); }
+  .bar span { flex: 1; }
+  button { font-size: 15px; min-height: 40px; padding: 0 16px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); }
+  article { border: 1px solid var(--line); border-radius: 8px; padding: 0 16px 16px; }
+  article.best { outline: 3px solid var(--accent); }
+  article.worst { outline: 3px solid var(--bad); }
+  article h2 { font: 600 16px system-ui, sans-serif; }
+  .picks { display: flex; gap: 16px; }
+  .picks label { display: flex; gap: 6px; align-items: center; min-height: 40px; }
+  p { white-space: pre-wrap; margin: 0 0 .8em; }
+  details { margin: 16px 0; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; margin-top: 16px; }
+  table { border-collapse: collapse; font-family: system-ui, sans-serif; }
+  td, th { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
+</style>
+<header>
+  <h1>Chấm bản dịch</h1>
+  <p>Mỗi trích đoạn chọn một bản hay nhất và một bản tệ nhất. Thứ tự các bản đổi ở từng đoạn. Lựa chọn tự lưu trong trình duyệt này.</p>
+</header>
+<nav class="bar">
+  <button id="prev">Trước</button><span id="where" aria-live="polite"></span>
+  <button id="next">Sau</button><button id="finish">Xem kết quả</button>
+</nav>
+<main id="main"></main>
+<script>
+const DATA = /*DATA*/[];
+const NAMES = {baseline: "Từng đoạn", window: "Theo cụm", memory: "Theo cụm + bộ nhớ", app: "App hiện tại"};
+const KEY = "readit-translation-eval:" + DATA.map(e => e.texts[0].length).join("-");
+const votes = JSON.parse(localStorage.getItem(KEY) || "{}");
+const $ = id => document.getElementById(id), main = $("main");
+let at = 0;
+const el = (tag, text) => { const n = document.createElement(tag); if (text != null) n.textContent = text; return n; };
+const complete = e => { const v = votes[e.id]; return v && v.best != null && v.worst != null; };
+const save = () => { localStorage.setItem(KEY, JSON.stringify(votes)); status(); };
+function status() {
+  $("where").textContent = `Đoạn ${at + 1}/${DATA.length} · đã chấm ${DATA.filter(complete).length}`;
+  $("prev").disabled = at === 0; $("next").disabled = at === DATA.length - 1;
+}
+function show() {
+  const e = DATA[at], v = votes[e.id] ||= {};
+  main.replaceChildren(); scrollTo(0, 0);
+  const source = el("details"); source.append(el("summary", `Bản gốc (${e.story}, phần ${e.part})`));
+  if (e.before) { const b = el("p"); b.append(el("small", "Ngay trước đó: …" + e.before)); source.append(b); }
+  source.append(el("p", e.source)); main.append(source);
+  const grid = el("div"), cards = []; grid.className = "grid";
+  const paint = () => cards.forEach((c, i) => { c.className = v.best === i ? "best" : v.worst === i ? "worst" : "";
+    c.querySelectorAll("input").forEach(r => r.checked = v[r.name] === i); });
+  e.texts.forEach((text, i) => {
+    const card = el("article"), picks = el("div"); picks.className = "picks";
+    card.append(el("h2", "Bản " + "ABCD"[i]), el("p", text));
+    for (const [name, label] of [["best", "Hay nhất"], ["worst", "Tệ nhất"]]) {
+      const l = el("label"), r = el("input"); r.type = "radio"; r.name = name;
+      r.onchange = () => { v[name] = i; const other = name === "best" ? "worst" : "best"; if (v[other] === i) delete v[other]; paint(); save(); };
+      l.append(r, label); picks.append(l);
+    }
+    card.append(picks); grid.append(card); cards.push(card);
+  });
+  const note = el("textarea"); note.rows = 2; note.placeholder = "Ghi chú (không bắt buộc)"; note.setAttribute("aria-label", "Ghi chú");
+  note.value = v.note || ""; note.oninput = () => { v.note = note.value; save(); };
+  main.append(grid, note); paint(); status();
+}
+function finish() {
+  const left = DATA.filter(e => !complete(e)).length;
+  if (left && !confirm(`Còn ${left} đoạn chưa chấm. Xem kết quả sẽ lộ tên các bản. Tiếp tục?`)) return;
+  const score = Object.fromEntries(JSON.parse(atob(DATA[0].order)).map(n => [n, {best: 0, worst: 0}])), rows = [];
+  for (const e of DATA.filter(complete)) {
+    const order = JSON.parse(atob(e.order)), v = votes[e.id];
+    score[order[v.best]].best++; score[order[v.worst]].worst++;
+    rows.push({id: e.id, story: e.story, part: e.part, best: order[v.best], worst: order[v.worst], note: v.note || ""});
+  }
+  main.replaceChildren(el("h2", `Kết quả trên ${rows.length} đoạn`));
+  const table = el("table"), head = el("tr"); ["Bản", "Hay nhất", "Tệ nhất", "Hiệu số"].forEach(x => head.append(el("th", x))); table.append(head);
+  Object.entries(score).sort((a, b) => (b[1].best - b[1].worst) - (a[1].best - a[1].worst)).forEach(([n, s]) => {
+    const tr = el("tr"); [NAMES[n] || n, s.best, s.worst, s.best - s.worst].forEach(x => tr.append(el("td", x))); table.append(tr); });
+  const raw = el("textarea"); raw.rows = 10; raw.readOnly = true; raw.setAttribute("aria-label", "Dữ liệu kết quả"); raw.value = JSON.stringify(rows, null, 1);
+  main.append(table, el("p", "Chép phần dưới gửi lại nếu muốn phân tích tiếp:"), raw);
+}
+$("prev").onclick = () => { at--; show(); };
+$("next").onclick = () => { at++; show(); };
+$("finish").onclick = finish;
+show();
+</script>
+</html>
