@@ -2,6 +2,27 @@
 
 APKs and install notes are on the [releases page](https://github.com/ChiThang-50Cent/readit/releases).
 
+## 1.2 (2026-12-23)
+
+### Changed
+
+- Translation sends up to four passages per request, so a chapter needs about a third of the
+  requests and costs less. The passage you are waiting for is still translated first. Existing
+  translations are kept.
+- Each request now includes the text right before it, also across chapters, to keep names and
+  forms of address consistent.
+- Translation instructions are clearer about quotation marks, forms of address and general "you".
+  Names of skills, items and organizations are translated; names of people and places are not.
+- When the translation service asks for a short pause, the app waits and continues. When its quota
+  is used up, the app says so instead of pointing to the monthly budget.
+
+### Fixed
+
+- Translations with damaged Vietnamese text are requested once more instead of being saved.
+- Quotation marks dropped from spoken lines are put back.
+- Changing a book's glossary or translation profile no longer hides its saved translations. The
+  change applies to new translations and to passages you retranslate.
+
 ## 1.1 (2026-12-22)
 
 1.1 imports backups made by 1.0, but 1.0 cannot read backups made by 1.1. The library is upgraded
