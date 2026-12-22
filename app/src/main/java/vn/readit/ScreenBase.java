@@ -94,7 +94,9 @@ abstract class ScreenBase {
         return scroll;
     }
 
+    /** Shows this view as the whole screen, replacing a loading or error page. */
     void addRoot(View view) {
+        host.content.removeAllViews();
         host.content.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
     }

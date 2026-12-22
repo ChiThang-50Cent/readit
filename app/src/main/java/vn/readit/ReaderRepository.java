@@ -350,6 +350,17 @@ final class ReaderRepository {
                          String mode, String voiceId, Result<SettingsSummary> result, Failure failure) {
         read("settingsSummary", lib -> {
             SettingsSummary summary = new SettingsSummary();
+            try {
+                if (models == null || voiceId == null || voiceId.isEmpty()) {
+                    summary.activeModelName = "Chưa cài";
+                } else {
+                    ModelStore.Pack pack = models.enginePack(voiceId);
+                    summary.activeModelName = pack == null || pack.name == null || pack.name.isEmpty()
+                            ? "Chưa cài" : pack.name;
+                }
+            } catch (Exception e) {
+                summary.activeModelName = "Chưa cài";
+            }
             if (book == null) return summary;
             summary.settings = lib.settings(book);
             summary.glossaryCount = lib.glossary(book.id).size();
@@ -381,17 +392,6 @@ final class ReaderRepository {
             String names = style != null && "localize".equals(style.optString("names", "keep"))
                     ? "Việt hóa tên" : "Giữ tên";
             summary.profileSummary = ReaderFormat.viRegister(register) + " · " + names;
-            try {
-                if (models == null || voiceId == null || voiceId.isEmpty()) {
-                    summary.activeModelName = "Chưa cài";
-                } else {
-                    ModelStore.Pack pack = models.enginePack(voiceId);
-                    summary.activeModelName = pack == null || pack.name == null || pack.name.isEmpty()
-                            ? "Chưa cài" : pack.name;
-                }
-            } catch (Exception e) {
-                summary.activeModelName = "Chưa cài";
-            }
             return summary;
         }, result, failure);
     }
