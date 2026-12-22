@@ -50,20 +50,25 @@ final class Downloads {
 
     static void schedule(android.content.Context context, Library library) {
         android.content.Context app = context.getApplicationContext();
-        SCHEDULER.execute(() -> scheduleNow(app, library, 0));
+        SCHEDULER.execute(() -> scheduleNow(app, library));
     }
 
     /**
      * Checks a download again in a minute after it had to wait for the phone to cool or narration to
      * end. JobScheduler's own retry doubles its delay each time, long after the reason has passed.
+     * Call before jobFinished: scheduling the same id replaces the running job, so a persisted job
+     * always exists.
      */
     static void retryLater(android.content.Context context, Library library, long jobId) {
         android.content.Context app = context.getApplicationContext();
-        SCHEDULER.execute(() -> {
-            JobScheduler scheduler = app.getSystemService(JobScheduler.class);
-            if (scheduler != null) scheduler.cancel(schedulerId(jobId));
-            scheduleNow(app, library, jobId);
-        });
+        JobScheduler scheduler = app.getSystemService(JobScheduler.class);
+        Library.JobRow job = library.job(jobId);
+        if (scheduler == null || job == null) return;
+        JobInfo info = jobInfo(app, library, job).setMinimumLatency(RETRY_LATER_MS).build();
+        synchronized (Downloads.class) {
+            Library.JobRow current = library.job(jobId);
+            if (current != null && current.state.equals("queued")) scheduler.schedule(info);
+        }
     }
 
     /**
@@ -86,44 +91,46 @@ final class Downloads {
                     shouldSchedule = true;
                 }
             }
-            if (shouldSchedule) scheduleNow(app, library, 0);
+            if (shouldSchedule) scheduleNow(app, library);
         });
     }
 
-    private static void scheduleNow(android.content.Context app, Library library, long delayedJob) {
+    private static void scheduleNow(android.content.Context app, Library library) {
         JobScheduler scheduler = app.getSystemService(JobScheduler.class);
         if (scheduler == null) return;
-        Translator translator = Core.get(app).translator;
         for (Library.JobRow job : library.jobs()) {
             if (!job.state.equals("queued")) continue;
             int id = schedulerId(job.id);
             if (scheduler.getPendingJob(id) != null) continue;
-            boolean network;
-            try {
-                network = needsNetwork(library, translator, job);
-            } catch (IOException e) {
-                // Let the worker report the actual error.
-                network = false;
-            }
-            android.os.PersistableBundle extras = new android.os.PersistableBundle();
-            extras.putLong(JOB_EXTRA, job.id);
-            JobInfo.Builder builder = new JobInfo.Builder(id,
-                    new android.content.ComponentName(app, SyncService.class))
-                    .setRequiredNetworkType(network
-                            ? (job.wifiOnly ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY)
-                            : JobInfo.NETWORK_TYPE_NONE)
-                    .setRequiresCharging(job.chargingOnly)
-                    .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
-                    .setExtras(extras)
-                    .setPersisted(true);
-            if (job.id == delayedJob) builder.setMinimumLatency(RETRY_LATER_MS);
+            JobInfo info = jobInfo(app, library, job).build();
             synchronized (Downloads.class) {
                 Library.JobRow current = library.job(job.id);
                 if (current != null && current.state.equals("queued")
                         && scheduler.getPendingJob(id) == null)
-                    scheduler.schedule(builder.build());
+                    scheduler.schedule(info);
             }
         }
+    }
+
+    private static JobInfo.Builder jobInfo(android.content.Context app, Library library, Library.JobRow job) {
+        boolean network;
+        try {
+            network = needsNetwork(library, Core.get(app).translator, job);
+        } catch (IOException e) {
+            // Let the worker report the actual error.
+            network = false;
+        }
+        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+        extras.putLong(JOB_EXTRA, job.id);
+        return new JobInfo.Builder(schedulerId(job.id),
+                new android.content.ComponentName(app, SyncService.class))
+                .setRequiredNetworkType(network
+                        ? (job.wifiOnly ? JobInfo.NETWORK_TYPE_UNMETERED : JobInfo.NETWORK_TYPE_ANY)
+                        : JobInfo.NETWORK_TYPE_NONE)
+                .setRequiresCharging(job.chargingOnly)
+                .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                .setExtras(extras)
+                .setPersisted(true);
     }
 
     private static int schedulerId(long id) {

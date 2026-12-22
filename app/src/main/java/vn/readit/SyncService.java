@@ -68,8 +68,8 @@ public final class SyncService extends JobService {
         } finally {
             stops.remove(params.getJobId(), stopped);
             if (!stopped.get()) {
-                jobFinished(params, retry);
                 if (later) Downloads.retryLater(this, library, id);
+                jobFinished(params, retry);
             }
         }
     }
