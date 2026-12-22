@@ -122,7 +122,7 @@ final class SettingsScreen extends ScreenBase {
         });
 
         settingGroup(page, "Giới thiệu");
-        settingRow(page, R.drawable.book, "Về ReadIt", "1.0", v -> host.aboutDialog());
+        settingRow(page, R.drawable.book, "Về ReadIt", "1.1", v -> host.aboutDialog());
         settingRow(page, R.drawable.text, "Phông chữ, biểu tượng & giấy phép", "", v -> host.licensesDialog());
         page.addView(Ui.spacer(host, 16));
     }
