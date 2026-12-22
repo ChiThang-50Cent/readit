@@ -8,7 +8,7 @@ The interface is in Vietnamese.
 
 ## Features
 
-- **Import** from a web link, EPUB, TXT, HTML or pasted text.
+- **Import** from an HTTPS web link, EPUB, TXT, HTML or pasted text.
 - **Translation** EN → VI with Gemini Flash-Lite, paragraph-aligned, stored on device so the
   same passage is never sent twice. Original / Vietnamese / Bilingual views, per-book glossary
   and translation style, manual edits and retranslation of a single passage.
@@ -20,15 +20,19 @@ The interface is in Vietnamese.
 - **Pronunciation dictionary** (per book and global) and automatic English name pronunciation.
 - **Background music** with playlist, ducking and fades.
 - **Downloads**: original, translated or pre-rendered audio for the next chapters, with Wi-Fi
-  and charging constraints and a cost estimate.
+  and charging constraints and a cost estimate. Downloads wait while the phone is hot, and audio
+  downloads also wait while you are listening.
 - **Library**: covers, exact resume, bookmarks, notes, usage and monthly budget tracking,
-  export/import (the API key is never exported).
+  export/import (the API key is never exported). Backups made by 1.0 can be imported; 1.0 cannot
+  read backups made by 1.1 or later.
 
 ## Privacy
 
 - Your Gemini API key is stored encrypted with Android Keystore (AES-GCM) and only sent to
   Google's Gemini API.
 - Narration runs entirely on the device.
+- All connections use HTTPS, and Android cloud backup and device transfer are turned off for the
+  app's data.
 
 ## Requirements
 
@@ -55,17 +59,23 @@ adb install -r build/ReadIt.apk
 
 The first build downloads ONNX Runtime and jsoup from Maven Central and generates the
 pronunciation tables with `tools/phonemes.py`. A debug signing key is created in
-`build/private/` if missing.
+`build/private/` if missing. Android only installs an update signed with the same key as the
+installed app, so keep that file.
+
+To sign with your own key, set `RELEASE=1` together with `READIT_KEYSTORE`,
+`READIT_STORE_PASSWORD`, `READIT_KEY_ALIAS` and `READIT_KEY_PASSWORD`.
+
+The Turbo codec graph in `assets/` is generated from the MOSS model by
+`tools/codec-dynamic-cache.py` (needs the Python `onnx` package). It only has to be regenerated
+when the codec version in `catalog.json` changes.
 
 ## Tests
 
-Desktop tests use plain `javac`/`java` and need no device, network or API key:
+Desktop tests use plain `javac`/`java` and need no device, network or API key. Run `./build.sh`
+first; some suites use its output:
 
 ```sh
-tools/tests/reader-follow/run.sh
-tools/tests/translation-reliability/run.sh
-tools/tests/reader-format/run.sh
-tools/tests/repository-logic/run.sh
+for t in tools/tests/*/run.sh; do "$t" || break; done
 ```
 
 The other files in `tools/tests` are single-file tests that compile against the sources in
@@ -77,7 +87,7 @@ The other files in `tools/tests` are single-file tests that compile against the 
 app/src/main/
   java/vn/readit/   all app sources (single package, no AndroidX)
   native/           JNI helper for the Turbo engine
-  assets/           model catalog, pronunciation data, fonts
+  assets/           model catalog, Turbo codec graph, pronunciation data, fonts
   res/              icons, music, styles
 tools/              data generation scripts and tests
 build.sh            build script

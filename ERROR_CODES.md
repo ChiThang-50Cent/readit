@@ -29,7 +29,7 @@ shown in a user message. Vietnamese UI copy is intentionally short and actionabl
 | `E303` | Lỗi lưu trữ, cơ sở dữ liệu hoặc tệp |
 | `E999` | Lỗi chưa xác định |
 
-Trong **Hồ sơ dịch**, có thể tắt **Tự thử lại khi dịch lỗi** cho mọi sách. Nút **Thử lại** vẫn hoạt động khi tắt tùy chọn này.
+Trong **Cài đặt → Đọc**, có thể tắt **Tự thử lại khi dịch lỗi** cho mọi sách. Nút **Thử lại** vẫn hoạt động khi tắt tùy chọn này.
 
 ## Interfaces
 
@@ -37,7 +37,7 @@ Trong **Hồ sơ dịch**, có thể tắt **Tự thử lại khi dịch lỗi**
   (for example `"E101"`), unwrapping causes. Exceptions may implement
   `ErrorCodes.Coded` (`String errorCode()`) to classify themselves; `Gemini.Failure` and
   `Translator.PassagesException` do.
-- `static String ErrorCodes.message(String code)` — minimal English user message for a
+- `static String ErrorCodes.message(String code)` — minimal Vietnamese user message for a
   code; unknown/null codes map to `E999`.
 - `static String ErrorCodes.message(Throwable e)` — minimal message for a failure.
 - `static String ErrorCodes.translation(Library.Translation row)` — returns `null` when the
