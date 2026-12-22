@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Runs each download under its own scheduler constraints, one at a time. */
 public final class SyncService extends JobService {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
+    private static final String WAIT_COOL = "Đang chờ máy nguội bớt";
     private final ConcurrentHashMap<Integer, AtomicBoolean> stops = new ConcurrentHashMap<>();
 
     @Override public boolean onStartJob(JobParameters params) {
@@ -26,46 +27,57 @@ public final class SyncService extends JobService {
         Core core = Core.get(this);
         Library library = core.library;
         long id = params.getExtras().getLong(Downloads.JOB_EXTRA, 0);
-        boolean retry = false;
+        boolean retry = false, later = false;
+        Library.JobRow job = null;
         try {
-            Library.JobRow job;
             synchronized (Downloads.class) {
                 job = library.job(id);
                 if (stopped.get() || job == null
                         || !(job.state.equals("queued") || job.state.equals("running"))) return;
-                if (hot() || (core.narrating && Downloads.AUDIOBOOK.equals(job.level))) {
-                    if (job.state.equals("running"))
-                        library.updateJob(id, "queued", job.progress, job.total, "Đang chờ tiếp tục");
-                    retry = true;
+                String wait = waitReason(core, job);
+                if (wait != null) {
+                    library.updateJob(id, "queued", job.progress, job.total, wait);
+                    later = true;
                     return;
                 }
                 library.updateJob(id, "running", job.progress, job.total, "Đang chuẩn bị…");
             }
-            boolean audio = Downloads.AUDIOBOOK.equals(job.level);
+            Library.JobRow active = job;
             Downloads.process(this, library, core.translator, core.models, core.audio,
-                    core.gemini, job, () -> stopped.get() || (audio && core.narrating) || hot());
+                    core.gemini, job, () -> stopped.get() || waitReason(core, active) != null);
         } catch (Downloads.NetworkDeferred e) {
             requeue(library, id, "Đang chờ kết nối mạng");
             retry = true;
         } catch (CancellationException e) {
-            requeue(library, id, "Đang chờ tiếp tục");
-            retry = true;
+            String wait = stopped.get() ? null : waitReason(core, job);
+            requeue(library, id, wait == null ? "Đang chờ tiếp tục" : wait);
+            later = true;
         } catch (Exception e) {
             synchronized (Downloads.class) {
-                Library.JobRow job = library.job(id);
-                if (job != null && job.state.equals("running")) {
+                Library.JobRow current = library.job(id);
+                if (current != null && current.state.equals("running")) {
                     if (stopped.get() || hot()) {
-                        library.updateJob(id, "queued", job.progress, job.total, "Đang chờ tiếp tục");
-                        retry = true;
+                        library.updateJob(id, "queued", current.progress, current.total,
+                                stopped.get() ? "Đang chờ tiếp tục" : WAIT_COOL);
+                        later = true;
                     } else {
-                        library.updateJob(id, "failed", job.progress, job.total, ErrorCodes.message(e));
+                        library.updateJob(id, "failed", current.progress, current.total, ErrorCodes.message(e));
                     }
                 }
             }
         } finally {
             stops.remove(params.getJobId(), stopped);
-            if (!stopped.get()) jobFinished(params, retry);
+            if (!stopped.get()) {
+                jobFinished(params, retry);
+                if (later) Downloads.retryLater(this, library, id);
+            }
         }
+    }
+
+    /** Why this download must wait for now, or null when it may run. */
+    private String waitReason(Core core, Library.JobRow job) {
+        if (hot()) return WAIT_COOL;
+        return core.narrating && Downloads.AUDIOBOOK.equals(job.level) ? "Đang chờ bạn nghe xong" : null;
     }
 
     private void requeue(Library library, long id, String detail) {

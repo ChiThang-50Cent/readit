@@ -15,6 +15,7 @@ final class Downloads {
     static final String AUDIOBOOK = "audiobook";
     static final String WHOLE = "whole";
     private static final int JOB_ID = 4202;
+    private static final long RETRY_LATER_MS = 60_000;
     private static final java.util.concurrent.ExecutorService SCHEDULER =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     static final String JOB_EXTRA = "downloadId";
@@ -49,7 +50,20 @@ final class Downloads {
 
     static void schedule(android.content.Context context, Library library) {
         android.content.Context app = context.getApplicationContext();
-        SCHEDULER.execute(() -> scheduleNow(app, library));
+        SCHEDULER.execute(() -> scheduleNow(app, library, 0));
+    }
+
+    /**
+     * Checks a download again in a minute after it had to wait for the phone to cool or narration to
+     * end. JobScheduler's own retry doubles its delay each time, long after the reason has passed.
+     */
+    static void retryLater(android.content.Context context, Library library, long jobId) {
+        android.content.Context app = context.getApplicationContext();
+        SCHEDULER.execute(() -> {
+            JobScheduler scheduler = app.getSystemService(JobScheduler.class);
+            if (scheduler != null) scheduler.cancel(schedulerId(jobId));
+            scheduleNow(app, library, jobId);
+        });
     }
 
     /**
@@ -72,11 +86,11 @@ final class Downloads {
                     shouldSchedule = true;
                 }
             }
-            if (shouldSchedule) scheduleNow(app, library);
+            if (shouldSchedule) scheduleNow(app, library, 0);
         });
     }
 
-    private static void scheduleNow(android.content.Context app, Library library) {
+    private static void scheduleNow(android.content.Context app, Library library, long delayedJob) {
         JobScheduler scheduler = app.getSystemService(JobScheduler.class);
         if (scheduler == null) return;
         Translator translator = Core.get(app).translator;
@@ -102,6 +116,7 @@ final class Downloads {
                     .setBackoffCriteria(60000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                     .setExtras(extras)
                     .setPersisted(true);
+            if (job.id == delayedJob) builder.setMinimumLatency(RETRY_LATER_MS);
             synchronized (Downloads.class) {
                 Library.JobRow current = library.job(job.id);
                 if (current != null && current.state.equals("queued")
