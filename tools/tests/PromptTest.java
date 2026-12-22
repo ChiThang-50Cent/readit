@@ -28,18 +28,20 @@ public final class PromptTest {
                 + "she said.\\nHer grandmother did not look up.\",\"\\\"The ferry leaves at six,\\\" Mira said. "
                 + "\\\"If we miss it, we'll have to wait till morning.\\\"\"]";
         String glossary = "Lighthouse => Hải đăng\nKestrel Row => phố Kestrel\n";
-        String context = "SOURCE: Mira had lived with her grandmother.\nTRANSLATION: Mira đã sống với bà.\n";
-        String correction = "Return exactly 2 strings.";
-        String style = Translator.promptStyle("vi", "natural", "auto", "keep", "");
-        String prompt = Translator.promptUserText(2, sample, "en", "vi", style, glossary, context, correction);
-        check(prompt.endsWith(sample), "input JSON must be appended verbatim at the end");
+        String context = "Mira had lived with her grandmother.\nMira đã sống với bà.\n";
+        String note = "Return exactly 2 strings.";
+        String style = Translator.promptStyle("vi", "natural", "auto", "keep");
+        String prompt = Translator.promptUserText(2, sample, "en", "vi", style, note, glossary, context);
+        check(prompt.contains("<input>\n" + sample + "\n</input>"), "input JSON must be tagged verbatim");
         check(prompt.indexOf(sample) == prompt.lastIndexOf(sample), "input JSON must not be duplicated");
         check(prompt.contains(style), "style profile must be preserved");
         check(prompt.contains(glossary.trim()), "glossary payload must be preserved");
         check(prompt.contains(context.trim()), "context payload must be preserved");
-        check(prompt.contains(correction), "correction payload must be preserved");
+        check(prompt.contains("<user_note>\n" + note + "\n</user_note>"), "user note must have its own part");
         String bare = Translator.promptUserText(1, "[\"Hello\"]", "en", "vi", "", "", "", "");
-        check(bare.endsWith("[\"Hello\"]"), "bare prompt keeps input JSON");
+        check(bare.contains("<input>\n[\"Hello\"]\n</input>"), "bare prompt keeps input JSON");
+        for (String tag : new String[]{"style", "user_note", "glossary", "context"})
+            check(!bare.contains(tag), "empty part must be left out: " + tag);
         check(!bare.contains("Lighthouse") && !bare.contains("Kestrel Row")
                 && !bare.contains("Return exactly 2 strings."), "empty optionals must not leak into prompt");
 
@@ -55,28 +57,23 @@ public final class PromptTest {
         }
 
         // Settings isolation: supplied profile fields appear; other profiles do not inherit them.
-        String baseStyle = Translator.promptStyle("vi", "natural", "auto", "keep", "");
+        String baseStyle = Translator.promptStyle("vi", "natural", "auto", "keep");
         String customStyle = Translator.promptStyle("vi", "lyrical", "em for the heroine, anh for the hero",
-                "localize", "Keep the narrator gentle.");
+                "localize");
         check(!baseStyle.equals(customStyle), "changing profile settings must change style prompt");
         check(customStyle.contains("em for the heroine, anh for the hero"), "custom pronouns preserved");
-        check(customStyle.contains("Keep the narrator gentle"), "style note preserved");
-        check(!baseStyle.contains("em for the heroine") && !baseStyle.contains("Keep the narrator gentle"),
+        check(!baseStyle.contains("em for the heroine"),
                 "custom profile must not leak into another profile");
-        check(!Translator.promptStyle("vi", "formal", "auto", "keep", "").equals(baseStyle),
+        check(!Translator.promptStyle("vi", "formal", "auto", "keep").equals(baseStyle),
                 "register setting must change prompt");
-        check(!Translator.promptStyle("vi", "natural", "auto", "localize", "").equals(baseStyle),
+        check(!Translator.promptStyle("vi", "natural", "auto", "localize").equals(baseStyle),
                 "name setting must change prompt");
-        String multiline = Translator.promptStyle("vi", "natural", "em for her\n  never 'cô'", "keep",
-                "Keep it\n  gentle.\n");
-        check(multiline.contains("em for her") && multiline.contains("never 'cô'")
-                && multiline.contains("Keep it") && multiline.contains("gentle."),
-                "multiline profile text preserved");
-        check(multiline.indexOf('\n') < 0, "profile text collapsed to one line");
-        String enStyle = Translator.promptStyle("en", "natural", "auto", "keep", "");
+        String multiline = Translator.promptStyle("vi", "natural", "em for her\n  never 'cô'", "keep");
+        check(multiline.contains("em for her never 'cô'"), "multiline pronouns collapsed to one line");
+        String enStyle = Translator.promptStyle("en", "natural", "auto", "keep");
         check(!enStyle.contains(Language.label(Language.VI)), "Vietnamese style guidance must not leak into English");
 
-        // Context: ordering, missing translation, truncation and nearest-first budget.
+        // Context: ordering, missing translation and truncation from the far end.
         check("".equals(Translator.promptContextText(null, null)), "null context");
         check("".equals(Translator.promptContextText(Collections.emptyList(), null)), "empty context");
         String pair = Translator.promptContextText(Arrays.asList("First source.", "Second source."),
@@ -87,29 +84,17 @@ public final class PromptTest {
                 "missing translation must not duplicate its source");
         check(!pair.contains("null"), "missing translation must not render null text");
 
-        String longSource = "  " + repeat('a', 600) + " \n ";
-        String boundedSource = Translator.promptContextText(Collections.singletonList(longSource), null);
-        check(boundedSource.contains(repeat('a', 500) + "…") && !boundedSource.contains(repeat('a', 501)),
-                "long context source must truncate at 500 chars with ellipsis");
-        String boundedTranslation = Translator.promptContextText(Collections.singletonList("Source."),
-                Collections.singletonList(repeat('b', 600)));
-        check(boundedTranslation.contains(repeat('b', 500) + "…")
-                && !boundedTranslation.contains(repeat('b', 501)),
-                "long context translation must truncate at 500 chars with ellipsis");
-
-        List<String> sources = Arrays.asList(
-                "OLDEST " + repeat('a', 480),
-                "OLDER " + repeat('b', 480),
-                "NEWER " + repeat('c', 480),
-                "NEWEST " + repeat('d', 480));
-        List<String> translations = Arrays.asList(
-                repeat('w', 500), repeat('x', 500), repeat('y', 500), repeat('z', 500));
-        String near = Translator.promptContextText(sources, translations);
-        check(near.contains("NEWEST") && near.contains("NEWER")
-                && !near.contains("OLDEST") && !near.contains("OLDER"),
-                "nearest passages must win when the context budget is tight");
-        check(near.indexOf("NEWER") < near.indexOf("NEWEST"), "kept context must stay oldest-first");
-        check(near.length() <= 2400, "context budget must stay within 2400 chars");
+        String longSource = "OLDEST start. " + repeat('a', 1300) + ". The newest line.";
+        String longTranslation = "CŨ NHẤT. " + repeat('b', 1300) + ". Câu mới nhất.";
+        String near = Translator.promptContextText(Collections.singletonList(longSource),
+                Collections.singletonList(longTranslation));
+        check(near.contains("The newest line.") && near.contains("Câu mới nhất."),
+                "the text right before the passage must survive truncation");
+        check(!near.contains("OLDEST") && !near.contains("CŨ NHẤT"), "the far end is dropped");
+        check(near.length() <= 2 * Translator.CONTEXT_CHARS + 80, "context stays bounded");
+        String words = Translator.promptContextText(Collections.singletonList(
+                "First sentence. " + "word ".repeat(100) + "end. " + "tail ".repeat(200)), null);
+        check(words.startsWith("<source>\ntail"), "a cut context starts at a sentence: " + words.substring(0, 30));
 
         System.out.println("PromptTest: ALL PASS");
     }

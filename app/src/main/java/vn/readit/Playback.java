@@ -1138,7 +1138,7 @@ public final class Playback extends Service {
         return new double[]{count, Translator.estimateCost(characters)};
     }
 
-    /** Translates the open chapter passage by passage without playing; stops at the first failure. */
+    /** Translates the open chapter window by window without playing; stops at the first failure. */
     void translateChapter() {
         BookRow targetBook = book;
         ChapterRow targetChapter = chapter;
@@ -1159,11 +1159,17 @@ public final class Playback extends Service {
                     for (int i = 0; i < list.size() && !cancelled.getAsBoolean(); i++) {
                         if (translator.sameLanguage(targetBook, targetChapter, i)
                                 || translator.existing(targetBook, targetChapter, i) != null) continue;
-                        // A failure is stored on the passage, which then shows its own error and retry.
-                        translator.translate(targetBook, targetChapter, i, cancelled);
+                        // A failure is stored on the passage, which then shows its own error and retry,
+                        // except when the service is out of requests: nothing is stored then.
+                        translator.translateWindow(targetBook, targetChapter, i, cancelled);
                         publish();
                     }
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    if (ErrorCodes.E110.equals(ErrorCodes.code(e))) ui.post(() -> {
+                        if (cancelled.getAsBoolean()) return;
+                        status = ErrorCodes.message(e);
+                        publish();
+                    });
                 } finally {
                     if (translatingChapterId == targetChapter.id) translatingChapterId = 0;
                     publish();
@@ -1767,8 +1773,9 @@ public final class Playback extends Service {
 
     /**
      * Queues one bounded prefetch window of up to {@link #PREFETCH_AHEAD} passages after the
-     * audible anchor. Windows run sequentially on the prefetch executor; a natural passage advance
-     * only queues the new tail, so in-flight work stays bounded and stale generations stop early.
+     * audible anchor. Each request covers several passages, so it usually reaches past the window
+     * and the next few advances need no network. Windows run sequentially on the prefetch executor;
+     * a natural passage advance only queues the new tail, so in-flight work stays bounded and stale generations stop early.
      */
     private void schedulePrefetch(int gen, int anchor) {
         if (gen != generation || !playing || paused) return;
@@ -1820,6 +1827,19 @@ public final class Playback extends Service {
 
     private void runPrefetch(int gen, long token, BookRow targetBook, ChapterRow targetChapter,
                              String targetMode, int from, int to) {
+        BooleanSupplier cancelled = () -> !prefetchCurrent(gen, token, targetBook, targetChapter, targetMode);
+        try {
+            // The audible passage is requested alone so narration starts early. Sharing that
+            // request here gives the window behind it a translated context.
+            int audible = from - 1;
+            Library.Translation state = translator.state(targetBook, targetChapter, audible);
+            if (translator.existing(targetBook, targetChapter, audible) == null
+                    && ErrorCodes.translation(state) == null && networkAvailable()
+                    && !translator.sameLanguage(targetBook, targetChapter, audible))
+                translator.translate(targetBook, targetChapter, audible, cancelled);
+        } catch (Exception e) {
+            return;
+        }
         for (int i = from; i <= to; i++) {
             if (!prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) return;
             int live = passageIndex;
@@ -1845,8 +1865,7 @@ public final class Playback extends Service {
                     return;
                 }
                 if (!prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) return;
-                translator.translate(targetBook, targetChapter, i,
-                        () -> !prefetchCurrent(gen, token, targetBook, targetChapter, targetMode));
+                translator.translateWindow(targetBook, targetChapter, i, cancelled);
                 if (prefetchCurrent(gen, token, targetBook, targetChapter, targetMode)) publish();
             } catch (CancellationException e) {
                 return;

@@ -16,8 +16,8 @@ public final class GeminiFailureTest {
 
     public static void main(String[] args) {
         // HTTP status classification.
-        checkStatus("E104", 429, "");
-        checkStatus("E104", 429, "RESOURCE_EXHAUSTED quota");
+        checkStatus("E110", 429, "");
+        checkStatus("E110", 429, "RESOURCE_EXHAUSTED quota");
         checkStatus("E102", 401, "");
         checkStatus("E102", 403, "PERMISSION_DENIED");
         checkStatus("E107", 403, "request blocked by safety");
@@ -51,9 +51,9 @@ public final class GeminiFailureTest {
         Gemini.Failure uncertain = new Gemini.Failure("E108", "uncertain", true);
         check(uncertain.uncertain(), "post-send failure is uncertain");
         check("E108".equals(ErrorCodes.code(uncertain)), "uncertain failure code");
-        Gemini.Failure quota = new Gemini.Failure("E104", "quota", true);
+        Gemini.Failure quota = new Gemini.Failure("E110", "quota", true);
         check(quota.sent && !quota.uncertain(), "429 was sent but outcome is not uncertain");
-        check("E104".equals(ErrorCodes.code(quota)), "quota failure code");
+        check("E110".equals(ErrorCodes.code(quota)), "quota failure code");
         check(Gemini.isTimeout(new java.net.SocketTimeoutException("read timed out")), "socket timeout");
         check(!Gemini.isTimeout(new java.io.IOException("offline")), "plain io is not timeout");
 

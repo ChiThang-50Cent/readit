@@ -45,8 +45,8 @@ final class Sheets extends ScreenBase {
             + "về là dùng lại được. Ngôn ngữ mới chỉ được dịch khi bạn mở hoặc tải chương.\n\n"
             + "Tự nhận diện dựa vào chữ viết của sách.\n\n"
             + "Mặc định chỉ áp dụng cho sách nhập sau này; mỗi sách giữ ngôn ngữ riêng.";
-    static final String PROFILE_INFO = "Hồ sơ chỉ áp dụng cho đoạn dịch mới. Bản dịch theo hồ sơ cũ vẫn "
-            + "được giữ và dùng lại khi bạn chuyển về, không tốn thêm phí.\n\n"
+    static final String PROFILE_INFO = "Hồ sơ chỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên. "
+            + "Muốn đổi một đoạn đã dịch, chọn “Dịch lại đoạn này” khi đọc.\n\n"
             + "Tên riêng: mặc định giữ nguyên. Thuật ngữ luôn được ưu tiên hơn lựa chọn này.\n\n"
             + "Xưng hô: để trống thì tự chọn theo ngữ cảnh. Ví dụ: “em” cho nữ chính, “anh” cho nam chính.";
     static final String PRONUNCIATION_INFO = "Chỉ đổi cách đọc, chữ trong sách giữ nguyên.\n\n"
@@ -1174,7 +1174,8 @@ final class Sheets extends ScreenBase {
             return;
         }
         LinearLayout page = sheetPage("Thuật ngữ", "Thuật ngữ được gửi kèm Gemini mỗi lần dịch và ưu tiên hơn "
-                + "lựa chọn Tên riêng trong Hồ sơ dịch.\n\nChỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên.");
+                + "lựa chọn Tên riêng trong Hồ sơ dịch.\n\nChỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên. "
+                + "Muốn đổi một đoạn đã dịch, chọn “Dịch lại đoạn này” khi đọc.");
         sheetNote(page, "Sách này · " + book.title);
         List<Library.Entry> entries = bundle.glossary;
         sheetLabel(page, "Thuật ngữ của sách · " + entries.size() + " mục");

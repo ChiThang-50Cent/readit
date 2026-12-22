@@ -11,12 +11,13 @@ shown in a user message. Vietnamese UI copy is intentionally short and actionabl
 | `E101` | Không có mạng hoặc không kết nối được trước khi gửi |
 | `E102` | Thiếu khóa Gemini, không thể đọc khóa hoặc khóa bị từ chối |
 | `E103` | Hết thời gian chờ |
-| `E104` | Vượt hạn mức, tần suất gọi hoặc ngân sách tháng |
+| `E104` | Vượt ngân sách tháng đặt trong ứng dụng |
 | `E105` | Yêu cầu hoặc bản dịch sai định dạng, thiếu hoặc sai số đoạn |
 | `E106` | Dịch vụ tạm thời không khả dụng |
 | `E107` | Nội dung bị chặn |
 | `E108` | Chưa xác nhận kết quả, yêu cầu có thể đã tính phí |
 | `E109` | Không tìm thấy model dịch |
+| `E110` | Dịch vụ dịch đang hết lượt gọi |
 | `E201` | Thiếu model |
 | `E202` | Không thể khởi động giọng đọc |
 | `E203` | Không thể tạo âm thanh |
@@ -67,15 +68,29 @@ Trong **Cài đặt → Đọc**, có thể tắt **Tự thử lại khi dịch 
 - A non-retry call never starts a new paid request for a `failed`/`ambiguous` row. If the
   row still has preserved text, that text is returned; otherwise the cached code/message is
   thrown as `Translator.PassagesException`.
-- Each logical attempt sends one Gemini request, except for a confirmed transient HTTP 5xx
-  that classifies as `E106` (including 503): those are retried automatically at most twice
-  (three HTTP attempts total) with exponential backoff (1 s, then 2 s), respecting a valid
-  `Retry-After` header (seconds or HTTP-date, bounded) with cancellable waits. Timeouts
-  (`E103`, including HTTP 408/504), uncertain outcomes (`E108`), auth (`E102`), quota/429
-  (`E104`), malformed requests/responses (`E105`) and safety blocks (`E107`) are never
-  retried automatically. There is no automatic schema-repair retry.
+- One request translates up to 4 neighbouring passages (2,400 source characters). Playback sends
+  the audible passage alone, then windows; chapter translation and downloads use windows only.
+  Each passage is still stored separately. A translated, failed or in-flight passage ends a window.
+- Every passage of a running request is `pending`. An uncertain outcome (`E108`, or a killed
+  process) is stored for all of them; one explicit retry sends that group again. Any other
+  failure is stored only for the first passage without a usable text and the rest stay
+  untranslated. Automatic callers go in reading order and stop at the stored failure.
+- Two kinds of refusal are retried automatically, at most twice (three HTTP attempts total) and
+  with cancellable waits: a confirmed transient HTTP 5xx that classifies as `E106` (including
+  503), after 1 s and then 2 s or the announced wait; and a rate limit (`E110`) when the service
+  announces a wait of at most 60 s (`Retry-After`, or `retryDelay` in the Gemini error body).
+  No request limit is hard-coded. A longer or missing wait means the quota is used up.
+- `E110` is never stored: the service did no work, so the passage keeps its previous state and
+  can be requested again later.
+- Vietnamese replies are checked before saving. A passage with several impossible syllables is
+  requested once more, alone; if it is damaged again it fails with `E105`. The repeat follows
+  **Tự thử lại khi dịch lỗi** and the budget. Quotation marks missing from a fully spoken
+  paragraph are put back locally.
+- Timeouts (`E103`, including HTTP 408/504), uncertain outcomes (`E108`), auth (`E102`), budget
+  (`E104`), malformed requests/responses (`E105`) and safety blocks (`E107`) are never retried
+  automatically. There is no automatic schema-repair retry.
 - Automatic HTTP retries stay inside the same logical translation: budget is checked and
-  reserved once per translation, `Translator.inFlight` still deduplicates identical requests
+  reserved once per request, `Translator.inFlight` still deduplicates identical requests
   (including explicit retries arriving during one), and prefetch never starts a duplicate.
   Retry logging records only the HTTP status and attempt number (for example
   `Gemini HTTP 503 attempt 1/3`), never the key, request/response body, prompt or book text.

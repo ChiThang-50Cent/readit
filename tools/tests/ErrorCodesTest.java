@@ -67,7 +67,8 @@ public final class ErrorCodesTest {
                 "uncertain message");
         checkCode("E106", new IOException("Gemini is temporarily unavailable"), "service unavailable");
         checkCode("E107", new IOException("blocked by safety policy"), "blocked");
-        checkCode("E104", new IOException("quota exceeded"), "quota");
+        checkCode("E110", new IOException("quota exceeded"), "quota");
+        checkCode("E104", new IOException("monthly budget reached"), "budget");
         checkCode("E102", new IOException("Add a Gemini API key in Settings"), "missing key message");
         checkCode("E201", new IOException("The narration model is missing"), "model missing");
         checkCode("E202", new IOException("Could not start narration"), "init");
@@ -94,7 +95,7 @@ public final class ErrorCodesTest {
 
         // Messages are short, single-line, English and never echo raw provider output.
         String[] all = {
-                ErrorCodes.E101, ErrorCodes.E102, ErrorCodes.E103, ErrorCodes.E104,
+                ErrorCodes.E101, ErrorCodes.E102, ErrorCodes.E103, ErrorCodes.E104, ErrorCodes.E110,
                 ErrorCodes.E105, ErrorCodes.E106, ErrorCodes.E107, ErrorCodes.E108, ErrorCodes.E109,
                 ErrorCodes.E201, ErrorCodes.E202, ErrorCodes.E203, ErrorCodes.E204,
                 ErrorCodes.E205, ErrorCodes.E206, ErrorCodes.E207,

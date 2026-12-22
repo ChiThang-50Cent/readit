@@ -27,6 +27,8 @@ import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -48,13 +50,15 @@ final class Gemini {
     private static final int READ_TIMEOUT_MS = 120000;
     private static final int ERROR_BODY_LIMIT = 8192;
     private static final int RESPONSE_BODY_LIMIT = 2_000_000;
-    // Confirmed transient 5xx responses are the only failures retried automatically. One initial
-    // attempt plus two bounded retries keeps a transient overload from permanently failing a
-    // passage while never duplicating an uncertain, timed-out, quota, auth or malformed outcome.
+    // Only refusals that did no work are retried automatically: a confirmed transient 5xx, or a rate
+    // limit whose announced wait is short. One initial attempt plus two bounded retries never
+    // duplicates an uncertain, timed-out, auth or malformed outcome.
     static final int MAX_HTTP_ATTEMPTS = 3;
     static final long RETRY_BASE_DELAY_MS = 1000L;
     static final long RETRY_MAX_DELAY_MS = 60_000L;
     private static final long RETRY_WAIT_SLICE_MS = 50L;
+    private static final Pattern RETRY_DELAY =
+            Pattern.compile("\"retryDelay\"\\s*:\\s*\"([0-9]{1,12})(\\.[0-9]+)?s\"");
     private static final String ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent";
 
@@ -264,7 +268,6 @@ final class Gemini {
             }
             int status = connection.getResponseCode();
             if (status != 200) {
-                String retryAfter = connection.getHeaderField("Retry-After");
                 String error = "";
                 try {
                     error = readLimited(connection.getErrorStream(), ERROR_BODY_LIMIT);
@@ -272,6 +275,8 @@ final class Gemini {
                     // The HTTP status still classifies the failure safely.
                 }
                 String code = classifyHttpStatus(status, error);
+                String retryAfter = connection.getHeaderField("Retry-After");
+                if (retryAfter == null) retryAfter = bodyRetryAfter(error);
                 throw new Failure(code, ErrorCodes.message(code), true, null, status, retryAfter);
             }
             String json = readLimited(connection.getInputStream(), RESPONSE_BODY_LIMIT);
@@ -308,8 +313,8 @@ final class Gemini {
     }
 
     /**
-     * Runs one logical request with at most two automatic retries, and only for a confirmed
-     * transient HTTP 5xx that classifies as E106. Waits are cancellable and bounded.
+     * Runs one logical request with at most two automatic retries, and only for failures accepted
+     * by {@link #retryableHttpFailure}. Waits are cancellable and bounded.
      */
     static <T> T withHttpRetry(RetryAttempt<T> attempt, BooleanSupplier cancelled,
                                RetrySleeper sleeper, RetryLog log) throws Exception {
@@ -337,10 +342,19 @@ final class Gemini {
         }
     }
 
-    /** True only for a confirmed transient 5xx (E106), never E103/E104/E105/E108/E102/E107. */
+    /**
+     * True for a confirmed transient 5xx (E106), and for a rate limit (E110) when the service says
+     * it reopens within {@link #RETRY_MAX_DELAY_MS}. A longer or missing wait means the quota is
+     * used up. Limits themselves are never assumed; they differ by plan, model and provider.
+     */
     static boolean retryableHttpFailure(Failure failure) {
-        if (failure == null || !failure.sent || !ErrorCodes.E106.equals(failure.code)) return false;
+        if (failure == null || !failure.sent) return false;
         int status = failure.httpStatus;
+        if (ErrorCodes.E110.equals(failure.code)) {
+            long wait = retryAfterMs(failure.retryAfter, System.currentTimeMillis());
+            return status > 0 && wait >= 0 && wait <= RETRY_MAX_DELAY_MS;
+        }
+        if (!ErrorCodes.E106.equals(failure.code)) return false;
         return status >= 500 && status <= 599 && status != 504;
     }
 
@@ -356,25 +370,27 @@ final class Gemini {
 
     /** Parses Retry-After seconds or an HTTP-date into a bounded delay, or -1 when invalid. */
     static long parseRetryAfterMs(String header, long nowMs) {
+        return Math.min(RETRY_MAX_DELAY_MS, retryAfterMs(header, nowMs));
+    }
+
+    /** The announced wait without an upper bound, or -1 when missing or invalid. */
+    private static long retryAfterMs(String header, long nowMs) {
         if (header == null) return -1;
         String value = header.trim();
-        if (value.isEmpty()) return -1;
-        if (value.matches("[0-9]+")) {
-            try {
-                long seconds = Long.parseLong(value);
-                if (seconds > RETRY_MAX_DELAY_MS / 1000L) return RETRY_MAX_DELAY_MS;
-                return seconds * 1000L;
-            } catch (NumberFormatException e) {
-                return RETRY_MAX_DELAY_MS;
-            }
-        }
+        if (value.matches("[0-9]+")) return value.length() > 12 ? Long.MAX_VALUE : Long.parseLong(value) * 1000L;
         try {
             long at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME)
                     .toInstant().toEpochMilli();
-            return Math.max(0, Math.min(RETRY_MAX_DELAY_MS, at - nowMs));
+            return Math.max(0, at - nowMs);
         } catch (DateTimeParseException e) {
             return -1;
         }
+    }
+
+    /** Gemini sends its wait in the error body ("retryDelay": "23.4s"); returned as whole seconds. */
+    static String bodyRetryAfter(String errorBody) {
+        Matcher delay = RETRY_DELAY.matcher(errorBody);
+        return delay.find() ? Long.toString(Long.parseLong(delay.group(1)) + (delay.group(2) == null ? 0 : 1)) : null;
     }
 
     private static void throwIfCancelled(BooleanSupplier cancelled) {
@@ -479,7 +495,7 @@ final class Gemini {
     static String classifyHttpStatus(int status, String errorBody) {
         String text = errorBody == null ? "" : errorBody.toLowerCase(Locale.ROOT);
         if (status == 429 || text.contains("resource_exhausted") || text.contains("rate limit")
-                || text.contains("quota")) return ErrorCodes.E104;
+                || text.contains("quota")) return ErrorCodes.E110;
         if (status == 408 || status == 504 || text.contains("timeout")) return ErrorCodes.E103;
         if (status == 401 || text.contains("unauthenticated")) return ErrorCodes.E102;
         if (status == 403) {

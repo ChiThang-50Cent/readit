@@ -25,12 +25,13 @@ final class ErrorCodes {
     static final String E101 = "E101"; // network
     static final String E102 = "E102"; // key missing/invalid
     static final String E103 = "E103"; // timeout
-    static final String E104 = "E104"; // quota/budget
+    static final String E104 = "E104"; // monthly budget
     static final String E105 = "E105"; // malformed response/request
     static final String E106 = "E106"; // service unavailable
     static final String E107 = "E107"; // blocked by safety/policy
     static final String E108 = "E108"; // uncertain outcome (request may have been sent)
     static final String E109 = "E109"; // translation model not found
+    static final String E110 = "E110"; // translation service is out of requests for now
     static final String E201 = "E201"; // model missing
     static final String E202 = "E202"; // init failure
     static final String E203 = "E203"; // synthesis failure
@@ -143,6 +144,7 @@ final class ErrorCodes {
             case E107: return "Không thể dịch đoạn này. Bạn có thể sửa thủ công.";
             case E108: return "Chưa nhận được bản dịch. Thử lại có thể tính phí.";
             case E109: return "Không tìm thấy model dịch. Cập nhật ứng dụng rồi thử lại.";
+            case E110: return "Dịch vụ dịch đang hết lượt. Thử lại sau.";
             case E201: return "Cài đặt hoặc chọn model giọng đọc.";
             case E202: return "Không thể khởi động giọng đọc.";
             case E203: return "Không thể đọc đoạn này.";
@@ -168,7 +170,7 @@ final class ErrorCodes {
         String upper = code.trim().toUpperCase(Locale.ROOT);
         switch (upper) {
             case E101: case E102: case E103: case E104:
-            case E105: case E106: case E107: case E108: case E109:
+            case E105: case E106: case E107: case E108: case E109: case E110:
             case E201: case E202: case E203: case E204:
             case E205: case E206: case E207:
             case E301: case E302: case E303: case E999:
@@ -215,8 +217,8 @@ final class ErrorCodes {
         }
         if (contains(text, "api key", "api_key", "gemini key", "invalid key", "unauthenticated")) return E102;
         if (contains(text, "blocked", "safety", "prohibited")) return E107;
-        if (contains(text, "quota", "usage limit", "rate limit", "too many requests", "budget reached",
-                "resource_exhausted")) return E104;
+        if (contains(text, "budget reached", "usage limit")) return E104;
+        if (contains(text, "quota", "rate limit", "too many requests", "resource_exhausted")) return E110;
         if (contains(text, "timed out", "timeout", "time out")) return E103;
         if (contains(text, "did not finish", "may have been sent", "uncertain")) return E108;
         if (contains(text, "malformed", "invalid translation", "wrong paragraph", "wrong number of strings",

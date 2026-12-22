@@ -325,7 +325,7 @@ final class Downloads {
                         if (!networkAllowed(context, job)) throw new NetworkDeferred();
                         if (!gemini.configured())
                             throw new ErrorCodes.Failure(ErrorCodes.E102, ErrorCodes.message(ErrorCodes.E102));
-                        translation = translator.translate(book, chapter, p, stopped);
+                        translation = translator.translateWindow(book, chapter, p, stopped);
                     }
                     if (audiobook) {
                         long translationRevision = sameLanguage ? 0 : revision(translator, book, chapter, p);

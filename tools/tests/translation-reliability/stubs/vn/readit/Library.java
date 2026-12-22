@@ -37,8 +37,13 @@ final class Library {
     private final Map<String, Translation> rows = new LinkedHashMap<>();
     private final Map<Long, String> texts = new LinkedHashMap<>();
     private final List<Long> invalidatedAudio = new ArrayList<>();
+    private final Map<Long, ChapterRow> previous = new LinkedHashMap<>();
     private long nextRevision = 1;
+    /** Current glossary of the book; {@link #seed} and {@link #stored} use it too. */
+    long glossaryRevision;
     int usageRecords;
+    /** Input, output and thinking tokens of every request. */
+    final List<int[]> usage = new ArrayList<>();
 
     void chapterText(ChapterRow chapter, String text) {
         chapter.text = text;
@@ -55,12 +60,24 @@ final class Library {
         return text;
     }
 
+    void previousChapter(ChapterRow chapter, ChapterRow before) {
+        previous.put(chapter.id, before);
+    }
+
+    ChapterRow previousChapter(ChapterRow chapter) {
+        return previous.get(chapter.id);
+    }
+
     JSONObject settings(BookRow book) {
-        return new JSONObject().put("targetLang", "vi").put("sourceLang", "en");
+        try {
+            return new JSONObject().put("targetLang", "vi").put("sourceLang", "en");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     long glossaryRevision(long bookId) {
-        return 0;
+        return glossaryRevision;
     }
 
     List<Entry> glossary(long bookId) {
@@ -69,7 +86,7 @@ final class Library {
 
     synchronized Translation translation(long chapterId, int passageIndex, String sourceRevision, String model,
                                          int promptVersion, long styleRevision, long glossaryRevision) {
-        Translation stored = rows.get(key(chapterId, passageIndex));
+        Translation stored = rows.get(key(chapterId, passageIndex, glossaryRevision));
         if (stored == null) return null;
         Translation copy = new Translation();
         copy.revision = stored.revision;
@@ -80,9 +97,21 @@ final class Library {
         return copy;
     }
 
+    synchronized Translation latestTranslation(long chapterId, int passageIndex, String sourceRevision,
+                                               String model, int promptVersion) {
+        Translation latest = null;
+        for (Map.Entry<String, Translation> row : rows.entrySet()) {
+            Translation stored = row.getValue();
+            if (row.getKey().startsWith(chapterId + ":" + passageIndex + ":") && stored.text != null
+                    && !"pending".equals(stored.state) && (latest == null || stored.updated >= latest.updated))
+                latest = stored;
+        }
+        return latest;
+    }
+
     synchronized long beginTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
                                        int promptVersion, long styleRevision, long glossaryRevision) {
-        String key = key(chapterId, passageIndex);
+        String key = key(chapterId, passageIndex, glossaryRevision);
         Translation stored = rows.get(key);
         if (stored != null) {
             stored.state = "pending";
@@ -101,7 +130,7 @@ final class Library {
     synchronized long completeTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
                                           int promptVersion, long styleRevision, long glossaryRevision,
                                           long expectedRevision, String text) {
-        Translation stored = rows.get(key(chapterId, passageIndex));
+        Translation stored = rows.get(key(chapterId, passageIndex, glossaryRevision));
         if (stored == null || stored.revision != expectedRevision || !"pending".equals(stored.state)) return -1;
         stored.revision = nextRevision++;
         stored.state = "done";
@@ -114,7 +143,7 @@ final class Library {
     synchronized boolean failTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
                                          int promptVersion, long styleRevision, long glossaryRevision,
                                          long expectedRevision, String errorCode) {
-        Translation stored = rows.get(key(chapterId, passageIndex));
+        Translation stored = rows.get(key(chapterId, passageIndex, glossaryRevision));
         if (stored == null || stored.revision != expectedRevision || !"pending".equals(stored.state)) return false;
         stored.state = "failed";
         stored.errorCode = ErrorCodes.normalize(errorCode);
@@ -125,7 +154,7 @@ final class Library {
     synchronized void restoreTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
                                          int promptVersion, long styleRevision, long glossaryRevision,
                                          long expectedRevision, Translation previous) {
-        String key = key(chapterId, passageIndex);
+        String key = key(chapterId, passageIndex, glossaryRevision);
         Translation stored = rows.get(key);
         if (stored == null || stored.revision != expectedRevision || !"pending".equals(stored.state)) return;
         if (previous == null) {
@@ -140,10 +169,10 @@ final class Library {
 
     synchronized Translation manualEdit(long chapterId, int passageIndex, String sourceRevision, String model,
                                         int promptVersion, long styleRevision, long glossaryRevision, String text) {
-        Translation stored = rows.get(key(chapterId, passageIndex));
+        Translation stored = rows.get(key(chapterId, passageIndex, glossaryRevision));
         if (stored == null) {
             stored = new Translation();
-            rows.put(key(chapterId, passageIndex), stored);
+            rows.put(key(chapterId, passageIndex, glossaryRevision), stored);
         }
         stored.revision = nextRevision++;
         stored.state = "done";
@@ -173,6 +202,7 @@ final class Library {
 
     void recordUsage(long chapterId, String kind, int input, int output, int thinking, int cached, double cost) {
         usageRecords++;
+        usage.add(new int[]{input, output, thinking});
     }
 
     long monthStart(int monthsAgo) {
@@ -184,7 +214,7 @@ final class Library {
     }
 
     synchronized Translation stored(long chapterId, int passageIndex) {
-        return rows.get(key(chapterId, passageIndex));
+        return rows.get(key(chapterId, passageIndex, glossaryRevision));
     }
 
     synchronized void seed(long chapterId, int passageIndex, String state, String text, String errorCode) {
@@ -194,10 +224,10 @@ final class Library {
         row.text = text;
         row.errorCode = errorCode;
         row.updated = System.currentTimeMillis();
-        rows.put(key(chapterId, passageIndex), row);
+        rows.put(key(chapterId, passageIndex, glossaryRevision), row);
     }
 
-    private static String key(long chapterId, int passageIndex) {
-        return chapterId + ":" + passageIndex;
+    private static String key(long chapterId, int passageIndex, long glossaryRevision) {
+        return chapterId + ":" + passageIndex + ":" + glossaryRevision;
     }
 }

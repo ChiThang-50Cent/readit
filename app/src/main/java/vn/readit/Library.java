@@ -557,6 +557,14 @@ final class Library {
         return row;
     }
 
+    ChapterRow previousChapter(ChapterRow chapter) {
+        try (Cursor cursor = db.rawQuery("SELECT id,book_id,idx,title,source_url,source_revision,state,text_file"
+                        + " FROM chapters WHERE book_id=? AND idx<? ORDER BY idx DESC LIMIT 1",
+                new String[]{Long.toString(chapter.bookId), Integer.toString(chapter.index)})) {
+            return cursor.moveToFirst() ? readChapter(cursor) : null;
+        }
+    }
+
     List<ChapterRow> chapters(long bookId) {
         List<ChapterRow> result = new ArrayList<>();
         try (Cursor cursor = db.rawQuery("SELECT id,book_id,idx,title,source_url,source_revision,state,text_file"
@@ -642,6 +650,20 @@ final class Library {
             translation.updated = cursor.getLong(3);
             translation.errorCode = cursor.isNull(4) ? null : cursor.getString(4);
             return translation;
+        }
+    }
+
+    /** Newest finished text of a passage in one language, whatever profile or glossary it was made with. */
+    Translation latestTranslation(long chapterId, int passageIndex, String sourceRevision, String model,
+                                  int promptVersion) {
+        try (Cursor cursor = db.rawQuery("SELECT style_revision,glossary_revision FROM translations"
+                        + " WHERE chapter_id=? AND passage_index=? AND source_revision=? AND model=?"
+                        + " AND prompt_version=? AND text IS NOT NULL AND state<>'pending'"
+                        + " ORDER BY updated DESC LIMIT 1",
+                new String[]{Long.toString(chapterId), Integer.toString(passageIndex), sourceRevision, model,
+                        Integer.toString(promptVersion)})) {
+            return cursor.moveToFirst() ? translation(chapterId, passageIndex, sourceRevision, model, promptVersion,
+                    cursor.getLong(0), cursor.getLong(1)) : null;
         }
     }
 

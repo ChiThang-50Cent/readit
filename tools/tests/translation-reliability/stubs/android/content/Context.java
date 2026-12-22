@@ -22,11 +22,19 @@ public class Context {
             return values.containsKey(key) ? values.get(key) : fallback;
         }
 
+        @Override public boolean getBoolean(String key, boolean fallback) {
+            return values.containsKey(key) ? Boolean.parseBoolean(values.get(key)) : fallback;
+        }
+
         @Override public Editor edit() {
             return new Editor() {
                 @Override public Editor putString(String key, String value) {
                     values.put(key, value);
                     return this;
+                }
+
+                @Override public Editor putBoolean(String key, boolean value) {
+                    return putString(key, Boolean.toString(value));
                 }
 
                 @Override public void apply() {}

@@ -25,6 +25,7 @@ public final class GeminiRetryTest {
         onlyConfirmedTransient5xxIsRetryable();
         retriesAtMostTwiceWithExponentialBackoff();
         retryAfterIsParsedAndBounded();
+        rateLimitWaitsOnlyWhenTheServiceReopensSoon();
         succeedsAfterTransientAndRetryAfterFailures();
         cancellationPreventsAndInterruptsRetries();
         nontransientAndTransportFailuresAreNotRetried();
@@ -38,7 +39,7 @@ public final class GeminiRetryTest {
         check(Gemini.retryableHttpFailure(httpFailure(503, null)), "HTTP 503 is transient");
         check(!Gemini.retryableHttpFailure(httpFailure(504, null)), "HTTP 504 maps to timeout E103");
         check(!Gemini.retryableHttpFailure(httpFailure(408, null)), "HTTP 408 maps to timeout E103");
-        check(!Gemini.retryableHttpFailure(httpFailure(429, null)), "HTTP 429 quota E104 is not retried");
+        check(!Gemini.retryableHttpFailure(httpFailure(429, null)), "HTTP 429 without an announced wait is not retried");
         check(!Gemini.retryableHttpFailure(httpFailure(401, null)), "HTTP 401 auth E102 is not retried");
         check(!Gemini.retryableHttpFailure(httpFailure(400, "blocked by safety")),
                 "HTTP 400 safety E107 is not retried");
@@ -87,6 +88,25 @@ public final class GeminiRetryTest {
                 "HTTP-date Retry-After is parsed relative to now");
         check(Gemini.parseRetryAfterMs("Wed, 21 Oct 2015 07:28:00 GMT", epoch + 5000L) == 0L,
                 "past HTTP-date clamps to zero");
+    }
+
+    private static void rateLimitWaitsOnlyWhenTheServiceReopensSoon() throws Exception {
+        String minute = "{\"error\":{\"details\":[{\"@type\":\"RetryInfo\",\"retryDelay\": \"23.4s\"}]}}";
+        String day = "{\"error\":{\"details\":[{\"@type\":\"RetryInfo\",\"retryDelay\": \"80710s\"}]}}";
+        check("24".equals(Gemini.bodyRetryAfter(minute)), "fractional wait rounds up");
+        check(Gemini.bodyRetryAfter("{}") == null, "no announced wait");
+        check(Gemini.retryableHttpFailure(httpFailure(429, "60")), "a wait of one minute is accepted");
+        check(!Gemini.retryableHttpFailure(httpFailure(429, "61")), "a longer wait is not");
+        check(!Gemini.retryableHttpFailure(httpFailure(429, Gemini.bodyRetryAfter(day))), "a used-up day is not");
+        check(!Gemini.retryableHttpFailure(httpFailure(429, "9".repeat(40))), "absurd wait does not overflow");
+
+        AtomicInteger calls = new AtomicInteger();
+        List<Long> sleeps = new ArrayList<>();
+        String result = Gemini.withHttpRetry(() -> {
+            if (calls.incrementAndGet() == 1) throw httpFailure(429, Gemini.bodyRetryAfter(minute));
+            return "ok";
+        }, null, sleeps::add, null);
+        check("ok".equals(result) && sleeps.equals(Arrays.asList(24000L)), "waits as announced: " + sleeps);
     }
 
     private static void succeedsAfterTransientAndRetryAfterFailures() throws Exception {

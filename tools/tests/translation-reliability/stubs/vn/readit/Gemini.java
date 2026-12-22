@@ -42,6 +42,10 @@ final class Gemini {
     }
 
     private int calls;
+    /** Replies used before {@link #next}, one per request. */
+    private final java.util.ArrayDeque<Object> queue = new java.util.ArrayDeque<>();
+    /** User prompt of every request, in order. */
+    final java.util.List<String> prompts = new java.util.ArrayList<>();
     private Object next;
     private CountDownLatch entered;
     private CountDownLatch release;
@@ -66,6 +70,16 @@ final class Gemini {
         next = reply;
     }
 
+    synchronized void thenReply(String text) {
+        Reply reply = new Reply();
+        reply.text = text;
+        queue.add(reply);
+    }
+
+    synchronized void thenFailure(String code) {
+        queue.add(new Failure(code, ErrorCodes.message(code), true));
+    }
+
     synchronized void failure(String code, boolean sent) {
         next = new Failure(code, ErrorCodes.message(code), sent);
     }
@@ -88,7 +102,8 @@ final class Gemini {
         CountDownLatch waitRelease;
         synchronized (this) {
             calls++;
-            result = next;
+            prompts.add(user);
+            result = queue.isEmpty() ? next : queue.poll();
             waitEntered = entered;
             waitRelease = release;
         }
