@@ -1911,11 +1911,11 @@ public final class Playback extends Service {
         }
     }
 
+    /** Storyteller pacing: with the ~160 ms the engines keep at the edges, 0.6 s / 0.8 s are heard. */
     private static int gapSamples(int sampleRate, Reading.View view, int sentence) {
-        if (sentence + 1 >= view.sentences.size()) return sampleRate * 240 / 1000;
-        boolean sameParagraph = view.sentences.get(sentence + 1).paragraph
-                == view.sentences.get(sentence).paragraph;
-        return sampleRate * (sameParagraph ? 90 : 240) / 1000;
+        boolean sameParagraph = sentence + 1 < view.sentences.size()
+                && view.sentences.get(sentence + 1).paragraph == view.sentences.get(sentence).paragraph;
+        return sampleRate * (sameParagraph ? 440 : 620) / 1000;
     }
 
     private static short[] toPcm(float[] samples, int skip, int gap) {

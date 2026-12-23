@@ -2,6 +2,13 @@
 
 APKs and install notes are on the [releases page](https://github.com/ChiThang-50Cent/readit/releases).
 
+## Unreleased
+
+### Changed
+
+- Narration pauses longer between sentences and paragraphs, at the pace of a storyteller. This also
+  applies to audio that is already downloaded.
+
 ## 1.2 (2026-12-23)
 
 ### Changed
