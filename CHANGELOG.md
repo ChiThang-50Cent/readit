@@ -2,7 +2,7 @@
 
 APKs and install notes are on the [releases page](https://github.com/ChiThang-50Cent/readit/releases).
 
-## Unreleased
+## 1.3 (2026-12-25)
 
 ### Added
 

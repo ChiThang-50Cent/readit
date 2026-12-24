@@ -137,7 +137,7 @@ final class SettingsScreen extends ScreenBase {
         });
 
         settingGroup(page, tr(R.string.settings_about));
-        settingRow(page, R.drawable.book, tr(R.string.settings_about_readit), "1.2", v -> host.aboutDialog());
+        settingRow(page, R.drawable.book, tr(R.string.settings_about_readit), "1.3", v -> host.aboutDialog());
         settingRow(page, R.drawable.text, tr(R.string.settings_licenses), "", v -> host.licensesDialog());
         page.addView(Ui.spacer(host, 16));
     }
