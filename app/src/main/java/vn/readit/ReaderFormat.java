@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import java.util.Locale;
 
 /** Screen-independent display strings and small formatting helpers shared by screens. */
@@ -23,14 +25,13 @@ final class ReaderFormat {
 
     static String speed(float value) {
         if (Math.abs(value - Math.rint(value)) < 0.001f) return String.format(Locale.ROOT, "%.0f×", value);
-        String text = String.format(Locale.ROOT, "%.2f", value);
+        String text = String.format(Strings.locale(), "%.2f", value);
         while (text.endsWith("0")) text = text.substring(0, text.length() - 1);
-        if (text.endsWith(".")) text = text.substring(0, text.length() - 1);
-        return text.replace('.', ',') + "×";
+        return text + "×";
     }
 
     static String speedText(float value) {
-        return speed(value).replace('.', ',');
+        return speed(value);
     }
 
     static String chapterDisplay(String chapter) {
@@ -67,52 +68,78 @@ final class ReaderFormat {
         if ("epub".equals(book.kind)) return "EPUB";
         if ("web".equals(book.kind)) return "Web";
         if ("html".equals(book.kind)) return "HTML";
-        return "Văn bản";
+        return tr(R.string.plain_text);
     }
 
     static String spanText(long millis) {
         long minutes = millis <= 0 ? 0 : Math.max(1, Math.round(millis / 60000.0));
-        if (minutes < 60) return minutes + " phút";
+        if (minutes < 60) return tr(R.string.minutes, minutes);
         long hours = minutes / 60;
         long rest = minutes % 60;
-        return rest == 0 ? hours + " giờ" : hours + " giờ " + rest + " phút";
+        return rest == 0 ? tr(R.string.hours, hours) : tr(R.string.hours_minutes, hours, rest);
     }
 
     static int toDp(int px, float density) {
         return Math.round(px / Math.max(1f, density));
     }
 
-    static String viLanguage(String code) {
-        if (code == null) return "Tự nhận diện";
+    static String languageName(String code) {
+        if (code == null) return tr(R.string.language_auto);
         switch (code) {
-            case Language.EN: return "Tiếng Anh";
-            case Language.JA: return "Tiếng Nhật";
-            case Language.ZH: return "Tiếng Trung";
-            case Language.KO: return "Tiếng Hàn";
-            case Language.VI: return "Tiếng Việt";
-            default: return "Tự nhận diện";
+            case Language.EN: return tr(R.string.language_en);
+            case Language.JA: return tr(R.string.language_ja);
+            case Language.ZH: return tr(R.string.language_zh);
+            case Language.KO: return tr(R.string.language_ko);
+            case Language.VI: return tr(R.string.language_vi);
+            default: return tr(R.string.language_auto);
         }
     }
 
-    static String viModeName(String mode, String targetLang) {
+    static String modeName(String mode, String targetLang) {
         String chosen = Reading.mode(mode);
-        if (Reading.ORIGINAL.equals(chosen)) return "Gốc";
-        if (Reading.BILINGUAL.equals(chosen)) return "Song ngữ";
-        return viLanguage(targetLang);
+        if (Reading.ORIGINAL.equals(chosen)) return tr(R.string.mode_original);
+        if (Reading.BILINGUAL.equals(chosen)) return tr(R.string.mode_bilingual);
+        return languageName(targetLang);
     }
 
-    static String viRegister(String register) {
-        if ("formal".equals(register)) return "Trang trọng";
-        if ("casual".equals(register)) return "Đời thường";
-        if ("lyrical".equals(register)) return "Trữ tình";
-        return "Tự nhiên";
+    static String registerName(String register) {
+        if ("formal".equals(register)) return tr(R.string.register_formal);
+        if ("casual".equals(register)) return tr(R.string.register_casual);
+        if ("lyrical".equals(register)) return tr(R.string.register_lyrical);
+        return tr(R.string.register_natural);
     }
 
-    static String viPackKind(String kind) {
-        if ("engine".equals(kind)) return "Bộ máy";
-        if ("voice".equals(kind)) return "Gói giọng";
-        if ("codec".equals(kind)) return "Bộ giải mã";
+    static String packKind(String kind) {
+        if ("engine".equals(kind)) return tr(R.string.kind_engine);
+        if ("voice".equals(kind)) return tr(R.string.kind_voice);
+        if ("codec".equals(kind)) return tr(R.string.kind_codec);
         return kind == null ? "" : kind;
+    }
+
+    /**
+     * Voice packs describe a voice in Vietnamese as "gender · region · style". Known parts are shown
+     * in the app language; other text is kept as the pack wrote it.
+     */
+    static String voiceDescription(String description) {
+        String[] parts = description.split(" · ");
+        if (parts.length != 3) return description;
+        switch (parts[0]) {
+            case "Nam": parts[0] = tr(R.string.voice_male); break;
+            case "Nữ": parts[0] = tr(R.string.voice_female); break;
+        }
+        switch (parts[1]) {
+            case "Bắc": parts[1] = tr(R.string.voice_north); break;
+            case "Trung": parts[1] = tr(R.string.voice_central); break;
+            case "Nam": parts[1] = tr(R.string.voice_south); break;
+        }
+        switch (parts[2]) {
+            case "Giọng đọc tự nhiên": parts[2] = tr(R.string.voice_natural); break;
+            case "Phong cách tự nhiên": parts[2] = tr(R.string.voice_style_natural); break;
+            case "Phong cách tin tức": parts[2] = tr(R.string.voice_style_news); break;
+            case "Phong cách kể chuyện": parts[2] = tr(R.string.voice_style_storytelling); break;
+            case "Phong cách đọc truyện": parts[2] = tr(R.string.voice_style_reading); break;
+        }
+        return String.join(" · ", parts);
     }
 
     static String breakable(String value) {
@@ -134,19 +161,15 @@ final class ReaderFormat {
 
     static String themeLabel(int theme) {
         switch (theme) {
-            case 1: return "Đen tuyền";
-            case 2: return "Sáng";
-            case 3: return "Giấy";
-            default: return "Đêm";
+            case 1: return tr(R.string.theme_black);
+            case 2: return tr(R.string.theme_light);
+            case 3: return tr(R.string.theme_paper);
+            default: return tr(R.string.theme_dark);
         }
     }
 
     static String targetLanguageLabel(String code) {
-        if (Language.EN.equals(code)) return "Tiếng Anh";
-        if (Language.JA.equals(code)) return "Tiếng Nhật";
-        if (Language.ZH.equals(code)) return "Tiếng Trung";
-        if (Language.KO.equals(code)) return "Tiếng Hàn";
-        return "Tiếng Việt";
+        return languageName(code == null || Language.AUTO.equals(code) ? Language.VI : code);
     }
 
     static String titleCase(String value) {

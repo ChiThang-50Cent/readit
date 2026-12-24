@@ -4,7 +4,8 @@ Android app for reading English web novels and ebooks in Vietnamese and listenin
 It translates chapters with Google Gemini (bring your own API key) and narrates them
 on-device with [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS).
 
-The interface is in Vietnamese.
+The interface is in English and Vietnamese. It follows the phone's language, or the one chosen in
+Settings → App language.
 
 See the [changelog](CHANGELOG.md) for what changed in each release.
 
@@ -90,7 +91,7 @@ app/src/main/
   java/vn/readit/   all app sources (single package, no AndroidX)
   native/           JNI helper for the Turbo engine
   assets/           model catalog, Turbo codec graph, pronunciation data, fonts
-  res/              icons, music, styles
+  res/              icons, music, styles, interface text (English in values/, Vietnamese in values-vi/)
 tools/              data generation scripts and tests
 build.sh            build script
 ERROR_CODES.md      user-visible error codes

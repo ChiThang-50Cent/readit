@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -11,11 +13,12 @@ import java.util.function.Consumer;
 final class MixSwitch extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean checked = true;
-    private String label = "Giảm âm nền khi đọc";
+    private String label;
     private Consumer<Boolean> listener;
 
     MixSwitch(Context context) {
         super(context);
+        label = tr(R.string.common_lower_music);
         setClickable(true);
         setFocusable(true);
         setChecked(checked);
@@ -29,7 +32,7 @@ final class MixSwitch extends View {
     void setChecked(boolean value) {
         checked = value;
         setContentDescription(label);
-        if (android.os.Build.VERSION.SDK_INT >= 30) setStateDescription(checked ? "Bật" : "Tắt");
+        if (android.os.Build.VERSION.SDK_INT >= 30) setStateDescription(tr(checked ? R.string.on : R.string.off));
         invalidate();
     }
 

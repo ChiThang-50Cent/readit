@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Desktop regressions for the data layer: chapter numbering/labels, settings merge and
 # backup serialization. Uses pure-Java sources plus small test-only Android/org.json shims;
-# no Android device, SDK, network or API key is used.
+# no Android device, SDK, network or API key is used. Needs build/classes from ./build.sh for
+# the resource ids.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/readit-data-layer-XXXXXX")
@@ -32,7 +33,9 @@ if [[ -f tools/tests/data-layer/test/vn/readit/BackupFormatTest.java ]]; then
              "$tmp/backup/src/android/util" "$tmp/backup/classes"
     cp app/src/main/java/vn/readit/BackupFormat.java \
        app/src/main/java/vn/readit/BackupMerge.java \
-       app/src/main/java/vn/readit/Passages.java "$tmp/backup/src/vn/readit/"
+       app/src/main/java/vn/readit/Passages.java \
+       build/classes/vn/readit/R.java \
+       tools/tests/strings/Strings.java "$tmp/backup/src/vn/readit/"
     cp tools/tests/data-layer/stubs/org/json/*.java "$tmp/backup/src/org/json/"
     cp tools/tests/data-layer/stubs/android/util/*.java "$tmp/backup/src/android/util/"
     cp tools/tests/data-layer/test/vn/readit/BackupFormatTest.java "$tmp/backup/src/vn/readit/"

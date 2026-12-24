@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.util.JsonReader;
 import android.util.JsonToken;
 import android.util.JsonWriter;
@@ -122,7 +124,7 @@ final class BackupFormat {
         writer.name("exported").value(exported);
         writer.name("globalPronunciation");
         writer.beginArray();
-        for (EntryData entry : global) writeEntry(writer, entry, "Phát âm dùng chung");
+        for (EntryData entry : global) writeEntry(writer, entry, tr(R.string.backup_global_pronunciation));
         writer.endArray();
         writer.name("books");
         writer.beginArray();
@@ -136,7 +138,7 @@ final class BackupFormat {
     }
 
     static void writeBook(JsonWriter writer, BookData book) throws IOException {
-        String bookLabel = "Sách \"" + nonNull(book.title) + "\"";
+        String bookLabel = tr(R.string.backup_book_label, nonNull(book.title));
         writer.beginObject();
         writeString(writer, "uid", book.uid, bookLabel);
         writeString(writer, "title", book.title, bookLabel);
@@ -164,11 +166,11 @@ final class BackupFormat {
         writer.endArray();
         writer.name("glossary");
         writer.beginArray();
-        book.glossary.forEach(entry -> writeEntry(writer, entry, bookLabel + ", thuật ngữ"));
+        book.glossary.forEach(entry -> writeEntry(writer, entry, tr(R.string.backup_glossary_label, bookLabel)));
         writer.endArray();
         writer.name("pronunciation");
         writer.beginArray();
-        book.pronunciation.forEach(entry -> writeEntry(writer, entry, bookLabel + ", phát âm tên riêng"));
+        book.pronunciation.forEach(entry -> writeEntry(writer, entry, tr(R.string.backup_pronunciation_label, bookLabel)));
         writer.endArray();
         if (book.resume != null) {
             writer.name("resume");
@@ -178,7 +180,7 @@ final class BackupFormat {
     }
 
     private static void writeChapter(JsonWriter writer, ChapterData chapter, String bookLabel) throws IOException {
-        String chapterLabel = bookLabel + ", chương \"" + nonNull(chapter.title) + "\" (" + chapter.index + ")";
+        String chapterLabel = tr(R.string.backup_chapter_label, bookLabel, nonNull(chapter.title), chapter.index);
         writer.beginObject();
         writer.name("index").value(chapter.index);
         writeString(writer, "title", chapter.title, chapterLabel);
@@ -190,8 +192,8 @@ final class BackupFormat {
 
     private static void writeTranslation(JsonWriter writer, TranslationData translation, String bookLabel)
             throws IOException {
-        String translationLabel = bookLabel + ", bản dịch chương " + translation.chapterIndex
-                + ", đoạn " + translation.passageIndex;
+        String translationLabel = tr(R.string.backup_translation_label, bookLabel, translation.chapterIndex,
+                translation.passageIndex);
         writer.beginObject();
         writer.name("chapterIndex").value(translation.chapterIndex);
         writer.name("passageIndex").value(translation.passageIndex);
@@ -255,8 +257,7 @@ final class BackupFormat {
             throws IOException {
         String checked = nonNull(value);
         if (checked.length() > MAX_STRING_CHARS)
-            throw new ExportError(context + ": trường \"" + name + "\" dài hơn " + MAX_STRING_CHARS
-                    + " ký tự nên không thể sao lưu. Hãy rút gọn hoặc xoá mục này rồi xuất lại.", null);
+            throw new ExportError(tr(R.string.backup_field_too_long, context, name, MAX_STRING_CHARS), null);
         writer.name(name).value(checked);
     }
 
@@ -266,8 +267,7 @@ final class BackupFormat {
             return;
         }
         if (settings.length() > MAX_STRING_CHARS)
-            throw new ExportError(context + ": cài đặt dài hơn " + MAX_STRING_CHARS
-                    + " ký tự nên không thể sao lưu.", null);
+            throw new ExportError(tr(R.string.backup_settings_too_long, context, MAX_STRING_CHARS), null);
         JSONObject object;
         try {
             object = new JSONObject(settings);

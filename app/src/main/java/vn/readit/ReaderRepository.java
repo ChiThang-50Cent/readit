@@ -1,5 +1,8 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -75,7 +78,7 @@ final class ReaderRepository {
         String targetLanguage = Language.VI;
         String languageSummary = "";
         String profileSummary = "";
-        String activeModelName = "Chưa cài";
+        String activeModelName = tr(R.string.not_installed);
     }
 
     static final class SheetBundle {
@@ -90,7 +93,7 @@ final class ReaderRepository {
         String profilePreview = "";
         String readingPreview = "";
         String narrationLanguage = Language.VI;
-        String activeModelName = "Chưa cài";
+        String activeModelName = tr(R.string.not_installed);
         List<Library.BookRow> books = Collections.emptyList();
         Map<Long, Long> bookSizes = new HashMap<>();
         Library.UsageRow usage;
@@ -352,14 +355,14 @@ final class ReaderRepository {
             SettingsSummary summary = new SettingsSummary();
             try {
                 if (models == null || voiceId == null || voiceId.isEmpty()) {
-                    summary.activeModelName = "Chưa cài";
+                    summary.activeModelName = tr(R.string.not_installed);
                 } else {
                     ModelStore.Pack pack = models.enginePack(voiceId);
                     summary.activeModelName = pack == null || pack.name == null || pack.name.isEmpty()
-                            ? "Chưa cài" : pack.name;
+                            ? tr(R.string.not_installed) : pack.name;
                 }
             } catch (Exception e) {
-                summary.activeModelName = "Chưa cài";
+                summary.activeModelName = tr(R.string.not_installed);
             }
             if (book == null) return summary;
             summary.settings = lib.settings(book);
@@ -385,13 +388,13 @@ final class ReaderRepository {
             summary.narrationLanguage = Language.narration(narrationMode, summary.settings, sample);
             String configured = Language.configuredSource(summary.settings);
             String source = Language.source(summary.settings, sample);
-            summary.languageSummary = (Language.AUTO.equals(configured) ? "Tự động · " : "")
-                    + ReaderFormat.viLanguage(source) + " → " + ReaderFormat.viLanguage(target);
+            summary.languageSummary = (Language.AUTO.equals(configured) ? tr(R.string.common_automatic) + " · " : "")
+                    + ReaderFormat.languageName(source) + " → " + ReaderFormat.languageName(target);
             JSONObject style = summary.settings.optJSONObject("style");
             String register = style == null ? "natural" : style.optString("register", "natural");
             String names = style != null && "localize".equals(style.optString("names", "keep"))
-                    ? "Việt hóa tên" : "Giữ tên";
-            summary.profileSummary = ReaderFormat.viRegister(register) + " · " + names;
+                    ? tr(R.string.names_localize) : tr(R.string.names_keep);
+            summary.profileSummary = ReaderFormat.registerName(register) + " · " + names;
             return summary;
         }, result, failure);
     }
@@ -498,7 +501,7 @@ final class ReaderRepository {
                 }
                 item.audioCount = audio;
                 item.translationCount = translations;
-                item.level = audio > 0 ? "Sách nói" : translations > 0 ? "Bản dịch" : "Bản gốc";
+                item.level = tr(audio > 0 ? R.string.level_audiobook : translations > 0 ? R.string.level_translated : R.string.level_original);
                 long duration = 0;
                 for (Library.ChapterRow chapter : chapters) duration += Durations.chapter(lib, chapter);
                 item.duration = duration;
@@ -509,7 +512,7 @@ final class ReaderRepository {
                     // A broken book entry should not block the storage summary.
                 }
                 item.size = size;
-                item.text = item.level + " · " + Ui.size(size) + " · " + chapters.size() + " chương";
+                item.text = item.level + " · " + Ui.size(size) + " · " + trCount(R.plurals.chapters, chapters.size());
                 meta.offline.put(book.id, item);
             }
             long used = 0;
@@ -566,8 +569,8 @@ final class ReaderRepository {
             }
             data.book = book;
             if (book == null) {
-                data.readingPreview = "Nhập sách để xem trước chữ tại đây.";
-                data.profilePreview = "Chưa có sách để xem trước.";
+                data.readingPreview = tr(R.string.common_import_preview);
+                data.profilePreview = tr(R.string.common_no_book_preview);
                 return data;
             }
             data.settings = lib.settings(book);
@@ -583,7 +586,7 @@ final class ReaderRepository {
                 data.sampleText = "";
             }
             String cleanSample = data.sampleText.replaceAll("\\s+", " ").trim();
-            data.readingPreview = cleanSample.isEmpty() ? "Sách này chưa có nội dung để xem trước."
+            data.readingPreview = cleanSample.isEmpty() ? tr(R.string.common_no_content_preview)
                     : previewExcerpt(cleanSample, 170, 80);
             String previewText = null;
             if (chapter != null) {
@@ -598,7 +601,7 @@ final class ReaderRepository {
                 }
             }
             if (previewText == null || previewText.trim().isEmpty()) {
-                data.profilePreview = "Sách này chưa có nội dung để xem trước.";
+                data.profilePreview = tr(R.string.common_no_content_preview);
             } else {
                 data.profilePreview = previewExcerpt(previewText, 190, 90);
             }
@@ -613,14 +616,14 @@ final class ReaderRepository {
                     data.settings, data.sampleText);
             try {
                 if (models == null || voiceId == null || voiceId.isEmpty())
-                    data.activeModelName = hasVoices ? "Chưa chọn" : "Chưa cài";
+                    data.activeModelName = hasVoices ? tr(R.string.not_selected) : tr(R.string.not_installed);
                 else {
                     ModelStore.Pack pack = models.enginePack(voiceId);
                     data.activeModelName = pack == null || pack.name == null || pack.name.isEmpty()
-                            ? (hasVoices ? "Chưa chọn" : "Chưa cài") : pack.name;
+                            ? (hasVoices ? tr(R.string.not_selected) : tr(R.string.not_installed)) : pack.name;
                 }
             } catch (Exception e) {
-                data.activeModelName = hasVoices ? "Chưa chọn" : "Chưa cài";
+                data.activeModelName = hasVoices ? tr(R.string.not_selected) : tr(R.string.not_installed);
             }
             if (namesOnly) {
                 String text = "";
@@ -657,7 +660,8 @@ final class ReaderRepository {
                 String level = levelNames[chosenLevel];
                 String scope = ReaderFormat.scopeValue(chosenScopeIndex);
                 double cost = Downloads.estimate(translator, lib, book, level, scope);
-                String audio = "";
+                String audioSize = "";
+                String audioDuration = "";
                 if (Downloads.AUDIOBOOK.equals(level)) {
                     long ms = 0;
                     for (Library.ChapterRow row : Downloads.targetChapters(lib, book, scope))
@@ -667,12 +671,16 @@ final class ReaderRepository {
                         ModelStore.Pack pack = models == null ? null : models.enginePack(voiceId);
                         bytesPerSecond = pack != null && "turbo".equals(pack.engine) ? 96_000L : 48_000L;
                     } catch (Exception ignored) { }
-                    audio = " · ~" + Ui.size(ms / 1000 * bytesPerSecond) + " · "
-                            + ReaderFormat.spanText(ms) + " âm thanh";
+                    audioSize = Ui.size(ms / 1000 * bytesPerSecond);
+                    audioDuration = ReaderFormat.spanText(ms);
                 }
-                if (Downloads.ORIGINAL.equals(level)) data.planEstimate = "Miễn phí.";
-                else if (data.planSame) data.planEstimate = "Không cần dịch · miễn phí" + audio + ".";
-                else data.planEstimate = "Ước tính ~" + Ui.money(cost) + " phí Gemini" + audio + ".";
+                if (Downloads.ORIGINAL.equals(level)) data.planEstimate = tr(R.string.common_estimate_free);
+                else if (data.planSame) data.planEstimate = Downloads.AUDIOBOOK.equals(level)
+                        ? tr(R.string.common_estimate_same_audio, audioSize, audioDuration)
+                        : tr(R.string.common_estimate_same);
+                else data.planEstimate = Downloads.AUDIOBOOK.equals(level)
+                        ? tr(R.string.common_estimate_cost_audio, Ui.money(cost), audioSize, audioDuration)
+                        : tr(R.string.common_estimate_cost, Ui.money(cost));
             }
             return data;
         }, result, failure);

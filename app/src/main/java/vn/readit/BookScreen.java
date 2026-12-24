@@ -25,6 +25,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
 
 /** Book detail screen: cover, actions and the virtualized chapter list. */
 final class BookScreen extends ScreenBase {
@@ -46,22 +48,22 @@ final class BookScreen extends ScreenBase {
 
     void buildBook() {
         if (repo() == null) {
-            addRoot(messagePage("Đang khởi động…"));
+            addRoot(messagePage(tr(R.string.starting)));
             return;
         }
         final long bookId = host.screenBook;
         final int metaToken = ++chapterMetaToken;
-        addRoot(messagePage("Đang tải sách…"));
+        addRoot(messagePage(tr(R.string.book_loading)));
         repo().bookState(bookId, state -> {
             if (!alive() || host.screen != BOOK || host.screenBook != bookId || metaToken != chapterMetaToken) return;
             if (state.book == null) {
-                addRoot(messagePage("Sách này không còn trong thư viện."));
+                addRoot(messagePage(tr(R.string.book_missing)));
                 return;
             }
             renderBook(state, metaToken);
         }, failure -> {
             if (alive() && host.screen == BOOK && host.screenBook == bookId && metaToken == chapterMetaToken)
-                addRoot(messagePage("Không thể tải sách này."));
+                addRoot(messagePage(tr(R.string.book_load_error)));
         });
     }
 
@@ -75,13 +77,13 @@ final class BookScreen extends ScreenBase {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(Ui.dp(host, 10), host.insetTop + Ui.dp(host, 4), Ui.dp(host, 10), Ui.dp(host, 4));
         head.setMinimumHeight(host.insetTop + Ui.dp(host, 58));
-        head.addView(Ui.icon(host, R.drawable.arrow, "Quay lại", Ui.TEXT, 48, v -> host.show(host.bookOrigin)));
-        TextView headTitle = Ui.sans(host, "Chi tiết sách", 16, Ui.TEXT, 740);
+        head.addView(Ui.icon(host, R.drawable.arrow, tr(R.string.back), Ui.TEXT, 48, v -> host.show(host.bookOrigin)));
+        TextView headTitle = Ui.sans(host, tr(R.string.book_details), 16, Ui.TEXT, 740);
         headTitle.setGravity(Gravity.CENTER);
         headTitle.setSingleLine(true);
         headTitle.setEllipsize(TextUtils.TruncateAt.END);
         head.addView(headTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        head.addView(Ui.icon(host, R.drawable.more, "Tùy chọn sách", Ui.TEXT, 48, v -> bookMenu(book)));
+        head.addView(Ui.icon(host, R.drawable.more, tr(R.string.book_options), Ui.TEXT, 48, v -> bookMenu(book)));
         root.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -132,7 +134,7 @@ final class BookScreen extends ScreenBase {
         info.addView(title);
 
         final int chapterCount = chapters.size();
-        TextView meta = Ui.text(host, chapterCount == 0 ? "Chưa có chương" : chapterCount + " chương",
+        TextView meta = Ui.text(host, chapterCount == 0 ? tr(R.string.library_no_chapters) : trCount(R.plurals.chapters, chapterCount),
                 12, Ui.MUTED);
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.END);
@@ -151,12 +153,12 @@ final class BookScreen extends ScreenBase {
         actionsParams.topMargin = Ui.dp(host, 16);
         page.addView(actions, actionsParams);
 
-        TextView readButton = Ui.button(host, "Đọc sách", R.drawable.book_open, true,
+        TextView readButton = Ui.button(host, tr(R.string.book_read), R.drawable.book_open, true,
                 v -> read(book.id, openChapterId));
         compactAction(readButton);
         actions.addView(readButton, new LinearLayout.LayoutParams(0, Ui.dp(host, 48), 1));
 
-        TextView listenButton = Ui.button(host, "Nghe", R.drawable.headphone, false,
+        TextView listenButton = Ui.button(host, tr(R.string.library_listen), R.drawable.headphone, false,
                 v -> listenTo(book.id, openChapterId));
         compactAction(listenButton);
         LinearLayout.LayoutParams listenParams = new LinearLayout.LayoutParams(0, Ui.dp(host, 48), 1);
@@ -165,7 +167,7 @@ final class BookScreen extends ScreenBase {
 
         LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48));
         downloadParams.leftMargin = Ui.dp(host, 4);
-        actions.addView(Ui.icon(host, R.drawable.download, "Tải sách", Ui.TEXT, 48, v -> host.newDownload(book.id)),
+        actions.addView(Ui.icon(host, R.drawable.download, tr(R.string.book_download), Ui.TEXT, 48, v -> host.newDownload(book.id)),
                 downloadParams);
 
         LinearLayout cap = Ui.row(host);
@@ -175,13 +177,13 @@ final class BookScreen extends ScreenBase {
         capParams.topMargin = Ui.dp(host, 20);
         capParams.bottomMargin = Ui.dp(host, 6);
         page.addView(cap, capParams);
-        TextView capTitle = Ui.sans(host, "Mục lục", 19, Ui.TEXT, 760);
+        TextView capTitle = Ui.sans(host, tr(R.string.contents), 19, Ui.TEXT, 760);
         capTitle.setLetterSpacing(-0.01f);
         cap.addView(capTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        cap.addView(Ui.icon(host, R.drawable.list_filter, "Tùy chọn sách", Ui.MUTED, 48, v -> bookMenu(book)));
+        cap.addView(Ui.icon(host, R.drawable.list_filter, tr(R.string.book_options), Ui.MUTED, 48, v -> bookMenu(book)));
 
         if (chapters.isEmpty()) {
-            TextView empty = Ui.text(host, "Sách này chưa có chương nào.", 14, Ui.MUTED);
+            TextView empty = Ui.text(host, tr(R.string.book_no_chapters), 14, Ui.MUTED);
             empty.setPadding(0, Ui.dp(host, 18), 0, Ui.dp(host, 18));
             page.addView(empty);
         }
@@ -217,13 +219,13 @@ final class BookScreen extends ScreenBase {
                 total += entry.getValue();
             }
             adapter.notifyDataSetChanged();
-            meta.setText(chapters.size() + " chương · " + spanText(total));
+            meta.setText(trCount(R.plurals.chapters, chapters.size()) + " · " + spanText(total));
         });
     }
 
     void chapterMenu(Library.BookRow book, Library.ChapterRow chapter) {
-        List<String> items = List.of("Đọc chương này", "Nghe chương này", "Tải bản dịch chương này",
-                "Tải sách nói chương này");
+        List<String> items = List.of(tr(R.string.book_read_chapter), tr(R.string.book_listen_chapter), tr(R.string.book_download_translation),
+                tr(R.string.book_download_audiobook));
         String label = chapterDisplay(chapter.title);
         Ui.choose(host, label.isEmpty() ? chapter.title : label, items, which -> {
             if (which == 0) read(book.id, chapter.id);
@@ -235,13 +237,13 @@ final class BookScreen extends ScreenBase {
     void chapterDownloadMenu(Library.BookRow book, Library.ChapterRow chapter) {
         String label = chapterDisplay(chapter.title);
         Ui.choose(host, label.isEmpty() ? chapter.title : label,
-                List.of("Tải bản dịch chương này", "Tải sách nói chương này"),
+                List.of(tr(R.string.book_download_translation), tr(R.string.book_download_audiobook)),
                 which -> downloadChapter(book, chapter, which == 0 ? Downloads.TRANSLATED : Downloads.AUDIOBOOK));
     }
 
     void downloadChapter(final Library.BookRow book, final Library.ChapterRow chapter, final String level) {
         if (p() == null || p().gemini() == null || !p().gemini().configured()) {
-            Ui.toast(host, "Cần khóa Gemini: Cài đặt → Gemini API.");
+            Ui.toast(host, tr(R.string.gemini_key_needed));
             return;
         }
         if (repo() == null) return;
@@ -254,7 +256,7 @@ final class BookScreen extends ScreenBase {
             Downloads.start(host, lib, bookId, level, scope, wifi, charging);
             return null;
         }, started -> {
-            if (alive()) Ui.toast(host, "Đã thêm vào hàng đợi tải.");
+            if (alive()) Ui.toast(host, tr(R.string.queued_download));
         }, failure -> Ui.toast(host, errorText(failure)));
     }
 
@@ -262,20 +264,23 @@ final class BookScreen extends ScreenBase {
         if (repo() == null) return;
         repo().nextUrl(book.id, nextUrl -> {
             if (!alive() || host.screen != BOOK) return;
-            List<String> items = new ArrayList<>(List.of("Cài đặt sách", "Dấu trang và ghi chú", "Thuật ngữ",
-                    "Phát âm tên riêng", "Tải sách này", "Model giọng đọc"));
-            final boolean hasNext = nextUrl != null && !nextUrl.isEmpty();
-            if (hasNext) items.add("Tải chương tiếp theo");
-            items.add("Xóa sách");
-            Ui.choose(host, "Tùy chọn sách", items, which -> {
-                if (which == 0) host.openBookSheet("book", book, BOOK);
-                else if (which == 1) host.bookmarksDialog(book);
-                else if (which == 2) host.openBookSheet("glossary", book, BOOK);
-                else if (which == 3) host.openBookSheet("names", book, BOOK);
-                else if (which == 4) host.newDownload(book.id);
-                else if (which == 5) host.openBookSheet("models", book, BOOK);
-                else if (hasNext && which == 6) fetchNext(book);
-                else if (which == (hasNext ? 7 : 6)) deleteBook(book);
+            List<Integer> items = new ArrayList<>(List.of(R.string.book_settings, R.string.bookmarks_and_notes,
+                    R.string.glossary, R.string.name_pronunciation, R.string.book_download_this, R.string.voice_models));
+            if (nextUrl != null && !nextUrl.isEmpty()) items.add(R.string.book_download_next);
+            items.add(R.string.delete_book);
+            List<String> labels = new ArrayList<>();
+            for (int item : items) labels.add(tr(item));
+            Ui.choose(host, tr(R.string.book_options), labels, which -> {
+                switch (items.get(which)) {
+                    case R.string.book_settings: host.openBookSheet("book", book, BOOK); break;
+                    case R.string.bookmarks_and_notes: host.bookmarksDialog(book); break;
+                    case R.string.glossary: host.openBookSheet("glossary", book, BOOK); break;
+                    case R.string.name_pronunciation: host.openBookSheet("names", book, BOOK); break;
+                    case R.string.book_download_this: host.newDownload(book.id); break;
+                    case R.string.voice_models: host.openBookSheet("models", book, BOOK); break;
+                    case R.string.book_download_next: fetchNext(book); break;
+                    case R.string.delete_book: deleteBook(book); break;
+                }
             });
         });
     }
@@ -283,10 +288,10 @@ final class BookScreen extends ScreenBase {
     void fetchNext(Library.BookRow book) {
         if (p() == null || p().library() == null) return;
         final Library lib = p().library();
-        host.runOperation("Đang tải chương tiếp theo", "Đang tải chương tiếp theo…", false, null,
+        host.runOperation(tr(R.string.book_fetch_next), tr(R.string.book_fetch_next_progress), false, null,
                 op -> Importer.addNextChapter(lib, book),
                 (activity, result, op) -> {
-                    if (result == null) Ui.toast(activity, "Không có chương tiếp theo.");
+                    if (result == null) Ui.toast(activity, tr(R.string.book_no_next));
                     activity.show(BOOK);
                     return false;
                 },
@@ -295,14 +300,14 @@ final class BookScreen extends ScreenBase {
 
     void deleteBook(Library.BookRow book) {
         String name = shortBookTitle(book);
-        Ui.confirm(host, "Xóa " + name + "?",
-                "Sách, bản dịch và âm thanh của sách sẽ bị xóa.", "Xóa", () -> {
+        Ui.confirm(host, tr(R.string.book_delete_title, name),
+                tr(R.string.book_delete_message), tr(R.string.delete), true, () -> {
                     if (p() == null || p().library() == null) return;
                     final Library lib = p().library();
                     final long bookId = book.id;
                     final android.content.Context app = host.getApplicationContext();
                     if (p().book() != null && p().book().id == bookId) p().closeBook();
-                    host.runOperation("Đang xóa sách", "Đang xóa " + name + "…", false, null,
+                    host.runOperation(tr(R.string.book_deleting), tr(R.string.book_deleting_name, name), false, null,
                             op -> {
                                 for (Library.JobRow job : lib.jobs()) {
                                     if (job.bookId == bookId) Downloads.cancel(app, lib, job.id);
@@ -318,7 +323,7 @@ final class BookScreen extends ScreenBase {
                                     activity.show(LIBRARY);
                                 else if (activity.screen == LIBRARY || activity.screen == DOWNLOADS)
                                     activity.show(activity.screen);
-                                Ui.toast(activity, "Đã xóa sách.");
+                                Ui.toast(activity, tr(R.string.book_deleted));
                                 return false;
                             },
                             (activity, error) -> Ui.toast(activity, activity.errorText(error)));
@@ -448,7 +453,7 @@ final class BookScreen extends ScreenBase {
                 created.mark = mark;
                 created.name = name;
                 created.small = small;
-                created.action = Ui.icon(host, R.drawable.download, "Tải chương", Ui.MUTED, 48,
+                created.action = Ui.icon(host, R.drawable.download, tr(R.string.book_download_chapter), Ui.MUTED, 48,
                         v -> {
                             if (created.chapter != null) chapterDownloadMenu(book, created.chapter);
                         });
@@ -480,27 +485,27 @@ final class BookScreen extends ScreenBase {
             Long durationValue = durations.get(chapter.id);
             long duration = durationValue == null ? 0 : durationValue;
             StringBuilder smallText = new StringBuilder();
-            if (!chapterNumber.isEmpty()) smallText.append("Chương ").append(chapterNumber);
+            if (!chapterNumber.isEmpty()) smallText.append(tr(R.string.book_chapter_number, chapterNumber));
             if (duration > 0) {
                 if (smallText.length() > 0) smallText.append(" · ");
                 if (active) {
                     long currentPosition = p() != null && p().chapter() != null && p().chapter().id == chapter.id
                             ? p().chapterPositionMs() : activePosition;
                     long left = Math.max(0, duration - Math.max(0, currentPosition));
-                    smallText.append("còn ").append(spanText(left > 0 ? left : 60000L));
+                    smallText.append(tr(R.string.book_remaining, spanText(left > 0 ? left : 60000L)));
                 } else {
                     smallText.append(spanText(duration));
                 }
             }
             if (active) {
                 if (smallText.length() > 0) smallText.append(" · ");
-                smallText.append("Đang đọc");
+                smallText.append(tr(R.string.book_reading));
             } else if (hasAudio) {
                 if (smallText.length() > 0) smallText.append(" · ");
-                smallText.append("Có âm thanh");
+                smallText.append(tr(R.string.book_has_audio));
             } else if (hasTranslation) {
                 if (smallText.length() > 0) smallText.append(" · ");
-                smallText.append("Đã dịch");
+                smallText.append(tr(R.string.book_translated));
             }
             holder.small.setText(smallText);
             holder.small.setTextColor(active ? Ui.PEACH : Ui.MUTED);
@@ -508,8 +513,8 @@ final class BookScreen extends ScreenBase {
             holder.action.setImageResource(hasAudio ? R.drawable.headphone
                     : hasTranslation ? R.drawable.languages : R.drawable.download);
             holder.action.setColorFilter(hasAudio || hasTranslation ? Ui.PEACH : Ui.MUTED);
-            holder.action.setContentDescription((hasAudio ? "Có âm thanh" : hasTranslation ? "Đã dịch" : "Chưa tải")
-                    + " · Tải " + chapterName);
+            holder.action.setContentDescription((hasAudio ? tr(R.string.book_has_audio) : hasTranslation ? tr(R.string.book_translated) : tr(R.string.book_not_downloaded))
+                    + " · " + tr(R.string.book_download_named, chapterName));
             return convertView;
         }
     }

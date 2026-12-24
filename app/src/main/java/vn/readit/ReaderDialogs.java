@@ -20,6 +20,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.io.IOException;
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
 
 /** Reader, player and bookmark dialogs opened from several screens. */
 final class ReaderDialogs extends ScreenBase {
@@ -33,7 +35,7 @@ final class ReaderDialogs extends ScreenBase {
         if (p() == null || repo() == null) return;
         repo().books(books -> {
             if (!alive()) return;
-            if (books.isEmpty()) { Ui.toast(host, "Hãy nhập một cuốn sách trước."); return; }
+            if (books.isEmpty()) { Ui.toast(host, tr(R.string.dialog_import_first)); return; }
             Playback pb = p();
             if (pb != null && pb.book() != null) {
                 bookmarksDialog(pb.book());
@@ -41,7 +43,7 @@ final class ReaderDialogs extends ScreenBase {
             }
             List<String> names = new ArrayList<>();
             for (Library.BookRow book : books) names.add(book.title);
-            Ui.choose(host, "Dấu trang & ghi chú", names, which -> bookmarksDialog(books.get(which)));
+            Ui.choose(host, tr(R.string.dialog_bookmarks_notes), names, which -> bookmarksDialog(books.get(which)));
         });
     }
 
@@ -125,7 +127,7 @@ final class ReaderDialogs extends ScreenBase {
                 label.setTypeface(Ui.sans(host, selected ? 700 : 520));
                 check.setVisibility(selected ? View.VISIBLE : View.GONE);
                 row.setSelected(selected);
-                row.setContentDescription(name + (selected ? ", đang đọc" : ""));
+                row.setContentDescription(selected ? tr(R.string.dialog_current_chapter, name) : name);
                 final int which = position;
                 row.setOnClickListener(v -> {
                     if (dialog[0] != null) dialog[0].dismiss();
@@ -142,7 +144,7 @@ final class ReaderDialogs extends ScreenBase {
             }
         });
         if (current > 0) list.setSelection(Math.max(0, current - 3));
-        dialog[0] = Ui.listSheet(host, "Mục lục", list);
+        dialog[0] = Ui.listSheet(host, tr(R.string.contents), list);
     }
 
     void speedDialog() {
@@ -209,40 +211,41 @@ final class ReaderDialogs extends ScreenBase {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         barParams.topMargin = Ui.dp(host, 8);
         body.addView(bar, barParams);
-        TextView note = Ui.text(host, "Từ 0,5× đến 2,5× · Bước 0,05×", 12, Ui.MUTED);
+        TextView note = Ui.text(host, tr(R.string.dialog_speed_range), 12, Ui.MUTED);
         note.setGravity(Gravity.CENTER);
         body.addView(note, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView done = Ui.sheetButton(host, "Xong", 0, Ui.STYLE_PRIMARY,
+        TextView done = Ui.sheetButton(host, tr(R.string.done), 0, Ui.STYLE_PRIMARY,
                 v -> { if (ref[0] != null) ref[0].dismiss(); });
         LinearLayout.LayoutParams doneParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         doneParams.topMargin = Ui.dp(host, 16);
         body.addView(done, doneParams);
-        ref[0] = Ui.sheet(host, "Tốc độ đọc", body);
+        ref[0] = Ui.sheet(host, tr(R.string.narration_speed), body);
     }
 
     void sleepDialog() {
         if (p() == null) return;
-        List<String> items = List.of("Tắt", "5 phút", "10 phút", "15 phút", "30 phút",
-                "45 phút", "60 phút", "Hết chương này");
+        int[] presets = {0, 5, 10, 15, 30, 45, 60};
+        List<String> items = new ArrayList<>();
+        items.add(tr(R.string.off));
+        for (int i = 1; i < presets.length; i++) items.add(trCount(R.plurals.dialog_timer_minutes, presets[i]));
+        items.add(tr(R.string.dialog_end_chapter));
         int selected = -1;
         if (p().sleepAtChapterEnd()) selected = 7;
         else {
             int minutes = p().sleepMinutes();
-            int[] presets = {0, 5, 10, 15, 30, 45, 60};
             for (int i = 0; i < presets.length; i++) {
                 if (presets[i] == minutes) { selected = i; break; }
             }
         }
-        Ui.choose(host, "Hẹn giờ tắt", items, selected, which -> {
+        Ui.choose(host, tr(R.string.dialog_sleep_timer), items, selected, which -> {
             if (which == 0) p().setSleepTimer(0);
             else if (which == 7) p().setSleepAtChapterEnd(true);
-            else p().setSleepTimer(new int[]{0, 5, 10, 15, 30, 45, 60}[which]);
+            else p().setSleepTimer(presets[which]);
             host.updatePlayer();
-            if (which == 0) Ui.toast(host, "Đã tắt hẹn giờ.");
-            else if (which == 7) Ui.toast(host, "Hẹn giờ: Hết chương này.");
-            else Ui.toast(host, "Hẹn giờ: " + items.get(which) + ".");
+            if (which == 0) Ui.toast(host, tr(R.string.dialog_timer_off));
+            else Ui.toast(host, tr(R.string.dialog_timer_set, items.get(which)));
         });
     }
 
@@ -294,7 +297,7 @@ final class ReaderDialogs extends ScreenBase {
         List<Library.Bookmark> bookmarks = data.bookmarks;
         if (bookmarks.isEmpty()) {
             TextView empty = Ui.text(host,
-                    "Chưa có dấu trang. Bấm biểu tượng dấu trang khi đang đọc.",
+                    tr(R.string.dialog_no_bookmarks),
                     14, Ui.MUTED);
             empty.setLineSpacing(Ui.dp(host, 3), 1.18f);
             body.addView(empty, new LinearLayout.LayoutParams(
@@ -309,7 +312,7 @@ final class ReaderDialogs extends ScreenBase {
             row.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
             LinearLayout text = Ui.column(host);
             text.setPadding(0, 0, Ui.dp(host, 6), 0);
-            TextView name = Ui.text(host, chapter == null ? "Chương" : chapterDisplay(chapter.title), 15, Ui.TEXT);
+            TextView name = Ui.text(host, chapter == null ? tr(R.string.dialog_chapter) : chapterDisplay(chapter.title), 15, Ui.TEXT);
             name.setTypeface(Ui.sans(host, 600));
             name.setLineSpacing(Ui.dp(host, 2), 1.15f);
             text.addView(name);
@@ -323,26 +326,26 @@ final class ReaderDialogs extends ScreenBase {
                 text.addView(quote);
             }
             TextView detail = Ui.text(host,
-                    (bookmark.note == null || bookmark.note.isEmpty() ? "Dấu trang" : bookmark.note)
-                            + " · đoạn " + (bookmark.passageIndex + 1), 12, Ui.MUTED);
+                    tr(R.string.dialog_bookmark_passage, bookmark.note == null || bookmark.note.isEmpty() ? tr(R.string.bookmark) : bookmark.note,
+                            bookmark.passageIndex + 1), 12, Ui.MUTED);
             detail.setLineSpacing(Ui.dp(host, 2), 1.15f);
             detail.setPadding(0, Ui.dp(host, 3), 0, 0);
             text.addView(detail);
             row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            row.addView(Ui.icon(host, R.drawable.edit, "Sửa ghi chú", Ui.PEACH, 42, v ->
-                    Ui.prompt(host, "Ghi chú", "Ghi chú dấu trang",
+            row.addView(Ui.icon(host, R.drawable.edit, tr(R.string.dialog_edit_note), Ui.PEACH, 42, v ->
+                    Ui.prompt(host, tr(R.string.note), tr(R.string.dialog_bookmark_note),
                             bookmark.note == null ? "" : bookmark.note, true, false, value ->
                                     repo().updateBookmarkNote(bookmark.id, value, saved -> {
                                         if (!alive()) return;
                                         if (ref[0] != null) ref[0].dismiss();
                                         bookmarksDialog(book);
                                     }))));
-            row.addView(Ui.icon(host, R.drawable.trash, "Xóa dấu trang", Ui.RED, 42, v -> {
+            row.addView(Ui.icon(host, R.drawable.trash, tr(R.string.dialog_delete_bookmark), Ui.RED, 42, v -> {
                 repo().deleteBookmark(bookmark.id, deleted -> {
                     if (!alive()) return;
                     if (ref[0] != null) ref[0].dismiss();
                     host.updateBookmarkIcon();
-                    Ui.snackbar(host, "Đã xóa dấu trang.", "Hoàn tác", () -> host.restoreBookmark(bookmark));
+                    Ui.snackbar(host, tr(R.string.dialog_bookmark_deleted), tr(R.string.undo), () -> host.restoreBookmark(bookmark));
                 });
             }));
             row.setFocusable(true);
@@ -362,7 +365,7 @@ final class ReaderDialogs extends ScreenBase {
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(host, 0.5f))));
             }
         }
-        ref[0] = Ui.sheet(host, "Dấu trang & ghi chú", body);
+        ref[0] = Ui.sheet(host, tr(R.string.dialog_bookmarks_notes), body);
     }
 
     String bookmarkExcerpt(BookmarkDialogData data, Library.Bookmark bookmark,

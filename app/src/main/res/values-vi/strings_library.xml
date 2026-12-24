@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Library -->
+    <string name="library_loading">Đang tải thư viện…</string>
+    <string name="library_load_error">Không thể tải thư viện.</string>
+    <string name="library_search">Tìm sách</string>
+    <string name="library_add">Thêm sách</string>
+    <string name="library_empty_title">Kệ sách đang chờ bạn</string>
+    <string name="library_empty_message">Nhập EPUB, TXT, HTML hoặc dán liên kết để bắt đầu đọc.</string>
+    <string name="library_continue">Đọc tiếp</string>
+    <string name="library_continue_button">Đọc tiếp</string>
+    <string name="library_recent_book">Sách gần đây</string>
+    <string name="library_details_of">Chi tiết %1$s</string>
+    <string name="library_no_chapters">Chưa có chương</string>
+    <string name="library_start_reading">Bắt đầu đọc</string>
+    <string name="library_sort_title">Tên sách</string>
+    <string name="library_sort_author">Tác giả</string>
+    <string name="library_sort_recent">Gần đây</string>
+    <string name="library_on_shelf">Trên kệ</string>
+    <string name="library_sort_description">Sắp xếp sách: %1$s</string>
+    <string name="library_listen">Nghe</string>
+    <string name="library_empty">Thư viện đang trống.</string>
+    <string name="library_search_hint">Tên sách hoặc tác giả</string>
+    <string name="library_search_prompt">Nhập tên sách hoặc tác giả để tìm.</string>
+    <string name="library_search_none">Không tìm thấy sách phù hợp.</string>
+    <string name="library_sort">Sắp xếp</string>
+    <string name="library_all_books">Tất cả sách</string>
+    <!-- Book -->
+    <string name="book_loading">Đang tải sách…</string>
+    <string name="book_load_error">Không thể tải sách này.</string>
+    <string name="book_read">Đọc sách</string>
+    <string name="book_download">Tải sách</string>
+    <string name="book_no_chapters">Sách này chưa có chương nào.</string>
+    <string name="book_read_chapter">Đọc chương này</string>
+    <string name="book_listen_chapter">Nghe chương này</string>
+    <string name="book_download_translation">Tải bản dịch chương này</string>
+    <string name="book_download_audiobook">Tải sách nói chương này</string>
+    <string name="book_download_this">Tải sách này</string>
+    <string name="book_download_next">Tải chương tiếp theo</string>
+    <string name="book_fetch_next">Đang tải chương tiếp theo</string>
+    <string name="book_fetch_next_progress">Đang tải chương tiếp theo…</string>
+    <string name="book_no_next">Không có chương tiếp theo.</string>
+    <string name="book_delete_title">Xóa %1$s?</string>
+    <string name="book_delete_message">Sách, bản dịch và âm thanh của sách sẽ bị xóa.</string>
+    <string name="book_deleting">Đang xóa sách</string>
+    <string name="book_deleting_name">Đang xóa %1$s…</string>
+    <string name="book_deleted">Đã xóa sách.</string>
+    <string name="book_download_chapter">Tải chương</string>
+    <string name="book_chapter_number">Chương %1$s</string>
+    <string name="book_remaining">còn %1$s</string>
+    <string name="book_reading">Đang đọc</string>
+    <string name="book_has_audio">Có âm thanh</string>
+    <string name="book_translated">Đã dịch</string>
+    <string name="book_not_downloaded">Chưa tải</string>
+    <string name="book_download_named">Tải %1$s</string>
+    <!-- Downloads -->
+    <string name="download_create">Tạo bản tải</string>
+    <string name="download_offline">Ngoại tuyến</string>
+    <string name="download_all">Tất cả</string>
+    <string name="download_active">Đang tải</string>
+    <string name="download_no_active">Không có bản tải nào đang chạy.</string>
+    <string name="download_on_device">Trên thiết bị</string>
+    <string name="download_empty">Chưa có bản tải nào. Tạo bản tải để đọc ngoại tuyến.</string>
+    <string name="download_storage">Dung lượng</string>
+    <string name="download_calculating">Đang tính…</string>
+    <string name="download_wifi">Wi-Fi</string>
+    <string name="download_any_network">Mạng bất kỳ</string>
+    <string name="download_charging">khi sạc</string>
+    <string name="download_network_charging">Mạng và sạc</string>
+    <string name="download_free">Còn trống %1$s</string>
+    <string name="download_storage_summary">Thư viện đang dùng %1$s · Còn trống %2$s</string>
+    <string name="download_export">Xuất thư viện</string>
+    <string name="download_export_detail">Tạo tệp ZIP sao lưu toàn bộ thư viện</string>
+    <string name="download_import">Nhập bản sao lưu</string>
+    <string name="download_import_detail">Gộp nội dung mới hơn từ tệp ZIP</string>
+    <string name="download_options_detail">Mạng, sạc và tạo bản tải mới</string>
+    <string name="download_deleted_book">Sách đã xóa</string>
+    <string name="download_stopped">Đã dừng</string>
+    <plurals name="download_progress_chapters"><item quantity="other">%2$d/%1$d chương</item></plurals>
+    <plurals name="download_progress_passages"><item quantity="other">%2$d/%1$d đoạn</item></plurals>
+    <string name="download_resume">Tiếp tục tải</string>
+    <string name="download_pause">Tạm dừng tải</string>
+    <string name="download_item">Bản tải</string>
+    <string name="download_cancel_item">Hủy bản tải</string>
+    <string name="download_cancel_title">Hủy bản tải?</string>
+    <string name="download_cancel_message">Nội dung đã tải vẫn được giữ lại.</string>
+    <string name="download_cancel_action">Hủy tải</string>
+    <string name="download_calculating_storage">Đang tính dung lượng…</string>
+    <string name="download_listen_book">Nghe %1$s</string>
+    <string name="download_pause_before_delete">Tạm dừng phát trước khi xóa.</string>
+    <string name="download_delete_audio_title">Xóa âm thanh của %1$s?</string>
+    <string name="download_delete_translation_title">Xóa bản dịch của %1$s?</string>
+    <string name="download_delete_audio_message">Văn bản và bản dịch vẫn giữ. Âm thanh được tạo lại khi nghe.</string>
+    <string name="download_delete_translation_message">Bản dịch, kể cả bản đã sửa, và âm thanh đọc từ đó sẽ bị xóa. Bản gốc vẫn giữ.</string>
+    <string name="download_audio_deleted">Đã xóa âm thanh.</string>
+    <string name="download_translation_deleted">Đã xóa bản dịch.</string>
+</resources>

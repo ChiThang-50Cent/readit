@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reader -->
+    <string name="reader_cancelling">Đang hủy…</string>
+    <string name="reader_checking_model">Đang kiểm tra model</string>
+    <string name="reader_reading_model_link">Đang đọc liên kết model…</string>
+    <string name="reader_checking_model_pack">Đang kiểm tra gói model</string>
+    <string name="reader_reading_zip">Đang đọc tệp ZIP…</string>
+    <string name="reader_cannot_import_zip">Không thể nhập tệp ZIP</string>
+    <string name="reader_installing">Đang cài %1$s</string>
+    <string name="reader_starting">Đang bắt đầu…</string>
+    <string name="reader_install_cancelled">Đã hủy cài đặt.</string>
+    <string name="reader_cannot_install">Không thể cài %1$s</string>
+
+    <!-- Player -->
+    <string name="player_nothing_playing">Chưa có nội dung đang phát.</string>
+    <string name="player_listening">Đang nghe</string>
+    <string name="player_options">Tùy chọn trình phát</string>
+    <string name="player_mark">Đánh dấu</string>
+    <string name="player_voice">Giọng</string>
+    <string name="player_sound">Âm thanh</string>
+    <string name="player_read_along">Đọc cùng giọng kể</string>
+    <string name="player_active">%1$s, đang bật</string>
+    <string name="player_elapsed">Đã phát %1$s</string>
+    <string name="player_total">Tổng thời lượng %1$s</string>
+    <string name="player_mode">Chế độ đọc: %1$s</string>
+    <string name="player_timer">Hẹn giờ</string>
+    <string name="player_end_chapter">Hết chương</string>
+
+    <!-- Import -->
+    <string name="import_reading_file">Đang nhập tệp</string>
+    <string name="import_exporting">Đang xuất</string>
+    <string name="import_importing">Đang nhập</string>
+    <string name="import_writing_archive">Đang ghi tệp lưu trữ…</string>
+    <string name="import_reading_archive">Đang đọc tệp lưu trữ…</string>
+    <plurals name="import_translations_imported"><item quantity="other">%1$d bản dịch đã được nhập.</item></plurals>
+    <string name="import_export_complete">Xuất hoàn tất.</string>
+    <string name="import_complete">Nhập hoàn tất.</string>
+    <string name="import_cannot_export">Không thể xuất thư viện</string>
+    <string name="import_from_web">Từ liên kết web</string>
+    <string name="import_from_file">Từ tệp (EPUB, TXT, HTML)</string>
+    <string name="import_paste">Dán văn bản</string>
+    <string name="import_book">Nhập sách</string>
+    <string name="import_from_link">Nhập từ liên kết</string>
+    <string name="import_action">Nhập</string>
+    <string name="import_http_link">Dán liên kết HTTP hoặc HTTPS.</string>
+    <string name="import_reading_link">Đang nhập liên kết</string>
+    <string name="import_title">Tiêu đề</string>
+    <string name="import_paste_story">Dán văn bản truyện</string>
+    <string name="import_paste_first">Hãy dán văn bản trước.</string>
+    <string name="import_pasted_title">Văn bản đã dán</string>
+    <string name="import_reading_text">Đang nhập văn bản</string>
+    <string name="import_wait">Vui lòng chờ…</string>
+    <string name="import_cancelled">Đã hủy nhập.</string>
+    <string name="import_cannot_import">Không thể nhập</string>
+</resources>

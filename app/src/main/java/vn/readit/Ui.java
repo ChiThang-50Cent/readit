@@ -535,19 +535,19 @@ final class Ui {
     static String duration(long millis) {
         long seconds = Math.max(0, millis) / 1000;
         long hours = seconds / 3600, minutes = (seconds % 3600) / 60;
-        if (hours > 0) return String.format(Locale.ROOT, "%d giờ %d phút", hours, minutes);
-        if (minutes > 0) return String.format(Locale.ROOT, "%d phút", minutes);
-        return "Chưa đến một phút";
+        if (hours > 0) return Strings.tr(R.string.hours_minutes, hours, minutes);
+        if (minutes > 0) return Strings.tr(R.string.minutes, minutes);
+        return Strings.tr(R.string.under_a_minute);
     }
 
     static String size(long bytes) {
-        if (bytes >= 1024L * 1024 * 1024) return String.format(Locale.ROOT, "%.2f GB", bytes / 1073741824.0);
-        if (bytes >= 1024L * 1024) return String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0);
-        return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0);
+        if (bytes >= 1024L * 1024 * 1024) return String.format(Strings.locale(), "%.2f GB", bytes / 1073741824.0);
+        if (bytes >= 1024L * 1024) return String.format(Strings.locale(), "%.1f MB", bytes / 1048576.0);
+        return String.format(Strings.locale(), "%.0f KB", bytes / 1024.0);
     }
 
     static String money(double value) {
-        return String.format(Locale.ROOT, "$%.4f", value);
+        return String.format(Strings.locale(), "$%.4f", value);
     }
 
     static String speed(float value) {
@@ -636,7 +636,7 @@ final class Ui {
         CoverArt art = new CoverArt(frame.getContext(), title, author);
         frame.addView(art, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        frame.setContentDescription("Bìa sách " + title);
+        frame.setContentDescription(Strings.tr(R.string.book_cover, title));
     }
 
     private static void loadCover(final FrameLayout frame, final File file, final String key,
@@ -689,7 +689,7 @@ final class Ui {
             this.title = title;
             this.author = author;
             this.variant = Math.abs((title == null ? "" : title).hashCode()) % 4;
-            setContentDescription("Bìa sách " + title);
+            setContentDescription(Strings.tr(R.string.book_cover, title));
             int[] palette = PALETTES[variant];
             skyShader = new LinearGradient(0, 0, 0, 230f * 0.67f, new int[]{palette[0], palette[1]},
                     new float[]{0f, 1f}, Shader.TileMode.CLAMP);
@@ -1149,7 +1149,7 @@ final class Ui {
         headingParams.rightMargin = dp(activity, 6);
         header.addView(heading, headingParams);
         if (closeButton) {
-            ImageButton close = icon(activity, R.drawable.close, "Đóng", TEXT, 48,
+            ImageButton close = icon(activity, R.drawable.close, Strings.tr(R.string.close), TEXT, 48,
                     v -> { if (ref[0] != null) ref[0].dismiss(); });
             header.addView(close);
         }
@@ -1303,7 +1303,7 @@ final class Ui {
                 body.addView(header);
             }
             if (items.isEmpty() && groups.size() == 1) {
-                TextView empty = text(activity, "Không có mục nào.", 14, MUTED);
+                TextView empty = text(activity, Strings.tr(R.string.menu_empty), 14, MUTED);
                 empty.setPadding(0, dp(activity, 8), 0, dp(activity, 8));
                 body.addView(empty);
             }
@@ -1349,13 +1349,7 @@ final class Ui {
     }
 
     static AlertDialog confirm(Activity activity, String title, String message, String positive,
-                               Runnable done) {
-        boolean destructive = isDestructive(positive);
-        return confirmSheet(activity, title, message, positive, destructive, done);
-    }
-
-    static AlertDialog confirmSheet(Activity activity, String title, String message, String positive,
-                                    boolean danger, Runnable done) {
+                               boolean danger, Runnable done) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = column(activity);
         if (message != null && !message.isEmpty()) {
@@ -1367,11 +1361,11 @@ final class Ui {
         }
         LinearLayout actions = row(activity);
         actions.setPadding(0, dp(activity, 18), 0, 0);
-        TextView cancel = sheetButton(activity, "Hủy", 0, STYLE_SUB, v -> {
+        TextView cancel = sheetButton(activity, Strings.tr(R.string.cancel), 0, STYLE_SUB, v -> {
             if (ref[0] != null) ref[0].dismiss();
         });
         actions.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView accept = sheetButton(activity, positive == null || positive.isEmpty() ? "Đồng ý" : positive,
+        TextView accept = sheetButton(activity, positive == null || positive.isEmpty() ? Strings.tr(R.string.ok) : positive,
                 0, danger ? STYLE_DANGER : STYLE_PRIMARY, v -> {
                     if (ref[0] != null) ref[0].dismiss();
                     if (done != null) done.run();
@@ -1386,11 +1380,13 @@ final class Ui {
         return ref[0];
     }
 
+    /** Menu items shown in red. */
+    private static final int[] DESTRUCTIVE = {R.string.delete_book, R.string.delete_audio,
+            R.string.delete_translation, R.string.remove_model};
+
     private static boolean isDestructive(String label) {
-        if (label == null) return false;
-        String value = label.toLowerCase(Locale.ROOT);
-        return value.contains("remove") || value.contains("delete") || value.contains("erase")
-                || value.contains("xóa") || value.contains("xoá") || value.contains("gỡ");
+        for (int id : DESTRUCTIVE) if (Strings.tr(id).equals(label)) return true;
+        return false;
     }
 
     static AlertDialog prompt(Activity activity, String title, String hint, String initial, boolean multiline,
@@ -1402,7 +1398,7 @@ final class Ui {
     static AlertDialog prompt(Activity activity, String title, String hint, String initial, boolean multiline,
                               boolean password, java.util.function.Predicate<String> validator,
                               String invalidMessage, Consumer<String> done) {
-        return promptAction(activity, title, hint, initial, multiline, password, "Lưu",
+        return promptAction(activity, title, hint, initial, multiline, password, Strings.tr(R.string.save),
                 validator, invalidMessage, done);
     }
 
@@ -1466,16 +1462,16 @@ final class Ui {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout actions = row(activity);
         actions.setPadding(0, dp(activity, 18), 0, 0);
-        TextView cancel = sheetButton(activity, "Hủy", 0, STYLE_SUB, v -> {
+        TextView cancel = sheetButton(activity, Strings.tr(R.string.cancel), 0, STYLE_SUB, v -> {
             if (ref[0] != null) ref[0].dismiss();
         });
         actions.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView accept = sheetButton(activity, actionLabel == null || actionLabel.isEmpty() ? "Lưu" : actionLabel,
+        TextView accept = sheetButton(activity, actionLabel == null || actionLabel.isEmpty() ? Strings.tr(R.string.save) : actionLabel,
                 0, STYLE_PRIMARY, v -> {
             String value = field.getText().toString().trim();
             if (validator != null && !validator.test(value)) {
                 field.setError(invalidMessage == null || invalidMessage.isEmpty()
-                        ? "Giá trị không hợp lệ." : invalidMessage);
+                        ? Strings.tr(R.string.invalid_value) : invalidMessage);
                 field.requestFocus();
                 return;
             }

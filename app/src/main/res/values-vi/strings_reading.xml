@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reader screen -->
+    <string name="reading_options">Tùy chọn đọc</string>
+    <string name="reading_mark">Đánh dấu</string>
+    <string name="reading_follow">Theo dòng đọc</string>
+    <string name="reading_return_sentence">Quay lại câu đang đọc</string>
+    <string name="reading_speed_value">Tốc độ đọc %1$s</string>
+    <string name="reading_open_player">Mở trình phát</string>
+    <string name="reading_translate_chapter">Dịch chương này</string>
+    <string name="reading_translating_chapter">Đang dịch chương này…</string>
+    <plurals name="reading_untranslated"><item quantity="other">Chương này chưa dịch · %1$d đoạn · ~%2$s</item></plurals>
+    <string name="reading_previous_chapter">Chương trước</string>
+    <string name="reading_next_chapter">Chương sau</string>
+    <string name="reading_end_chapter">Hết chương</string>
+    <string name="reading_end_book">Hết sách</string>
+    <string name="reading_next_download">Chương sau sẽ được tải về.</string>
+    <string name="reading_next_title">Tiếp theo: %1$s</string>
+    <string name="reading_last_chapter">Bạn đã đọc đến chương cuối.</string>
+    <string name="reading_book_page">Về trang sách</string>
+    <string name="reading_retry">Thử lại</string>
+    <string name="reading_retry_passage">Thử lại đoạn %1$d</string>
+    <string name="reading_error">Lỗi %1$s</string>
+    <string name="reading_mode_description">%1$s chế độ đọc</string>
+    <string name="reading_mode_selected">%1$s chế độ đọc, đã chọn</string>
+    <string name="reading_open_player_voice">Mở trình phát, giọng đọc %1$s</string>
+    <string name="reading_timer_value">Hẹn giờ: %1$s</string>
+    <string name="reading_navigation">Điều hướng</string>
+    <string name="reading_listen">Nghe</string>
+    <string name="reading_display">Hiển thị</string>
+    <string name="reading_this_book">Sách này</string>
+    <string name="reading_open_reader">Mở trang đọc</string>
+    <string name="reading_translation_mode">Chế độ dịch</string>
+    <string name="reading_exit_fullscreen">Thoát toàn màn hình</string>
+    <string name="reading_fullscreen">Toàn màn hình</string>
+    <string name="reading_name_pronunciation">Cách đọc tên riêng</string>
+    <string name="reading_listening">Đang nghe</string>
+    <string name="reading_reading">Đang đọc</string>
+    <string name="reading_original">Nguyên bản</string>
+    <string name="reading_play_from">Phát từ đây</string>
+    <string name="reading_add_bookmark">Thêm dấu trang</string>
+    <string name="reading_add_note">Thêm ghi chú</string>
+    <string name="reading_copy_passage">Sao chép đoạn văn</string>
+    <string name="reading_retranslate">Dịch lại đoạn này</string>
+    <string name="reading_edit_translation">Sửa bản dịch</string>
+    <string name="reading_regenerate_audio">Tạo lại âm thanh đoạn này</string>
+    <string name="reading_passage_number">Đoạn %1$d</string>
+    <string name="reading_target_passage">%1$s cho đoạn này</string>
+    <string name="reading_translation_empty">Bản dịch không được để trống.</string>
+    <string name="reading_note_saved">Đã lưu ghi chú.</string>
+    <string name="reading_bookmark_added">Đã thêm dấu trang.</string>
+    <string name="reading_bookmark_removed">Đã bỏ dấu trang.</string>
+    <string name="reading_remove_bookmark">Bỏ dấu trang</string>
+    <string name="reading_passage">Đoạn văn</string>
+    <string name="reading_passage_copied">Đã sao chép đoạn văn.</string>
+    <!-- Reader dialogs -->
+    <string name="dialog_import_first">Hãy nhập một cuốn sách trước.</string>
+    <string name="dialog_bookmarks_notes">Dấu trang &amp; ghi chú</string>
+    <string name="dialog_current_chapter">%1$s, đang đọc</string>
+    <string name="dialog_speed_range">Từ 0,5× đến 2,5× · Bước 0,05×</string>
+    <plurals name="dialog_timer_minutes"><item quantity="other">%1$d phút</item></plurals>
+    <string name="dialog_end_chapter">Hết chương này</string>
+    <string name="dialog_sleep_timer">Hẹn giờ tắt</string>
+    <string name="dialog_timer_off">Đã tắt hẹn giờ.</string>
+    <string name="dialog_timer_set">Hẹn giờ: %1$s.</string>
+    <string name="dialog_no_bookmarks">Chưa có dấu trang. Bấm biểu tượng dấu trang khi đang đọc.</string>
+    <string name="dialog_chapter">Chương</string>
+    <string name="dialog_bookmark_passage">%1$s · đoạn %2$d</string>
+    <string name="dialog_edit_note">Sửa ghi chú</string>
+    <string name="dialog_bookmark_note">Ghi chú dấu trang</string>
+    <string name="dialog_delete_bookmark">Xóa dấu trang</string>
+    <string name="dialog_bookmark_deleted">Đã xóa dấu trang.</string>
+</resources>

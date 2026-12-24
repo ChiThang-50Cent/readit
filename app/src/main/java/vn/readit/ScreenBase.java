@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -58,10 +60,10 @@ abstract class ScreenBase {
     static String bookAuthorLine(Library.BookRow book) { return ReaderFormat.bookAuthorLine(book); }
     static String spanText(long millis) { return ReaderFormat.spanText(millis); }
     int toDp(int px) { return ReaderFormat.toDp(px, host.getResources().getDisplayMetrics().density); }
-    static String viLanguage(String code) { return ReaderFormat.viLanguage(code); }
-    static String viModeName(String mode, String targetLang) { return ReaderFormat.viModeName(mode, targetLang); }
-    static String viRegister(String register) { return ReaderFormat.viRegister(register); }
-    static String viPackKind(String kind) { return ReaderFormat.viPackKind(kind); }
+    static String languageName(String code) { return ReaderFormat.languageName(code); }
+    static String modeName(String mode, String targetLang) { return ReaderFormat.modeName(mode, targetLang); }
+    static String registerName(String register) { return ReaderFormat.registerName(register); }
+    static String packKind(String kind) { return ReaderFormat.packKind(kind); }
     static String breakable(String value) { return ReaderFormat.breakable(value); }
     static String speedText(float value) { return ReaderFormat.speedText(value); }
     static String themeLabel(int theme) { return ReaderFormat.themeLabel(theme); }
@@ -410,7 +412,7 @@ abstract class ScreenBase {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(Ui.BG);
         bar.setMinimumHeight(Ui.dp(host, 56));
-        bar.addView(Ui.icon(host, R.drawable.arrow, "Quay lại", Ui.TEXT, 48, v -> sheetBack()));
+        bar.addView(Ui.icon(host, R.drawable.arrow, tr(R.string.back), Ui.TEXT, 48, v -> sheetBack()));
         TextView heading = Ui.text(host, title, 17, Ui.TEXT);
         heading.setTypeface(Ui.sans(host, 700));
         heading.setGravity(Gravity.CENTER);
@@ -427,7 +429,7 @@ abstract class ScreenBase {
             button.setOnClickListener(v -> actionClick.run());
             bar.addView(button);
         } else if (info != null) {
-            bar.addView(Ui.icon(host, R.drawable.info, "Giải thích", Ui.MUTED, 48, v -> infoSheet(title, info)));
+            bar.addView(Ui.icon(host, R.drawable.info, tr(R.string.common_explain), Ui.MUTED, 48, v -> infoSheet(title, info)));
         } else {
             View blank = new View(host);
             bar.addView(blank, new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48)));
@@ -460,7 +462,7 @@ abstract class ScreenBase {
         layout.setClickable(true);
         layout.setFocusable(true);
         layout.setBackground(Ui.rippleOval(host, Color.TRANSPARENT));
-        layout.setContentDescription((forward ? "Tiến " : "Lùi ") + seconds + " giây");
+        layout.setContentDescription(tr(forward ? R.string.skip_forward : R.string.skip_back, seconds));
         layout.setOnClickListener(v -> action.run());
         layout.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48)));
         return layout;
@@ -468,19 +470,18 @@ abstract class ScreenBase {
 
     String voiceLabel(String id) {
         Playback pb = p();
-        if (pb == null) return "Chưa chọn";
+        if (pb == null) return tr(R.string.not_selected);
         String name = pb.voiceName(id);
-        if (name == null || name.isEmpty() || "No narrator".equals(name)) return "Chưa chọn";
-        return name;
+        return name == null || name.isEmpty() ? tr(R.string.not_selected) : name;
     }
 
     void addAutoRetrySetting(LinearLayout page) {
-        addSwitch(page, "Tự thử lại khi dịch lỗi", "settings", "autoRetryTranslation");
-        sheetNote(page, "Mọi sách · tối đa 2 lần, mỗi lần đều tính phí.");
+        addSwitch(page, tr(R.string.common_auto_retry), "settings", "autoRetryTranslation");
+        sheetNote(page, tr(R.string.common_auto_retry_note));
     }
 
     void addAutoFollowSetting(LinearLayout page) {
-        addSwitch(page, "Cuộn theo giọng đọc", "ui", "autoFollow");
+        addSwitch(page, tr(R.string.common_auto_follow), "ui", "autoFollow");
     }
 
     void addSwitch(LinearLayout page, String label, String store, String key) {

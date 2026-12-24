@@ -2,9 +2,10 @@
 
 All user-visible failures are mapped to one of these stable, raw codes. Raw provider
 bodies, exception text, prompts and API keys are never stored in the translations table or
-shown in a user message. Vietnamese UI copy is intentionally short and actionable.
+shown in a user message. UI copy is intentionally short and actionable.
 
-`ErrorCodes` (package `vn.readit`) owns the mapping and the minimal message for each code.
+`ErrorCodes` (package `vn.readit`) owns the mapping. The minimal message for each code is the
+string resource `error_e101`, … in the app language.
 
 | Mã | Ý nghĩa |
 | --- | --- |
@@ -38,8 +39,8 @@ Trong **Cài đặt → Đọc**, có thể tắt **Tự thử lại khi dịch 
   (for example `"E101"`), unwrapping causes. Exceptions may implement
   `ErrorCodes.Coded` (`String errorCode()`) to classify themselves; `Gemini.Failure` and
   `Translator.PassagesException` do.
-- `static String ErrorCodes.message(String code)` — minimal Vietnamese user message for a
-  code; unknown/null codes map to `E999`.
+- `static String ErrorCodes.message(String code)` — minimal user message for a code in the app
+  language; unknown/null codes map to `E999`. `messageId(code)` returns its string resource.
 - `static String ErrorCodes.message(Throwable e)` — minimal message for a failure.
 - `static String ErrorCodes.translation(Library.Translation row)` — returns `null` when the
   row has no error, its stored code for a new `failed` row, and `E108` for legacy
@@ -52,7 +53,7 @@ Trong **Cài đặt → Đọc**, có thể tắt **Tự thử lại khi dịch 
   `new ErrorCodes.Failure(code, ErrorCodes.message(code))` for a stable classified failure.
 - Reader/playback UI should display `ErrorCodes.message(code)` (or
   `ErrorCodes.translationMessage(row)`), never a raw provider response or exception body.
-  Downloads store `ErrorCodes.message(e)` as the job failure detail.
+  Downloads store `ErrorCodes.code(e)` as the job failure detail; `Downloads.detailText` shows it.
 
 ## Translation persistence and retry rules
 

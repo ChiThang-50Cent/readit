@@ -43,18 +43,31 @@ public final class ReaderFormatTest {
         equals("Giấy", ReaderFormat.themeLabel(3), "sepia theme");
         equals("Đêm", ReaderFormat.themeLabel(0), "dark theme");
 
-        equals("Tiếng Nhật", ReaderFormat.viLanguage("ja"), "language label");
-        equals("Tự nhận diện", ReaderFormat.viLanguage("auto"), "auto language");
-        equals("Gốc", ReaderFormat.viModeName("original", "vi"), "original mode");
-        equals("Song ngữ", ReaderFormat.viModeName("bilingual", "vi"), "bilingual mode");
-        equals("Tiếng Anh", ReaderFormat.viModeName("vietnamese", "en"), "target language mode");
-        equals("Trang trọng", ReaderFormat.viRegister("formal"), "register label");
-        equals("Bộ máy", ReaderFormat.viPackKind("engine"), "pack kind");
-        equals("Gói giọng", ReaderFormat.viPackKind("voice"), "voice pack kind");
+        equals("Tiếng Nhật", ReaderFormat.languageName("ja"), "language label");
+        equals("Tự nhận diện", ReaderFormat.languageName("auto"), "auto language");
+        equals("Gốc", ReaderFormat.modeName("original", "vi"), "original mode");
+        equals("Song ngữ", ReaderFormat.modeName("bilingual", "vi"), "bilingual mode");
+        equals("Tiếng Anh", ReaderFormat.modeName("vietnamese", "en"), "target language mode");
+        equals("Trang trọng", ReaderFormat.registerName("formal"), "register label");
+        equals("Bộ máy", ReaderFormat.packKind("engine"), "pack kind");
+        equals("Gói giọng", ReaderFormat.packKind("voice"), "voice pack kind");
 
         equals("1×", ReaderFormat.speedText(1f), "integer speed");
         equals("0,75×", ReaderFormat.speedText(0.75f), "fractional speed");
         equals("1,15×", ReaderFormat.speedText(1.15f), "two-digit speed");
+
+        equals("Nữ · Nam · Phong cách tin tức", ReaderFormat.voiceDescription("Nữ · Nam · Phong cách tin tức"),
+                "Vietnamese voice description");
+
+        Strings.use("en");
+        equals("0.75×", ReaderFormat.speedText(0.75f), "English decimal point");
+        equals("1 hr 30 min", ReaderFormat.spanText(90 * 60_000), "English duration");
+        equals("Bilingual", ReaderFormat.modeName("bilingual", "vi"), "English mode");
+        equals("Japanese", ReaderFormat.languageName("ja"), "English language label");
+        equals("Male · Southern · Storytelling style", ReaderFormat.voiceDescription("Nam · Nam · Phong cách kể chuyện"),
+                "English voice description");
+        equals("Male · Northern · Khác", ReaderFormat.voiceDescription("Nam · Bắc · Khác"), "unknown voice style");
+        equals("Nam trầm", ReaderFormat.voiceDescription("Nam trầm"), "free-form voice description");
         equals("pack", ReaderFormat.packOf("pack/preset"), "pack prefix");
         equals("", ReaderFormat.packOf(null), "null voice pack");
         equals("next:1", ReaderFormat.scopeValue(0), "one chapter scope");

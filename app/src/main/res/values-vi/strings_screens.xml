@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings -->
+    <string name="settings_loading">Đang tải cài đặt…</string>
+    <string name="settings_load_failed">Không thể tải cài đặt.</string>
+    <string name="settings_current_book">Sách đang đọc</string>
+    <string name="settings_pronunciation">Phát âm</string>
+    <string name="settings_none">Không có</string>
+    <string name="settings_not_yet">Chưa có</string>
+    <string name="settings_all_book">Tất cả cài đặt sách</string>
+    <string name="settings_listening">Nghe sách</string>
+    <string name="settings_speed">Tốc độ</string>
+    <plurals name="settings_music_tracks"><item quantity="other">%1$d bản nhạc</item></plurals>
+    <string name="settings_reading">Đọc</string>
+    <string name="settings_data">Dữ liệu</string>
+    <string name="settings_connected">Đã kết nối</string>
+    <string name="settings_unset">Chưa đặt</string>
+    <string name="settings_about">Giới thiệu</string>
+    <string name="settings_about_readit">Về ReadIt</string>
+    <string name="settings_licenses">Phông chữ, biểu tượng &amp; giấy phép</string>
+    <!-- Shared screen text -->
+    <string name="common_explain">Giải thích</string>
+    <string name="common_auto_retry">Tự thử lại khi dịch lỗi</string>
+    <string name="common_auto_retry_note">Mọi sách · tối đa 2 lần, mỗi lần đều tính phí.</string>
+    <string name="common_auto_follow">Cuộn theo giọng đọc</string>
+    <string name="common_lower_music">Giảm âm nền khi đọc</string>
+    <string name="common_music_credits">Nhạc nền có sẵn (đã chuyển đổi định dạng và điều chỉnh âm lượng):</string>
+    <string name="common_automatic">Tự động</string>
+    <string name="common_import_preview">Nhập sách để xem trước chữ tại đây.</string>
+    <string name="common_no_book_preview">Chưa có sách để xem trước.</string>
+    <string name="common_no_content_preview">Sách này chưa có nội dung để xem trước.</string>
+    <string name="common_estimate_free">Miễn phí.</string>
+    <string name="common_estimate_same">Không cần dịch · miễn phí.</string>
+    <string name="common_estimate_same_audio">Không cần dịch · miễn phí · ~%1$s · %2$s âm thanh.</string>
+    <string name="common_estimate_cost">Ước tính ~%1$s phí Gemini.</string>
+    <string name="common_estimate_cost_audio">Ước tính ~%1$s phí Gemini · ~%2$s · %3$s âm thanh.</string>
+    <!-- Voice models -->
+    <string name="model_import_link">Nhập model từ liên kết</string>
+    <string name="model_link_hint">https://…/manifest.json hoặc tệp .zip</string>
+    <string name="model_https_required">Hãy dán liên kết HTTPS.</string>
+    <string name="model_remove_message">Giải phóng %1$s. Âm thanh đã tải vẫn còn; muốn đọc lại bằng giọng này phải cài lại model.</string>
+    <string name="model_remove_title">Gỡ model %1$s?</string>
+    <string name="model_error">Đã xảy ra lỗi.</string>
+    <string name="model_install">Cài model</string>
+    <string name="model_install_third_party">Cài gói bên thứ ba?</string>
+    <string name="model_install_title">Cài %1$s?</string>
+    <string name="model_third_party_note">Gói bên thứ ba — không nằm trong danh mục chính thức.</string>
+    <string name="model_name">Tên: %1$s</string>
+    <string name="model_id">Mã: %1$s</string>
+    <string name="model_version">Phiên bản: %1$s</string>
+    <string name="model_size">Dung lượng: %1$s</string>
+    <string name="model_license">Giấy phép: %1$s</string>
+    <string name="model_download_host">Máy chủ tải: %1$s</string>
+    <string name="model_local_zip">tệp ZIP trên máy</string>
+    <string name="model_third_party_warning">Chỉ cài nếu bạn tin nguồn gói này. Gói bên thứ ba không thể dùng mã của danh mục chính thức.</string>
+    <!-- Backup export -->
+    <string name="backup_global_pronunciation">Phát âm dùng chung</string>
+    <string name="backup_book_label">Sách \"%1$s\"</string>
+    <string name="backup_glossary_label">%1$s, thuật ngữ</string>
+    <string name="backup_pronunciation_label">%1$s, phát âm tên riêng</string>
+    <string name="backup_chapter_label">%1$s, chương \"%2$s\" (%3$d)</string>
+    <string name="backup_translation_label">%1$s, bản dịch chương %2$d, đoạn %3$d</string>
+    <string name="backup_field_too_long">%1$s: trường \"%2$s\" dài hơn %3$d ký tự nên không thể sao lưu. Hãy rút gọn hoặc xoá mục này rồi xuất lại.</string>
+    <string name="backup_settings_too_long">%1$s: cài đặt dài hơn %2$d ký tự nên không thể sao lưu.</string>
+    <string name="backup_chapter_read_error">Không đọc được chương \"%1$s\" của sách \"%2$s\". Hãy mở lại hoặc xoá chương này rồi xuất lại.</string>
+    <string name="backup_chapter_too_long">Chương \"%1$s\" của sách \"%2$s\" dài hơn %3$d ký tự nên không thể sao lưu. Hãy chia nhỏ hoặc xoá chương này rồi xuất lại.</string>
+    <string name="backup_translation_too_long">Bản dịch của chương \"%1$s\" trong sách \"%2$s\" dài hơn %3$d ký tự nên không thể sao lưu. Hãy dịch lại chương này rồi xuất lại.</string>
+</resources>

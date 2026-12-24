@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings -->
+    <string name="settings_loading">Loading settings…</string>
+    <string name="settings_load_failed">Could not load settings.</string>
+    <string name="settings_current_book">Current book</string>
+    <string name="settings_pronunciation">Pronunciation</string>
+    <string name="settings_none">None</string>
+    <string name="settings_not_yet">None yet</string>
+    <string name="settings_all_book">All book settings</string>
+    <string name="settings_listening">Listening</string>
+    <string name="settings_speed">Speed</string>
+    <plurals name="settings_music_tracks"><item quantity="one">%1$d track</item><item quantity="other">%1$d tracks</item></plurals>
+    <string name="settings_reading">Reading</string>
+    <string name="settings_data">Data</string>
+    <string name="settings_connected">Connected</string>
+    <string name="settings_unset">Not set</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_readit">About ReadIt</string>
+    <string name="settings_licenses">Fonts, icons &amp; licenses</string>
+    <!-- Shared screen text -->
+    <string name="common_explain">Explain</string>
+    <string name="common_auto_retry">Retry failed translations automatically</string>
+    <string name="common_auto_retry_note">All books · up to 2 retries, each charged.</string>
+    <string name="common_auto_follow">Follow narration</string>
+    <string name="common_lower_music">Lower music while narrating</string>
+    <string name="common_music_credits">Bundled background music (format converted and volume adjusted):</string>
+    <string name="common_automatic">Automatic</string>
+    <string name="common_import_preview">Import a book to preview text here.</string>
+    <string name="common_no_book_preview">No book to preview yet.</string>
+    <string name="common_no_content_preview">This book has no content to preview.</string>
+    <string name="common_estimate_free">Free.</string>
+    <string name="common_estimate_same">No translation needed · free.</string>
+    <string name="common_estimate_same_audio">No translation needed · free · ~%1$s · %2$s audio.</string>
+    <string name="common_estimate_cost">Estimated Gemini cost ~%1$s.</string>
+    <string name="common_estimate_cost_audio">Estimated Gemini cost ~%1$s · ~%2$s · %3$s audio.</string>
+    <!-- Voice models -->
+    <string name="model_import_link">Import model from link</string>
+    <string name="model_link_hint">https://…/manifest.json or .zip file</string>
+    <string name="model_https_required">Paste an HTTPS link.</string>
+    <string name="model_remove_message">Free %1$s. Downloaded audio remains; reinstall the model to narrate with this voice again.</string>
+    <string name="model_remove_title">Remove model %1$s?</string>
+    <string name="model_error">An error occurred.</string>
+    <string name="model_install">Install model</string>
+    <string name="model_install_third_party">Install third-party pack?</string>
+    <string name="model_install_title">Install %1$s?</string>
+    <string name="model_third_party_note">Third-party pack — not in the official catalog.</string>
+    <string name="model_name">Name: %1$s</string>
+    <string name="model_id">ID: %1$s</string>
+    <string name="model_version">Version: %1$s</string>
+    <string name="model_size">Size: %1$s</string>
+    <string name="model_license">License: %1$s</string>
+    <string name="model_download_host">Download host: %1$s</string>
+    <string name="model_local_zip">local ZIP file</string>
+    <string name="model_third_party_warning">Install only if you trust this pack’s source. Third-party packs cannot use official catalog IDs.</string>
+    <!-- Backup export -->
+    <string name="backup_global_pronunciation">Shared pronunciation</string>
+    <string name="backup_book_label">Book \"%1$s\"</string>
+    <string name="backup_glossary_label">%1$s, glossary</string>
+    <string name="backup_pronunciation_label">%1$s, name pronunciation</string>
+    <string name="backup_chapter_label">%1$s, chapter \"%2$s\" (%3$d)</string>
+    <string name="backup_translation_label">%1$s, translation of chapter %2$d, passage %3$d</string>
+    <string name="backup_field_too_long">%1$s: field \"%2$s\" exceeds %3$d characters and cannot be backed up. Shorten or delete this item and export again.</string>
+    <string name="backup_settings_too_long">%1$s: settings exceed %2$d characters and cannot be backed up.</string>
+    <string name="backup_chapter_read_error">Could not read chapter \"%1$s\" of book \"%2$s\". Open it again or delete the chapter and export again.</string>
+    <string name="backup_chapter_too_long">Chapter \"%1$s\" of book \"%2$s\" exceeds %3$d characters and cannot be backed up. Split or delete the chapter and export again.</string>
+    <string name="backup_translation_too_long">The translation of chapter \"%1$s\" in book \"%2$s\" exceeds %3$d characters and cannot be backed up. Translate the chapter again and export again.</string>
+</resources>

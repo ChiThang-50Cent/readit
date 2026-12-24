@@ -1,5 +1,8 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
+
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
@@ -52,7 +55,7 @@ final class ReaderImport extends ScreenBase {
 
     void importFile(final Uri uri) {
         final android.content.Context app = host.getApplicationContext();
-        host.runWhenConnected(() -> runImport("Đang nhập tệp",
+        host.runWhenConnected(() -> runImport(tr(R.string.import_reading_file),
                 (lib, op) -> Importer.file(lib, app, uri, null), false));
     }
 
@@ -75,8 +78,8 @@ final class ReaderImport extends ScreenBase {
         if (p() == null || p().library() == null) return;
         final Library lib = p().library();
         final android.content.Context app = host.getApplicationContext();
-        host.runOperation(export ? "Đang xuất" : "Đang nhập",
-                export ? "Đang ghi tệp lưu trữ…" : "Đang đọc tệp lưu trữ…", false, null,
+        host.runOperation(export ? tr(R.string.import_exporting) : tr(R.string.import_importing),
+                export ? tr(R.string.import_writing_archive) : tr(R.string.import_reading_archive), false, null,
                 op -> {
                     if (export) {
                         Transfer.export(app, lib, uri);
@@ -85,21 +88,21 @@ final class ReaderImport extends ScreenBase {
                     return Transfer.importZip(app, lib, uri);
                 },
                 (activity, result, op) -> {
-                    if (!export) Ui.toast(activity, (Integer) result + " bản dịch đã được nhập.");
-                    Ui.toast(activity, export ? "Xuất hoàn tất." : "Nhập hoàn tất.");
+                    if (!export) Ui.toast(activity, trCount(R.plurals.import_translations_imported, (Integer) result));
+                    Ui.toast(activity, export ? tr(R.string.import_export_complete) : tr(R.string.import_complete));
                     activity.show(SETTINGS);
                     return false;
                 },
                 (activity, error) -> {
                     if (error instanceof BackupFormat.ExportError)
-                        Models.showError(activity, "Không thể xuất thư viện", error.getMessage());
+                        Models.showError(activity, tr(R.string.import_cannot_export), error.getMessage());
                     else Ui.toast(activity, activity.errorText(error));
                 });
     }
 
     void importMenu() {
-        List<String> items = List.of("Từ liên kết web", "Từ tệp (EPUB, TXT, HTML)", "Dán văn bản");
-        Ui.choose(host, "Nhập sách", items, which -> {
+        List<String> items = List.of(tr(R.string.import_from_web), tr(R.string.import_from_file), tr(R.string.import_paste));
+        Ui.choose(host, tr(R.string.import_book), items, which -> {
             if (which == 0) importLink(null);
             else if (which == 1) pickImportFile();
             else importPaste();
@@ -107,9 +110,9 @@ final class ReaderImport extends ScreenBase {
     }
 
     void importLink(String prefill) {
-        Ui.promptAction(host, "Nhập từ liên kết", "https://…", prefill, false, false, "Nhập",
-                value -> value.matches("(?i)https?://\\S+"), "Dán liên kết HTTP hoặc HTTPS.",
-                value -> runImport("Đang nhập liên kết", (lib, op) -> Importer.url(lib, value,
+        Ui.promptAction(host, tr(R.string.import_from_link), "https://…", prefill, false, false, tr(R.string.import_action),
+                value -> value.matches("(?i)https?://\\S+"), tr(R.string.import_http_link),
+                value -> runImport(tr(R.string.import_reading_link), (lib, op) -> Importer.url(lib, value,
                         (done, total, detail) -> Reader.postOperationProgress(op, activity -> {
                             if (detail != null) Ui.toast(activity, detail);
                         }), op.cancelled::get), true));
@@ -129,8 +132,8 @@ final class ReaderImport extends ScreenBase {
     void importPaste(String initialTitle, String initialText) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(host);
-        EditText title = Ui.sheetField(host, "Tiêu đề", initialTitle == null ? "" : initialTitle);
-        EditText text = Ui.sheetField(host, "Dán văn bản truyện", initialText == null ? "" : initialText);
+        EditText title = Ui.sheetField(host, tr(R.string.import_title), initialTitle == null ? "" : initialTitle);
+        EditText text = Ui.sheetField(host, tr(R.string.import_paste_story), initialText == null ? "" : initialText);
         text.setMinLines(6);
         text.setMaxLines(12);
         text.setGravity(Gravity.TOP | Gravity.START);
@@ -156,21 +159,21 @@ final class ReaderImport extends ScreenBase {
         body.addView(text, textParams);
         LinearLayout actions = Ui.row(host);
         actions.setPadding(0, Ui.dp(host, 18), 0, 0);
-        TextView cancel = Ui.sheetButton(host, "Hủy", 0, Ui.STYLE_SUB,
+        TextView cancel = Ui.sheetButton(host, tr(R.string.cancel), 0, Ui.STYLE_SUB,
                 v -> { if (ref[0] != null) ref[0].dismiss(); });
         actions.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView submit = Ui.sheetButton(host, "Nhập", 0, Ui.STYLE_PRIMARY, v -> {
+        TextView submit = Ui.sheetButton(host, tr(R.string.import_action), 0, Ui.STYLE_PRIMARY, v -> {
             String name = title.getText().toString().trim();
             String value = text.getText().toString().trim();
             if (value.isEmpty()) {
-                text.setError("Hãy dán văn bản trước.");
+                text.setError(tr(R.string.import_paste_first));
                 text.requestFocus();
                 return;
             }
             pasteDraftOpen = false;
             if (ref[0] != null) ref[0].dismiss();
-            runImport("Đang nhập văn bản",
-                    (lib, op) -> Importer.pasted(lib, name.isEmpty() ? "Văn bản đã dán" : name, value),
+            runImport(tr(R.string.import_reading_text),
+                    (lib, op) -> Importer.pasted(lib, name.isEmpty() ? tr(R.string.import_pasted_title) : name, value),
                     false);
         });
         LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
@@ -179,7 +182,7 @@ final class ReaderImport extends ScreenBase {
         actions.addView(submit, submitParams);
         body.addView(actions, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ref[0] = Ui.sheet(host, "Dán văn bản", body);
+        ref[0] = Ui.sheet(host, tr(R.string.import_paste), body);
         ref[0].setOnDismissListener(dialog -> {
             if (!host.isChangingConfigurations()) {
                 pasteDraftOpen = false;
@@ -197,7 +200,7 @@ final class ReaderImport extends ScreenBase {
     void runImport(String label, ImportTask task, boolean cancelable) {
         if (p() == null || p().library() == null) return;
         final Library lib = p().library();
-        host.runOperation(label, "Vui lòng chờ…", cancelable, cancelable ? "Đã hủy nhập." : null,
+        host.runOperation(label, tr(R.string.import_wait), cancelable, cancelable ? tr(R.string.import_cancelled) : null,
                 op -> task.run(lib, op),
                 (activity, result, op) -> {
                     Importer.Result imported = (Importer.Result) result;
@@ -215,13 +218,13 @@ final class ReaderImport extends ScreenBase {
         copy.setLineSpacing(Ui.dp(activity, 4), 1.18f);
         body.addView(copy, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView close = Ui.sheetButton(activity, "Đóng", 0, Ui.STYLE_PRIMARY,
+        TextView close = Ui.sheetButton(activity, tr(R.string.close), 0, Ui.STYLE_PRIMARY,
                 v -> { if (ref[0] != null) ref[0].dismiss(); });
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         closeParams.topMargin = Ui.dp(activity, 18);
         body.addView(close, closeParams);
-        ref[0] = Ui.sheet(activity, "Không thể nhập", body);
+        ref[0] = Ui.sheet(activity, tr(R.string.import_cannot_import), body);
     }
 
     void receive(Intent intent) {

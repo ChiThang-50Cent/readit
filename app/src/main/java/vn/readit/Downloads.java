@@ -19,6 +19,10 @@ final class Downloads {
     private static final java.util.concurrent.ExecutorService SCHEDULER =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     static final String JOB_EXTRA = "downloadId";
+    // Stored as job details, so a language change also applies to saved jobs. See detailText.
+    static final String PREPARING = "#preparing", STARTING = "#starting", WAIT_RESUME = "#wait-resume",
+            WAIT_NETWORK = "#wait-network", WAIT_COOL = "#wait-cool", WAIT_LISTENING = "#wait-listening";
+    private static final String PAUSED = "#paused", QUEUED = "#queued", DONE = "#done", PASSAGE = "#passage:";
 
     private Downloads() {}
 
@@ -31,14 +35,14 @@ final class Downloads {
 
     static synchronized void pause(android.content.Context context, Library library, long jobId) {
         Library.JobRow job = library.job(jobId);
-        library.updateJob(jobId, "paused", job == null ? 0 : job.progress, job == null ? 0 : job.total, "Đã tạm dừng");
+        library.updateJob(jobId, "paused", job == null ? 0 : job.progress, job == null ? 0 : job.total, PAUSED);
         cancel(context, jobId);
     }
 
     static synchronized void resume(android.content.Context context, Library library, long jobId) {
         Library.JobRow job = library.job(jobId);
         if (job == null) return;
-        library.updateJob(jobId, "queued", job.progress, job.total, "Đang chờ");
+        library.updateJob(jobId, "queued", job.progress, job.total, QUEUED);
         schedule(context, library);
     }
 
@@ -85,7 +89,7 @@ final class Downloads {
                 Library.JobRow job = library.job(jobId);
                 if (job == null) return;
                 if (job.state.equals("running")) {
-                    library.updateJob(jobId, "queued", job.progress, job.total, "Đang chờ tiếp tục");
+                    library.updateJob(jobId, "queued", job.progress, job.total, WAIT_RESUME);
                     shouldSchedule = true;
                 } else if (job.state.equals("queued")) {
                     shouldSchedule = true;
@@ -230,10 +234,33 @@ final class Downloads {
     }
 
     static String scopeLabel(String scope) {
-        if (WHOLE.equals(scope)) return "Cả tập";
-        if (scope.startsWith(CHAPTER)) return "1 chương";
+        if (WHOLE.equals(scope)) return Strings.tr(R.string.scope_whole);
+        if (scope.startsWith(CHAPTER)) return Strings.trCount(R.plurals.chapters, 1);
         int count = targetCountValue(scope);
-        return count == 1 ? "Chương hiện tại" : count + " chương từ đây";
+        return count == 1 ? Strings.tr(R.string.scope_current) : Strings.trCount(R.plurals.scope_next, count);
+    }
+
+    /** Display text of a stored job detail: a code, a chapter title, or text saved by version 1.2. */
+    static String detailText(String detail) {
+        String value = detail == null ? "" : detail.trim();
+        if (ErrorCodes.isKnown(value)) return ErrorCodes.message(value);
+        if (value.startsWith(PASSAGE)) {
+            int end = value.indexOf(':', PASSAGE.length());
+            return Strings.tr(R.string.job_passage, value.substring(end + 1),
+                    Integer.parseInt(value.substring(PASSAGE.length(), end)));
+        }
+        switch (value) {
+            case PREPARING: return Strings.tr(R.string.job_preparing);
+            case STARTING: return Strings.tr(R.string.reader_starting);
+            case WAIT_RESUME: return Strings.tr(R.string.job_wait_resume);
+            case WAIT_NETWORK: return Strings.tr(R.string.job_wait_network);
+            case WAIT_COOL: return Strings.tr(R.string.job_wait_cool);
+            case WAIT_LISTENING: return Strings.tr(R.string.job_wait_listening);
+            case PAUSED: return Strings.tr(R.string.job_paused);
+            case QUEUED: return Strings.tr(R.string.job_queued);
+            case DONE: return Strings.tr(R.string.job_done);
+            default: return value;
+        }
     }
 
     private static int targetCountValue(String scope) {
@@ -245,9 +272,9 @@ final class Downloads {
     }
 
     static String levelLabel(String level) {
-        if (TRANSLATED.equals(level)) return "Bản dịch";
-        if (AUDIOBOOK.equals(level)) return "Sách nói";
-        return "Bản gốc";
+        if (TRANSLATED.equals(level)) return Strings.tr(R.string.level_translated);
+        if (AUDIOBOOK.equals(level)) return Strings.tr(R.string.level_audiobook);
+        return Strings.tr(R.string.level_original);
     }
 
     // ---------------------------------------------------------------- job executor
@@ -306,7 +333,7 @@ final class Downloads {
                 int count = ORIGINAL.equals(job.level) ? 1 : translator.passages(chapter).size();
                 total += count;
             }
-            updateRunning(library, job.id, 0, total, "Đang bắt đầu…");
+            updateRunning(library, job.id, 0, total, STARTING);
             int done = 0;
             for (int c = 0; c < targets.size(); c++) {
                 Library.ChapterRow chapter = targets.get(c);
@@ -350,14 +377,14 @@ final class Downloads {
                         }
                     }
                     done++;
-                    updateRunning(library, job.id, done, total, chapter.title + " · đoạn " + (p + 1));
+                    updateRunning(library, job.id, done, total, PASSAGE + (p + 1) + ":" + chapter.title);
                 }
             }
             synchronized (Downloads.class) {
                 Library.JobRow current = library.job(job.id);
                 if (stopped.getAsBoolean() || current == null || !current.state.equals("running"))
                     throw new java.util.concurrent.CancellationException();
-                library.updateJob(job.id, "done", total, total, "Đã hoàn tất");
+                library.updateJob(job.id, "done", total, total, DONE);
             }
         } finally {
             if (engine instanceof SystemNarrator) {

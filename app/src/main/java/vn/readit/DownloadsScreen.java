@@ -23,6 +23,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
 
 /** Downloads screen: active jobs, offline books and storage summary. */
 final class DownloadsScreen extends ScreenBase {
@@ -94,7 +96,7 @@ final class DownloadsScreen extends ScreenBase {
 
     void buildDownloads() {
         if (repo() == null) {
-            addRoot(messagePage("Đang khởi động…"));
+            addRoot(messagePage(tr(R.string.starting)));
             return;
         }
         LinearLayout page = Ui.column(host);
@@ -106,26 +108,26 @@ final class DownloadsScreen extends ScreenBase {
         head.setPadding(Ui.dp(host, 10), host.insetTop + Ui.dp(host, 4), Ui.dp(host, 10), Ui.dp(host, 4));
         head.setMinimumHeight(host.insetTop + Ui.dp(host, 58));
         head.addView(Ui.spacer(host, 1), new LinearLayout.LayoutParams(Ui.dp(host, 48), 1));
-        TextView title = Ui.sans(host, "Tải xuống", 16, Ui.TEXT, 740);
+        TextView title = Ui.sans(host, tr(R.string.downloads), 16, Ui.TEXT, 740);
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(Ui.dp(host, 4), 0, Ui.dp(host, 4), 0);
         head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        head.addView(Ui.icon(host, R.drawable.add, "Tạo bản tải", Ui.TEXT, 48, v -> newDownload(null)));
+        head.addView(Ui.icon(host, R.drawable.add, tr(R.string.download_create), Ui.TEXT, 48, v -> newDownload(null)));
         page.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout top = Ui.column(host);
         top.setPadding(Ui.dp(host, 20), Ui.dp(host, 10), Ui.dp(host, 20), 0);
-        TextView heading = Ui.sans(host, "Ngoại tuyến", 26, Ui.TEXT, 760);
+        TextView heading = Ui.sans(host, tr(R.string.download_offline), 26, Ui.TEXT, 760);
         heading.setLetterSpacing(-0.03f);
         top.addView(heading);
 
         LinearLayout tabs = Ui.row(host);
         tabs.setBackground(Ui.background(host, Ui.PANEL, 15));
         tabs.setPadding(Ui.dp(host, 4), Ui.dp(host, 4), Ui.dp(host, 4), Ui.dp(host, 4));
-        String[] labels = {"Tất cả", "Đang tải"};
+        String[] labels = {tr(R.string.download_all), tr(R.string.download_active)};
         for (int i = 0; i < labels.length; i++) {
             final int filter = i;
             TextView tab = Ui.text(host, labels[i], 12.5f, downloadsFilter == i ? Ui.PEACH : Ui.MUTED);
@@ -220,26 +222,26 @@ final class DownloadsScreen extends ScreenBase {
         for (Library.BookRow book : data.allBooks) books.put(book.id, book);
         if (!data.active.isEmpty()) {
             any = true;
-            downloadsJobs.addView(downloadHeading("Đang tải"));
+            downloadsJobs.addView(downloadHeading(tr(R.string.download_active)));
             for (Library.JobRow job : data.active) downloadsJobs.addView(downloadCard(books, job));
         } else if (filter == DOWNLOAD_FILTER_ACTIVE) {
-            downloadsJobs.addView(downloadEmpty("Không có bản tải nào đang chạy."));
+            downloadsJobs.addView(downloadEmpty(tr(R.string.download_no_active)));
             return;
         }
         if (filter == DOWNLOAD_FILTER_ALL) {
-            downloadsJobs.addView(downloadHeading("Trên thiết bị"));
+            downloadsJobs.addView(downloadHeading(tr(R.string.download_on_device)));
             if (!data.offline.isEmpty()) {
                 any = true;
                 for (Library.BookRow book : data.offline) downloadsJobs.addView(offlineCard(book));
             }
             if (!any) {
-                downloadsJobs.addView(downloadEmpty("Chưa có bản tải nào. Tạo bản tải để đọc ngoại tuyến."));
+                downloadsJobs.addView(downloadEmpty(tr(R.string.download_empty)));
             }
             downloadsStorageUsed = 0;
             downloadsStorageTotal = 0;
             downloadsStorageFree = 0;
-            LinearLayout storageRow = (LinearLayout) downloadsRow(R.drawable.folder, "Dung lượng", "…",
-                    "Đang tính…", v -> storageSheet(downloadsStorageUsed, downloadsStorageTotal,
+            LinearLayout storageRow = (LinearLayout) downloadsRow(R.drawable.folder, tr(R.string.download_storage), "…",
+                    tr(R.string.download_calculating), v -> storageSheet(downloadsStorageUsed, downloadsStorageTotal,
                             downloadsStorageFree));
             downloadsJobs.addView(storageRow);
             if (storageRow.getTag() instanceof RowViews) {
@@ -262,12 +264,13 @@ final class DownloadsScreen extends ScreenBase {
 
             boolean wifi = host.getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
             boolean charging = host.getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
-            String network = (wifi ? "Wi-Fi" : "Mạng bất kỳ") + (charging ? " · khi sạc" : "");
-            downloadsJobs.addView(downloadsRow(R.drawable.tune, "Tùy chọn tải", network,
-                    "Mạng và sạc", v -> host.openSheet("downloads", DOWNLOADS)));
+            String network = (wifi ? tr(R.string.download_wifi) : tr(R.string.download_any_network))
+                    + (charging ? " · " + tr(R.string.download_charging) : "");
+            downloadsJobs.addView(downloadsRow(R.drawable.tune, tr(R.string.download_options), network,
+                    tr(R.string.download_network_charging), v -> host.openSheet("downloads", DOWNLOADS)));
 
             if (!any) {
-                TextView create = Ui.button(host, "Tạo bản tải", R.drawable.download, true,
+                TextView create = Ui.button(host, tr(R.string.download_create), R.drawable.download, true,
                         v -> newDownload(null));
                 LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
@@ -299,7 +302,7 @@ final class DownloadsScreen extends ScreenBase {
         downloadsStorageTotal = meta.total;
         downloadsStorageFree = meta.free;
         if (downloadsStorageValue != null) downloadsStorageValue.setText(Ui.size(meta.used));
-        if (downloadsStorageSub != null) downloadsStorageSub.setText("Còn trống " + Ui.size(meta.free));
+        if (downloadsStorageSub != null) downloadsStorageSub.setText(tr(R.string.download_free, Ui.size(meta.free)));
         if (downloadsStorageMeter != null) downloadsStorageMeter.setFraction(meta.total <= 0 ? 0f
                 : Math.max(0f, Math.min(1f, (meta.total - meta.free) / (float) meta.total)));
     }
@@ -373,7 +376,7 @@ final class DownloadsScreen extends ScreenBase {
     void storageSheet(long used, long total, long free) {
         final AlertDialog[] sheet = new AlertDialog[1];
         LinearLayout body = Ui.column(host);
-        TextView summary = Ui.text(host, "Thư viện đang dùng " + Ui.size(used) + " · Còn trống " + Ui.size(free),
+        TextView summary = Ui.text(host, tr(R.string.download_storage_summary, Ui.size(used), Ui.size(free)),
                 13, Ui.MUTED);
         summary.setLineSpacing(0, 1.15f);
         summary.setPadding(0, Ui.dp(host, 4), 0, Ui.dp(host, 12));
@@ -383,7 +386,7 @@ final class DownloadsScreen extends ScreenBase {
         meter.setFraction(total <= 0 ? 0f : Math.max(0f, Math.min(1f, (total - free) / (float) total)));
         body.addView(meter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 6)));
         body.addView(Ui.spacer(host, 12));
-        body.addView(downloadsRow(R.drawable.folder, "Xuất thư viện", "", "Tạo tệp ZIP sao lưu toàn bộ thư viện",
+        body.addView(downloadsRow(R.drawable.folder, tr(R.string.download_export), "", tr(R.string.download_export_detail),
                 v -> {
                     if (sheet[0] != null) sheet[0].dismiss();
                     host.exportArchive();
@@ -391,7 +394,7 @@ final class DownloadsScreen extends ScreenBase {
         View divider = new View(host);
         divider.setBackgroundColor(Ui.SHEET_LINE);
         body.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        body.addView(downloadsRow(R.drawable.book_open, "Nhập bản sao lưu", "", "Gộp nội dung mới hơn từ tệp ZIP",
+        body.addView(downloadsRow(R.drawable.book_open, tr(R.string.download_import), "", tr(R.string.download_import_detail),
                 v -> {
                     if (sheet[0] != null) sheet[0].dismiss();
                     host.importArchive();
@@ -399,12 +402,12 @@ final class DownloadsScreen extends ScreenBase {
         View divider2 = new View(host);
         divider2.setBackgroundColor(Ui.SHEET_LINE);
         body.addView(divider2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        body.addView(downloadsRow(R.drawable.tune, "Tùy chọn tải", "", "Mạng, sạc và tạo bản tải mới",
+        body.addView(downloadsRow(R.drawable.tune, tr(R.string.download_options), "", tr(R.string.download_options_detail),
                 v -> {
                     if (sheet[0] != null) sheet[0].dismiss();
                     host.openSheet("downloads", DOWNLOADS);
                 }));
-        sheet[0] = Ui.sheet(host, "Bộ nhớ và sao lưu", body);
+        sheet[0] = Ui.sheet(host, tr(R.string.storage_and_backup), body);
     }
 
     View downloadCard(Map<Long, Library.BookRow> books, Library.JobRow job) {
@@ -427,29 +430,30 @@ final class DownloadsScreen extends ScreenBase {
         line.addView(mark, new LinearLayout.LayoutParams(Ui.dp(host, 21), Ui.dp(host, 21)));
         LinearLayout info = Ui.column(host);
         info.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 8), 0);
-        TextView title = Ui.sans(host, book == null ? "Sách đã xóa" : shortBookTitle(book), 15, Ui.TEXT, 700);
+        TextView title = Ui.sans(host, book == null ? tr(R.string.download_deleted_book) : shortBookTitle(book), 15, Ui.TEXT, 700);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(title);
-        String detail = job.detail == null ? "" : job.detail.trim();
+        String detail = Downloads.detailText(job.detail);
         String stateText;
-        if ("paused".equals(state)) stateText = "Đã tạm dừng";
-        else if ("failed".equals(state)) stateText = detail.isEmpty() ? "Đã dừng" : detail;
-        else stateText = detail.isEmpty() ? "Đang tải" : detail;
+        if ("paused".equals(state)) stateText = tr(R.string.job_paused);
+        else if ("failed".equals(state)) stateText = detail.isEmpty() ? tr(R.string.download_stopped) : detail;
+        else stateText = detail.isEmpty() ? tr(R.string.download_active) : detail;
         TextView status = Ui.text(host, stateText, 12, "failed".equals(state) ? Ui.RED : Ui.MUTED);
         status.setSingleLine(true);
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setPadding(0, Ui.dp(host, 2), 0, 0);
         info.addView(status);
-        String unit = Downloads.ORIGINAL.equals(job.level) ? " chương" : " đoạn";
+        String progress = trCount(Downloads.ORIGINAL.equals(job.level) ? R.plurals.download_progress_chapters
+                : R.plurals.download_progress_passages, total, job.progress);
         TextView meta = Ui.text(host, Downloads.levelLabel(job.level) + " · " + Downloads.scopeLabel(job.scope)
-                + " · " + job.progress + "/" + total + unit, 12, Ui.MUTED);
+                + " · " + progress, 12, Ui.MUTED);
         meta.setSingleLine(true);
         meta.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(meta);
         line.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         int icon = resumable ? R.drawable.play : R.drawable.pause;
-        String description = resumable ? "Tiếp tục tải" : "Tạm dừng tải";
+        String description = resumable ? tr(R.string.download_resume) : tr(R.string.download_pause);
         ImageButton action = Ui.icon(host, icon, description, Ui.PEACH, 48, v -> {
             if (resumable) {
                 repo().write("resumeDownload", lib -> {
@@ -490,11 +494,11 @@ final class DownloadsScreen extends ScreenBase {
             host.show(BOOK);
         });
         card.setOnLongClickListener(v -> {
-            Ui.choose(host, book == null ? "Bản tải" : shortBookTitle(book),
-                    List.of("Hủy bản tải", "Mở sách", "Tùy chọn tải"), which -> {
+            Ui.choose(host, book == null ? tr(R.string.download_item) : shortBookTitle(book),
+                    List.of(tr(R.string.download_cancel_item), tr(R.string.open_book), tr(R.string.download_options)), which -> {
                         if (which == 0) {
-                            Ui.confirm(host, "Hủy bản tải?", "Nội dung đã tải vẫn được giữ lại.",
-                                    "Hủy tải", () -> {
+                            Ui.confirm(host, tr(R.string.download_cancel_title), tr(R.string.download_cancel_message),
+                                    tr(R.string.download_cancel_action), false, () -> {
                                         repo().write("cancelDownload", lib -> {
                                             Downloads.cancel(host, lib, job.id);
                                             return null;
@@ -529,20 +533,21 @@ final class DownloadsScreen extends ScreenBase {
         int total = Math.max(1, job.total);
         int percent = job.total <= 0 ? 0
                 : Math.max(0, Math.min(100, (int) Math.round(job.progress * 100.0 / job.total)));
-        String detail = job.detail == null ? "" : job.detail.trim();
+        String detail = Downloads.detailText(job.detail);
         String stateText;
-        if ("paused".equals(state)) stateText = "Đã tạm dừng";
-        else if ("failed".equals(state)) stateText = detail.isEmpty() ? "Đã dừng" : detail;
-        else stateText = detail.isEmpty() ? "Đang tải" : detail;
+        if ("paused".equals(state)) stateText = tr(R.string.job_paused);
+        else if ("failed".equals(state)) stateText = detail.isEmpty() ? tr(R.string.download_stopped) : detail;
+        else stateText = detail.isEmpty() ? tr(R.string.download_active) : detail;
         holder.status.setText(stateText);
         holder.status.setTextColor("failed".equals(state) ? Ui.RED : Ui.MUTED);
-        String unit = Downloads.ORIGINAL.equals(job.level) ? " chương" : " đoạn";
+        String progress = trCount(Downloads.ORIGINAL.equals(job.level) ? R.plurals.download_progress_chapters
+                : R.plurals.download_progress_passages, total, job.progress);
         holder.meta.setText(Downloads.levelLabel(job.level) + " · " + Downloads.scopeLabel(job.scope)
-                + " · " + job.progress + "/" + total + unit);
+                + " · " + progress);
         holder.meter.setFraction(job.total <= 0 ? 0f : Math.max(0f, Math.min(1f, job.progress / (float) job.total)));
         holder.pct.setText(percent + "%");
         holder.action.setImageResource(resumable ? R.drawable.play : R.drawable.pause);
-        holder.action.setContentDescription(resumable ? "Tiếp tục tải" : "Tạm dừng tải");
+        holder.action.setContentDescription(resumable ? tr(R.string.download_resume) : tr(R.string.download_pause));
     }
 
     View offlineCard(Library.BookRow book) {
@@ -569,12 +574,12 @@ final class DownloadsScreen extends ScreenBase {
         first.setEllipsize(TextUtils.TruncateAt.END);
         first.setPadding(0, Ui.dp(host, 4), 0, 0);
         info.addView(first);
-        TextView second = Ui.text(host, "Đang tính dung lượng…", 12, Ui.MUTED);
+        TextView second = Ui.text(host, tr(R.string.download_calculating_storage), 12, Ui.MUTED);
         second.setSingleLine(true);
         second.setEllipsize(TextUtils.TruncateAt.END);
         second.setPadding(0, Ui.dp(host, 2), 0, 0);
         info.addView(second);
-        TextView listen = Ui.text(host, "Nghe", 13, Ui.PEACH);
+        TextView listen = Ui.text(host, tr(R.string.library_listen), 13, Ui.PEACH);
         listen.setTypeface(Ui.sans(host, 720));
         android.graphics.drawable.Drawable head = host.getDrawable(R.drawable.headphone).mutate();
         head.setTint(Ui.PEACH);
@@ -585,7 +590,7 @@ final class DownloadsScreen extends ScreenBase {
         listen.setMinHeight(Ui.dp(host, 48));
         listen.setMinWidth(Ui.dp(host, 48));
         listen.setPadding(0, 0, Ui.dp(host, 8), 0);
-        listen.setContentDescription("Nghe " + shortBookTitle(book));
+        listen.setContentDescription(tr(R.string.download_listen_book, shortBookTitle(book)));
         listen.setOnClickListener(v -> host.listenTo(book.id, 0));
         info.addView(listen, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(host, 48)));
         card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -594,19 +599,21 @@ final class DownloadsScreen extends ScreenBase {
             host.show(BOOK);
         });
         card.setOnLongClickListener(v -> {
-            List<String> items = new ArrayList<>(List.of("Mở sách", "Tải sách này"));
+            List<Integer> items = new ArrayList<>(List.of(R.string.open_book, R.string.book_download_this));
             ReaderRepository.OfflineMeta meta = offlineMeta.get(book.id);
-            if (meta != null && meta.audioCount > 0) items.add("Xóa âm thanh");
-            if (meta != null && meta.translationCount > 0) items.add("Xóa bản dịch");
-            Ui.choose(host, shortBookTitle(book), items, which -> {
+            if (meta != null && meta.audioCount > 0) items.add(R.string.delete_audio);
+            if (meta != null && meta.translationCount > 0) items.add(R.string.delete_translation);
+            List<String> labels = new ArrayList<>();
+            for (int item : items) labels.add(tr(item));
+            Ui.choose(host, shortBookTitle(book), labels, which -> {
                 switch (items.get(which)) {
-                    case "Mở sách":
+                    case R.string.open_book:
                         host.screenBook = book.id;
                         host.show(BOOK);
                         break;
-                    case "Tải sách này": newDownload(book.id); break;
-                    case "Xóa âm thanh": deleteDownloaded(book, true); break;
-                    default: deleteDownloaded(book, false); break;
+                    case R.string.book_download_this: newDownload(book.id); break;
+                    case R.string.delete_audio: deleteDownloaded(book, true); break;
+                    case R.string.delete_translation: deleteDownloaded(book, false); break;
                 }
             });
             return true;
@@ -623,13 +630,13 @@ final class DownloadsScreen extends ScreenBase {
 
     void deleteDownloaded(Library.BookRow book, boolean audioOnly) {
         if (p() != null && p().book() != null && p().book().id == book.id && p().playing() && !p().paused()) {
-            Ui.toast(host, "Tạm dừng phát trước khi xóa.");
+            Ui.toast(host, tr(R.string.download_pause_before_delete));
             return;
         }
-        Ui.confirm(host, (audioOnly ? "Xóa âm thanh của " : "Xóa bản dịch của ") + shortBookTitle(book) + "?",
-                audioOnly ? "Văn bản và bản dịch vẫn giữ. Âm thanh được tạo lại khi nghe."
-                        : "Bản dịch, kể cả bản đã sửa, và âm thanh đọc từ đó sẽ bị xóa. Bản gốc vẫn giữ.",
-                audioOnly ? "Xóa âm thanh" : "Xóa bản dịch", () -> {
+        Ui.confirm(host, tr(audioOnly ? R.string.download_delete_audio_title : R.string.download_delete_translation_title,
+                        shortBookTitle(book)),
+                tr(audioOnly ? R.string.download_delete_audio_message : R.string.download_delete_translation_message),
+                tr(audioOnly ? R.string.delete_audio : R.string.delete_translation), true, () -> {
                     final long bookId = book.id;
                     repo().write("deleteDownloaded", lib -> {
                         if (audioOnly) lib.deleteBookAudio(bookId);
@@ -642,7 +649,7 @@ final class DownloadsScreen extends ScreenBase {
                             host.invalidateReaderContent();
                         invalidate();
                         refreshDownloads();
-                        Ui.toast(host, audioOnly ? "Đã xóa âm thanh." : "Đã xóa bản dịch.");
+                        Ui.toast(host, audioOnly ? tr(R.string.download_audio_deleted) : tr(R.string.download_translation_deleted));
                     }, error -> Ui.toast(host, errorText(error)));
                 });
     }

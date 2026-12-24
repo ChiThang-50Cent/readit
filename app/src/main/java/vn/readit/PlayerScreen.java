@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
@@ -76,7 +78,7 @@ final class PlayerScreen extends ScreenBase {
 
     void buildPlayer() {
         if (p() == null || p().book() == null) {
-            addRoot(messagePage("Chưa có nội dung đang phát."));
+            addRoot(messagePage(tr(R.string.player_nothing_playing)));
             return;
         }
         waveChapterId = -1;
@@ -89,12 +91,12 @@ final class PlayerScreen extends ScreenBase {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setMinimumHeight(Ui.dp(host, 58));
         top.setPadding(Ui.dp(host, 8), host.insetTop + Ui.dp(host, 4), Ui.dp(host, 8), 0);
-        top.addView(Ui.icon(host, R.drawable.arrow, "Quay lại", Ui.TEXT, 48, v -> host.show(host.playerOrigin)));
-        TextView heading = Ui.text(host, "Đang nghe", 16, Ui.TEXT);
+        top.addView(Ui.icon(host, R.drawable.arrow, tr(R.string.back), Ui.TEXT, 48, v -> host.show(host.playerOrigin)));
+        TextView heading = Ui.text(host, tr(R.string.player_listening), 16, Ui.TEXT);
         heading.setTypeface(Ui.sans(host, 750));
         heading.setGravity(Gravity.CENTER);
         top.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        top.addView(Ui.icon(host, R.drawable.more, "Tùy chọn trình phát", Ui.TEXT, 48, v -> host.readerMenu()));
+        top.addView(Ui.icon(host, R.drawable.more, tr(R.string.player_options), Ui.TEXT, 48, v -> host.readerMenu()));
         root.addView(top);
 
         ScrollView scroll = new ScrollView(host);
@@ -134,7 +136,7 @@ final class PlayerScreen extends ScreenBase {
         playerTitle.setMaxLines(3);
         playerTitle.setEllipsize(TextUtils.TruncateAt.END);
         name.addView(playerTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        name.addView(Ui.icon(host, R.drawable.bookmark_outline, "Đánh dấu", Ui.MUTED, 48,
+        name.addView(Ui.icon(host, R.drawable.bookmark_outline, tr(R.string.player_mark), Ui.MUTED, 48,
                 v -> host.addBookmark(p().passageIndex(), p().sentenceIndex(), false)));
         page.addView(name);
 
@@ -172,17 +174,17 @@ final class PlayerScreen extends ScreenBase {
         LinearLayout transport = Ui.row(host);
         transport.setGravity(Gravity.CENTER);
         transport.setPadding(0, Ui.dp(host, 14), 0, 0);
-        transport.addView(Ui.icon(host, R.drawable.previous, "Câu trước", Ui.TEXT, 48,
+        transport.addView(Ui.icon(host, R.drawable.previous, tr(R.string.previous_sentence), Ui.TEXT, 48,
                 v -> p().previousSentence()));
         transport.addView(readerSeekControl(10, false, Ui.TEXT, () -> p().skipSeconds(-10)));
-        playerPlay = Ui.circleIcon(host, R.drawable.play, "Phát", Ui.PEACH_INK, Ui.PEACH, 68,
+        playerPlay = Ui.circleIcon(host, R.drawable.play, tr(R.string.play), Ui.PEACH_INK, Ui.PEACH, 68,
                 v -> p().toggle());
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(Ui.dp(host, 68), Ui.dp(host, 68));
         playParams.leftMargin = Ui.dp(host, 4);
         playParams.rightMargin = Ui.dp(host, 4);
         transport.addView(playerPlay, playParams);
         transport.addView(readerSeekControl(30, true, Ui.TEXT, () -> p().skipSeconds(30)));
-        transport.addView(Ui.icon(host, R.drawable.next, "Câu sau", Ui.TEXT, 48,
+        transport.addView(Ui.icon(host, R.drawable.next, tr(R.string.next_sentence), Ui.TEXT, 48,
                 v -> p().nextSentence()));
         page.addView(transport);
 
@@ -196,10 +198,10 @@ final class PlayerScreen extends ScreenBase {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(0, Ui.dp(host, 10), 0, 0);
         playerSpeedTool = tool(R.drawable.gauge, Ui.speed(p().speed()), v -> host.speedDialog());
-        playerVoiceTool = tool(R.drawable.mic, "Giọng", v -> host.openSheet("narrator", PLAYER));
-        playerMusicTool = tool(R.drawable.sound, "Âm thanh", v -> host.showSoundMix());
-        playerTimerTool = tool(R.drawable.timer, "Hẹn giờ", v -> host.sleepDialog());
-        tools.addView(tool(R.drawable.list_filter, "Mục lục", v -> host.chapterList()).view, weight());
+        playerVoiceTool = tool(R.drawable.mic, tr(R.string.player_voice), v -> host.openSheet("narrator", PLAYER));
+        playerMusicTool = tool(R.drawable.sound, tr(R.string.player_sound), v -> host.showSoundMix());
+        playerTimerTool = tool(R.drawable.timer, tr(R.string.player_timer), v -> host.sleepDialog());
+        tools.addView(tool(R.drawable.list_filter, tr(R.string.contents), v -> host.chapterList()).view, weight());
         tools.addView(playerSpeedTool.view, weight());
         tools.addView(playerVoiceTool.view, weight());
         tools.addView(playerMusicTool.view, weight());
@@ -219,7 +221,7 @@ final class PlayerScreen extends ScreenBase {
         playerMode.setGravity(Gravity.CENTER);
         playerMode.setPadding(0, 0, 0, Ui.dp(host, 6));
         dockInner.addView(playerMode);
-        TextView readAlong = Ui.text(host, "Đọc cùng giọng kể", 15, Ui.TEXT);
+        TextView readAlong = Ui.text(host, tr(R.string.player_read_along), 15, Ui.TEXT);
         readAlong.setTypeface(Ui.sans(host, 760));
         readAlong.setGravity(Gravity.CENTER);
         readAlong.setMinHeight(Ui.dp(host, 48));
@@ -230,7 +232,7 @@ final class PlayerScreen extends ScreenBase {
         readAlong.setCompoundDrawables(bookIcon, null, null, null);
         readAlong.setCompoundDrawablePadding(Ui.dp(host, 9));
         readAlong.setBackground(Ui.ripple(host, 0xff2b2a2f, 16));
-        readAlong.setContentDescription("Đọc cùng giọng kể");
+        readAlong.setContentDescription(tr(R.string.player_read_along));
         readAlong.setFocusable(true);
         readAlong.setOnClickListener(v -> host.openReadAlong());
         final float[] downY = {0f};
@@ -281,7 +283,7 @@ final class PlayerScreen extends ScreenBase {
         int color = active ? Ui.PEACH : 0xffd4cfd0;
         tool.label.setTextColor(color);
         tool.icon.setColorFilter(active ? Ui.PEACH : Ui.TEXT);
-        tool.view.setContentDescription(label + (active ? ", đang bật" : ""));
+        tool.view.setContentDescription(active ? tr(R.string.player_active, label) : label);
     }
 
     void updatePlayer() {
@@ -301,35 +303,35 @@ final class PlayerScreen extends ScreenBase {
         playerStatus.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
         boolean active = p().playing() && !p().paused();
         playerPlay.setImageResource(active ? R.drawable.pause : R.drawable.play);
-        playerPlay.setContentDescription(active ? "Tạm dừng" : "Phát");
+        playerPlay.setContentDescription(active ? tr(R.string.pause) : tr(R.string.play));
         long position = p().chapterPositionMs();
         long total = Math.max(1, p().chapterDurationMs());
         playerElapsed.setText(Ui.time(position));
-        playerElapsed.setContentDescription("Đã phát " + Ui.time(position));
+        playerElapsed.setContentDescription(tr(R.string.player_elapsed, Ui.time(position)));
         playerRemaining.setText(Ui.time(total));
-        playerRemaining.setContentDescription("Tổng thời lượng " + Ui.time(total));
+        playerRemaining.setContentDescription(tr(R.string.player_total, Ui.time(total)));
         playerWave.setProgress((float) position / total);
         if (playerMode != null) {
             playerMode.setText(modeLabel(p().mode()));
-            playerMode.setContentDescription("Chế độ đọc: " + modeLabel(p().mode()));
+            playerMode.setContentDescription(tr(R.string.player_mode, modeLabel(p().mode())));
         }
         setTool(playerSpeedTool, Ui.speed(p().speed()), false);
-        setTool(playerVoiceTool, "Giọng", false);
-        setTool(playerMusicTool, "Âm thanh", p().musicTrackCount() > 0);
+        setTool(playerVoiceTool, tr(R.string.player_voice), false);
+        setTool(playerMusicTool, tr(R.string.player_sound), p().musicTrackCount() > 0);
         setTool(playerTimerTool, sleepLabel(), p().sleepMinutes() > 0 || p().sleepAtChapterEnd());
         loadWaveform();
     }
 
     String sleepLabel() {
-        if (p() == null) return "Hẹn giờ";
-        if (p().sleepAtChapterEnd()) return "Hết chương";
-        if (p().sleepMinutes() > 0) return p().sleepMinutes() + " phút";
-        return "Hẹn giờ";
+        if (p() == null) return tr(R.string.player_timer);
+        if (p().sleepAtChapterEnd()) return tr(R.string.player_end_chapter);
+        if (p().sleepMinutes() > 0) return tr(R.string.minutes, p().sleepMinutes());
+        return tr(R.string.player_timer);
     }
 
     String modeLabel(String mode) {
-        if (Reading.BILINGUAL.equals(mode)) return "Song ngữ";
-        if (Reading.ORIGINAL.equals(mode)) return "Gốc";
+        if (Reading.BILINGUAL.equals(mode)) return tr(R.string.mode_bilingual);
+        if (Reading.ORIGINAL.equals(mode)) return tr(R.string.mode_original);
         return host.targetLabel();
     }
 

@@ -93,7 +93,7 @@ public final class ErrorCodesTest {
         checkCode("E105", new Translator.PassagesException("E105", "minimal"), "Translator coded exception");
         checkCode("E999", new Translator.PassagesException("legacy message only"), "legacy exception code");
 
-        // Messages are short, single-line, English and never echo raw provider output.
+        // Messages are short, single-line and never echo raw provider output.
         String[] all = {
                 ErrorCodes.E101, ErrorCodes.E102, ErrorCodes.E103, ErrorCodes.E104, ErrorCodes.E110,
                 ErrorCodes.E105, ErrorCodes.E106, ErrorCodes.E107, ErrorCodes.E108, ErrorCodes.E109,

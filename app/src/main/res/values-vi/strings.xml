@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Actions -->
+    <string name="cancel">Hủy</string>
+    <string name="save">Lưu</string>
+    <string name="delete">Xóa</string>
+    <string name="close">Đóng</string>
+    <string name="done">Xong</string>
+    <string name="back">Quay lại</string>
+    <string name="undo">Hoàn tác</string>
+    <string name="ok">Đồng ý</string>
+    <string name="play">Phát</string>
+    <string name="pause">Tạm dừng</string>
+    <string name="stop">Dừng</string>
+    <string name="previous_sentence">Câu trước</string>
+    <string name="next_sentence">Câu sau</string>
+    <string name="open_library">Về thư viện</string>
+    <string name="book_options">Tùy chọn sách</string>
+    <string name="open_book">Mở sách</string>
+    <string name="download_options">Tùy chọn tải</string>
+    <!-- Destructive menu items, listed in Ui.DESTRUCTIVE -->
+    <string name="delete_book">Xóa sách</string>
+    <string name="delete_audio">Xóa âm thanh</string>
+    <string name="delete_translation">Xóa bản dịch</string>
+    <string name="remove_model">Gỡ model</string>
+
+    <!-- States -->
+    <string name="on">Bật</string>
+    <string name="off">Tắt</string>
+    <string name="starting">Đang khởi động…</string>
+    <string name="loading">Đang tải…</string>
+    <string name="not_installed">Chưa cài</string>
+    <string name="not_selected">Chưa chọn</string>
+    <string name="invalid_value">Giá trị không hợp lệ.</string>
+    <string name="menu_empty">Không có mục nào.</string>
+    <string name="book_cover">Bìa sách %1$s</string>
+    <string name="skip_forward">Tiến %1$d giây</string>
+    <string name="skip_back">Lùi %1$d giây</string>
+    <string name="position_in_chapter">Vị trí trong chương</string>
+    <string name="downloading_page">Đang tải trang…</string>
+    <string name="queued_download">Đã thêm vào hàng đợi tải.</string>
+    <string name="gemini_key_needed">Cần khóa Gemini: Cài đặt → Gemini API.</string>
+    <string name="book_missing">Sách này không còn trong thư viện.</string>
+    <string name="this_book">Sách này · %1$s</string>
+    <string name="wifi_only">Chỉ dùng Wi-Fi</string>
+
+    <!-- Names of places in the app -->
+    <string name="library">Thư viện</string>
+    <string name="downloads">Tải xuống</string>
+    <string name="settings">Cài đặt</string>
+    <string name="contents">Mục lục</string>
+    <string name="languages">Ngôn ngữ</string>
+    <string name="translation_profile">Hồ sơ dịch</string>
+    <string name="glossary">Thuật ngữ</string>
+    <string name="name_pronunciation">Phát âm tên riêng</string>
+    <string name="bookmarks_and_notes">Dấu trang và ghi chú</string>
+    <string name="bookmark">Dấu trang</string>
+    <string name="note">Ghi chú</string>
+    <string name="voice">Giọng đọc</string>
+    <string name="voice_models">Model giọng đọc</string>
+    <string name="reading_mode">Chế độ đọc</string>
+    <string name="narration_speed">Tốc độ đọc</string>
+    <string name="text_and_appearance">Chữ và giao diện</string>
+    <string name="background_sound">Âm thanh nền</string>
+    <string name="sleep_timer">Hẹn giờ</string>
+    <string name="cost_and_budget">Chi phí và hạn mức</string>
+    <string name="storage_and_backup">Bộ nhớ và sao lưu</string>
+    <string name="offline_downloads">Tải ngoại tuyến</string>
+    <string name="book_settings">Cài đặt sách</string>
+    <string name="book_details">Chi tiết sách</string>
+
+    <!-- Counts and durations -->
+    <plurals name="chapters">
+        <item quantity="other">%1$d chương</item>
+    </plurals>
+    <plurals name="entries">
+        <item quantity="other">%1$d mục</item>
+    </plurals>
+    <string name="minutes">%1$d phút</string>
+    <string name="hours">%1$d giờ</string>
+    <string name="hours_minutes">%1$d giờ %2$d phút</string>
+    <string name="under_a_minute">Chưa đến một phút</string>
+
+    <!-- Book languages -->
+    <string name="language_auto">Tự nhận diện</string>
+    <string name="language_en">Tiếng Anh</string>
+    <string name="language_ja">Tiếng Nhật</string>
+    <string name="language_zh">Tiếng Trung</string>
+    <string name="language_ko">Tiếng Hàn</string>
+    <string name="language_vi">Tiếng Việt</string>
+
+    <!-- Reading modes, writing styles, themes and model kinds -->
+    <string name="mode_original">Gốc</string>
+    <string name="mode_bilingual">Song ngữ</string>
+    <string name="register_natural">Tự nhiên</string>
+    <string name="register_formal">Trang trọng</string>
+    <string name="register_casual">Đời thường</string>
+    <string name="register_lyrical">Trữ tình</string>
+    <string name="names_keep">Giữ tên</string>
+    <string name="names_localize">Việt hóa tên</string>
+    <string name="theme_dark">Đêm</string>
+    <string name="theme_black">Đen tuyền</string>
+    <string name="theme_light">Sáng</string>
+    <string name="theme_paper">Giấy</string>
+    <string name="kind_engine">Bộ máy</string>
+    <string name="kind_voice">Gói giọng</string>
+    <string name="kind_codec">Bộ giải mã</string>
+    <string name="voice_male">Nam</string>
+    <string name="voice_female">Nữ</string>
+    <string name="voice_north">Bắc</string>
+    <string name="voice_central">Trung</string>
+    <string name="voice_south">Nam</string>
+    <string name="voice_natural">Giọng đọc tự nhiên</string>
+    <string name="voice_style_natural">Phong cách tự nhiên</string>
+    <string name="voice_style_news">Phong cách tin tức</string>
+    <string name="voice_style_storytelling">Phong cách kể chuyện</string>
+    <string name="voice_style_reading">Phong cách đọc truyện</string>
+    <string name="plain_text">Văn bản</string>
+
+    <!-- Download jobs -->
+    <string name="level_original">Bản gốc</string>
+    <string name="level_translated">Bản dịch</string>
+    <string name="level_audiobook">Sách nói</string>
+    <string name="scope_whole">Cả tập</string>
+    <string name="scope_current">Chương hiện tại</string>
+    <plurals name="scope_next">
+        <item quantity="other">%1$d chương từ đây</item>
+    </plurals>
+    <string name="job_paused">Đã tạm dừng</string>
+    <string name="job_queued">Đang chờ</string>
+    <string name="job_wait_resume">Đang chờ tiếp tục</string>
+    <string name="job_wait_network">Đang chờ kết nối mạng</string>
+    <string name="job_wait_cool">Đang chờ máy nguội bớt</string>
+    <string name="job_wait_listening">Đang chờ bạn nghe xong</string>
+    <string name="job_preparing">Đang chuẩn bị…</string>
+    <string name="job_done">Đã hoàn tất</string>
+    <string name="job_passage">%1$s · đoạn %2$d</string>
+
+    <!-- Playback -->
+    <string name="playback_channel">Đọc sách</string>
+    <string name="status_opening_book">Đang mở sách…</string>
+    <string name="status_opening_chapter">Đang mở chương…</string>
+    <string name="status_translating">Đang dịch…</string>
+    <string name="status_retranslating">Đang dịch lại…</string>
+    <string name="status_finished">Đã đọc xong</string>
+    <string name="status_ready">Bản dịch đã sẵn sàng. Nhấn Phát.</string>
+    <string name="status_preparing_voice">Đang chuẩn bị giọng đọc…</string>
+    <string name="status_background">Không thể phát khi ứng dụng đang ở nền. Mở ứng dụng và nhấn Phát.</string>
+    <string name="status_sleep_chapter">Đã dừng ở cuối chương theo hẹn giờ.</string>
+    <string name="status_sleep_time">Đã hết giờ nghe.</string>
+    <string name="status_audio_busy">Âm thanh đang bận. Vui lòng thử lại sau.</string>
+    <string name="status_audio_deleted">Đã xóa âm thanh của đoạn này. Nhấn Phát để tạo lại.</string>
+    <string name="status_last_chapter">Đây là chương cuối.</string>
+    <string name="preview_pause_first">Tạm dừng đọc để nghe thử giọng.</string>
+    <string name="no_voice">Chưa chọn giọng</string>
+    <string name="system_voice">Android TTS · %1$s</string>
+
+    <!-- Error codes, see ERROR_CODES.md -->
+    <string name="error_e101">Kiểm tra kết nối mạng.</string>
+    <string name="error_e102">Kiểm tra khóa Gemini trong Cài đặt.</string>
+    <string name="error_e103">Đã hết thời gian chờ. Thử lại.</string>
+    <string name="error_e104">Kiểm tra hạn mức dịch trong Cài đặt.</string>
+    <string name="error_e105">Không thể dịch đoạn này. Thử lại.</string>
+    <string name="error_e106">Tạm thời không thể dịch. Thử lại sau.</string>
+    <string name="error_e107">Không thể dịch đoạn này. Bạn có thể sửa thủ công.</string>
+    <string name="error_e108">Chưa nhận được bản dịch. Thử lại có thể tính phí.</string>
+    <string name="error_e109">Không tìm thấy model dịch. Cập nhật ứng dụng rồi thử lại.</string>
+    <string name="error_e110">Dịch vụ dịch đang hết lượt. Thử lại sau.</string>
+    <string name="error_e201">Cài đặt hoặc chọn model giọng đọc.</string>
+    <string name="error_e202">Không thể khởi động giọng đọc.</string>
+    <string name="error_e203">Không thể đọc đoạn này.</string>
+    <string name="error_e204">Không thể phát âm thanh.</string>
+    <string name="error_e205">Gói model không hợp lệ hoặc không tương thích.</string>
+    <string name="error_e206">Tệp model bị lỗi hoặc chưa tải xong. Hãy tải lại.</string>
+    <string name="error_e207">Không thể gỡ model đang dùng hoặc còn model phụ thuộc.</string>
+    <string name="error_e301">Kiểm tra liên kết và kết nối mạng.</string>
+    <string name="error_e302">Tệp sách không hợp lệ hoặc thiếu nội dung.</string>
+    <string name="error_e303">Không thể lưu. Kiểm tra dung lượng trống.</string>
+    <string name="error_e999">Đã xảy ra lỗi. Vui lòng thử lại.</string>
+
+    <!-- App language -->
+    <string name="app_language">Ngôn ngữ ứng dụng</string>
+    <string name="app_language_system">Theo hệ thống</string>
+</resources>

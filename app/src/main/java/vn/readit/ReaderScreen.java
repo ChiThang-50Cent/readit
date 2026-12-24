@@ -36,6 +36,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
 
 /** Reader view screen: passage list, tabs, dock, follow behaviour and reader menus. */
 final class ReaderScreen extends ScreenBase {
@@ -351,11 +353,11 @@ final class ReaderScreen extends ScreenBase {
         readerBookLabel = null;
         readerBookmark = null;
         if (p() == null || p().book() == null) {
-            addRoot(messagePage("Đang mở sách…"));
+            addRoot(messagePage(tr(R.string.status_opening_book)));
             return;
         }
         if (p().chapter() == null) {
-            addRoot(messagePage("Đang mở chương…"));
+            addRoot(messagePage(tr(R.string.status_opening_chapter)));
             return;
         }
         readerTheme = Ui.theme(host);
@@ -395,19 +397,19 @@ final class ReaderScreen extends ScreenBase {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setMinimumHeight(Ui.dp(host, 58));
         bar.setPadding(Ui.dp(host, 8), host.insetTop + Ui.dp(host, 4), Ui.dp(host, 8), 0);
-        bar.addView(Ui.icon(host, R.drawable.arrow, "Quay lại", readerInk, 48, v -> host.show(host.readerOrigin)));
+        bar.addView(Ui.icon(host, R.drawable.arrow, tr(R.string.back), readerInk, 48, v -> host.show(host.readerOrigin)));
         TextView title = Ui.text(host, shortBookTitle(p().book()), 16, readerInk);
         readerBookLabel = title;
         title.setTypeface(Ui.sans(host, 720));
         title.setGravity(Gravity.CENTER);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setContentDescription("Mục lục");
+        title.setContentDescription(tr(R.string.contents));
         title.setMinHeight(Ui.dp(host, 48));
         title.setOnClickListener(v -> host.chapterList());
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        bar.addView(Ui.icon(host, R.drawable.more, "Tùy chọn đọc", readerInk, 48, v -> readerMenu()));
-        readerBookmark = Ui.icon(host, R.drawable.bookmark_outline, "Đánh dấu", readerInk, 48,
+        bar.addView(Ui.icon(host, R.drawable.more, tr(R.string.reading_options), readerInk, 48, v -> readerMenu()));
+        readerBookmark = Ui.icon(host, R.drawable.bookmark_outline, tr(R.string.reading_mark), readerInk, 48,
                 v -> toggleBookmark());
         bar.addView(readerBookmark);
         updateBookmarkIcon();
@@ -420,7 +422,7 @@ final class ReaderScreen extends ScreenBase {
         tabs.setPadding(Ui.dp(host, 4), Ui.dp(host, 4), Ui.dp(host, 4), Ui.dp(host, 4));
         tabs.setMinimumHeight(Ui.dp(host, 56));
         readerModeTabs = new TextView[3];
-        String[] labels = {"Gốc", host.targetLabel(), "Song ngữ"};
+        String[] labels = {tr(R.string.mode_original), host.targetLabel(), tr(R.string.mode_bilingual)};
         for (int i = 0; i < labels.length; i++) {
             final int mode = i;
             TextView tab = Ui.text(host, labels[i], 13, readerInk);
@@ -507,14 +509,14 @@ final class ReaderScreen extends ScreenBase {
         list.setOnItemClickListener((parent, view, position, id) -> toggleReaderChrome());
         page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        readerReturn = Ui.text(host, "Theo dòng đọc", 13, highlightColor());
+        readerReturn = Ui.text(host, tr(R.string.reading_follow), 13, highlightColor());
         readerReturn.setTypeface(Ui.sans(host, 760));
         readerReturn.setGravity(Gravity.CENTER);
         readerReturn.setMinHeight(Ui.dp(host, 48));
         readerReturn.setMinWidth(Ui.dp(host, 48));
         readerReturn.setPadding(Ui.dp(host, 18), Ui.dp(host, 10), Ui.dp(host, 18), Ui.dp(host, 10));
         readerReturn.setBackground(Ui.ripple(host, readerLightTheme() ? 0xfffbe7d6 : 0xff412f29, 24));
-        readerReturn.setContentDescription("Quay lại câu đang đọc");
+        readerReturn.setContentDescription(tr(R.string.reading_return_sentence));
         readerReturn.setVisibility(View.GONE);
         readerReturn.setOnClickListener(v -> returnToCurrent());
         LinearLayout.LayoutParams returnParams = new LinearLayout.LayoutParams(
@@ -584,12 +586,12 @@ final class ReaderScreen extends ScreenBase {
         speed.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
         speed.setFocusable(true);
         speed.setOnClickListener(v -> host.speedDialog());
-        speed.setContentDescription("Tốc độ đọc " + Ui.speed(p().speed()));
+        speed.setContentDescription(tr(R.string.reading_speed_value, Ui.speed(p().speed())));
         toolRow.addView(speed);
 
-        toolRow.addView(Ui.icon(host, R.drawable.text, "Chữ và giao diện", readerInk, 48,
+        toolRow.addView(Ui.icon(host, R.drawable.text, tr(R.string.text_and_appearance), readerInk, 48,
                 v -> host.typographySheet()));
-        ImageButton timerButton = Ui.icon(host, R.drawable.timer, "Hẹn giờ", readerInk, 48,
+        ImageButton timerButton = Ui.icon(host, R.drawable.timer, tr(R.string.sleep_timer), readerInk, 48,
                 v -> host.sleepDialog());
         dockHolder.timer = timerButton;
         toolRow.addView(timerButton);
@@ -600,7 +602,7 @@ final class ReaderScreen extends ScreenBase {
         progress.setMinimumHeight(Ui.dp(host, 48));
         progress.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
         progress.setFocusable(true);
-        progress.setContentDescription("Mở trình phát");
+        progress.setContentDescription(tr(R.string.reading_open_player));
         progress.setOnClickListener(v -> host.show(PLAYER));
         // A tap on the bar seeks there; the times on either side open the p().
         progress.setOnTouchListener((v, event) -> {
@@ -634,20 +636,20 @@ final class ReaderScreen extends ScreenBase {
         LinearLayout transport = Ui.row(host);
         transport.setGravity(Gravity.CENTER);
         transport.setPadding(0, Ui.dp(host, 6), 0, 0);
-        transport.addView(Ui.icon(host, R.drawable.previous, "Câu trước", readerInk, 48,
+        transport.addView(Ui.icon(host, R.drawable.previous, tr(R.string.previous_sentence), readerInk, 48,
                 v -> explicitReaderTransport(() -> p().previousSentence())));
         transport.addView(readerSeekControl(10, false, readerInk,
                 () -> explicitReaderTransport(() -> p().skipSeconds(-10))));
         readerPlay = readerLightTheme()
-                ? Ui.circleIcon(host, R.drawable.play, "Phát", Color.WHITE, LIGHT_ACCENT, 64, v -> toggleReaderPlayback())
-                : Ui.circleIcon(host, R.drawable.play, "Phát", Ui.PEACH_INK, Ui.PEACH, 64, v -> toggleReaderPlayback());
+                ? Ui.circleIcon(host, R.drawable.play, tr(R.string.play), Color.WHITE, LIGHT_ACCENT, 64, v -> toggleReaderPlayback())
+                : Ui.circleIcon(host, R.drawable.play, tr(R.string.play), Ui.PEACH_INK, Ui.PEACH, 64, v -> toggleReaderPlayback());
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(Ui.dp(host, 64), Ui.dp(host, 64));
         playParams.leftMargin = Ui.dp(host, 4);
         playParams.rightMargin = Ui.dp(host, 4);
         transport.addView(readerPlay, playParams);
         transport.addView(readerSeekControl(30, true, readerInk,
                 () -> explicitReaderTransport(() -> p().skipSeconds(30))));
-        transport.addView(Ui.icon(host, R.drawable.next, "Câu sau", readerInk, 48,
+        transport.addView(Ui.icon(host, R.drawable.next, tr(R.string.next_sentence), readerInk, 48,
                 v -> explicitReaderTransport(() -> p().nextSentence())));
         dockInner.addView(transport);
         dock.addView(dockInner);
@@ -753,7 +755,7 @@ final class ReaderScreen extends ScreenBase {
             TextView bannerText = Ui.text(host, "", 13.5f, readerInk);
             bannerText.setLineSpacing(0, 1.15f);
             banner.addView(bannerText);
-            TextView bannerAction = designButton("Dịch chương này", R.drawable.languages, 1, v -> {
+            TextView bannerAction = designButton(tr(R.string.reading_translate_chapter), R.drawable.languages, 1, v -> {
                 if (p() != null) p().translateChapter();
             });
             LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
@@ -794,8 +796,8 @@ final class ReaderScreen extends ScreenBase {
             holder.banner.setVisibility(View.GONE);
             return;
         }
-        holder.bannerText.setText(translating ? "Đang dịch chương này…"
-                : "Chương này chưa dịch · " + (int) gap[0] + " đoạn · ~" + Ui.money(gap[1]));
+        holder.bannerText.setText(translating ? tr(R.string.reading_translating_chapter)
+                : trCount(R.plurals.reading_untranslated, (int) gap[0], Ui.money(gap[1])));
         holder.bannerText.setTextColor(readerInk);
         holder.bannerAction.setVisibility(translating ? View.GONE : View.VISIBLE);
         holder.banner.setVisibility(View.VISIBLE);
@@ -820,11 +822,11 @@ final class ReaderScreen extends ScreenBase {
             root.addView(holder.detail);
             LinearLayout row = Ui.row(host);
             row.setGravity(Gravity.CENTER);
-            TextView previous = readerActionButton("Chương trước", () -> {
+            TextView previous = readerActionButton(tr(R.string.reading_previous_chapter), () -> {
                 if (p() != null) p().previousChapter();
             });
-            previous.setContentDescription("Chương trước");
-            TextView next = readerActionButton("Chương sau", () -> {
+            previous.setContentDescription(tr(R.string.reading_previous_chapter));
+            TextView next = readerActionButton(tr(R.string.reading_next_chapter), () -> {
                 if (p() == null) return;
                 if (readerHasNextChapter()) p().nextChapter();
                 else host.show(BOOK);
@@ -847,15 +849,15 @@ final class ReaderScreen extends ScreenBase {
         boolean hasNext = readerHasNextChapter();
         String nextTitle = hasNext && chapters != null && index + 1 < chapters.size()
                 ? chapterDisplay(chapters.get(index + 1).title) : "";
-        holder.end.setText(hasNext ? "Hết chương" : "Hết sách");
+        holder.end.setText(tr(hasNext ? R.string.reading_end_chapter : R.string.reading_end_book));
         holder.end.setTextColor(readerInk);
-        holder.detail.setText(hasNext ? (nextTitle.isEmpty() ? "Chương sau sẽ được tải về." : "Tiếp theo: " + nextTitle)
-                : "Bạn đã đọc đến chương cuối.");
+        holder.detail.setText(hasNext ? (nextTitle.isEmpty() ? tr(R.string.reading_next_download) : tr(R.string.reading_next_title, nextTitle))
+                : tr(R.string.reading_last_chapter));
         holder.detail.setTextColor(readerMutedColor());
         holder.previous.setEnabled(index > 0);
         holder.previous.setAlpha(index > 0 ? 1f : 0.38f);
-        holder.next.setText(hasNext ? "Chương sau" : "Về trang sách");
-        holder.next.setContentDescription(hasNext ? "Chương sau" : "Về trang sách");
+        holder.next.setText(tr(hasNext ? R.string.reading_next_chapter : R.string.reading_book_page));
+        holder.next.setContentDescription(tr(hasNext ? R.string.reading_next_chapter : R.string.reading_book_page));
         return convertView;
     }
 
@@ -888,7 +890,7 @@ final class ReaderScreen extends ScreenBase {
         } else {
             LinearLayout root = Ui.column(host);
             root.setPadding(Ui.dp(host, 20), 0, Ui.dp(host, 20), Ui.dp(host, 24));
-            TextView label = Ui.text(host, "Bản gốc", 12, readerMutedColor());
+            TextView label = Ui.text(host, tr(R.string.level_original), 12, readerMutedColor());
             label.setTypeface(Ui.sans(host, 700));
             label.setLetterSpacing(0.08f);
             label.setPadding(0, 0, 0, Ui.dp(host, 3));
@@ -920,7 +922,7 @@ final class ReaderScreen extends ScreenBase {
             errorCode.setSingleLine(true);
             errorCode.setEllipsize(TextUtils.TruncateAt.END);
             errorRow.addView(errorCode, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            TextView retry = readerActionButton("Thử lại", () -> { });
+            TextView retry = readerActionButton(tr(R.string.reading_retry), () -> { });
             retry.setTextSize(13);
             retry.setTextColor(highlightColor());
             retry.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
@@ -987,13 +989,13 @@ final class ReaderScreen extends ScreenBase {
         boolean failed = error != null;
         holder.errorRow.setVisibility(failed ? View.VISIBLE : View.GONE);
         holder.errorRow.setBackground(readerWarningBackground());
-        holder.retry.setContentDescription("Thử lại đoạn " + (passage + 1));
+        holder.retry.setContentDescription(tr(R.string.reading_retry_passage, passage + 1));
         holder.retry.setTextColor(highlightColor());
         holder.errorCode.setTextColor(readerErrorColor());
         holder.alert.setTextColor(readerErrorColor());
         if (failed) {
             holder.errorCode.setText(error);
-            holder.errorCode.setContentDescription("Lỗi " + error);
+            holder.errorCode.setContentDescription(tr(R.string.reading_error, error));
         }
         holder.signature = passageSignature(view, error, fallback);
         return convertView;
@@ -1059,8 +1061,8 @@ final class ReaderScreen extends ScreenBase {
                     light ? 0xffffffff : 0xff412f29, 11) : null);
             readerModeTabs[i].setTypeface(Ui.sans(host, on ? 800 : 700));
             readerModeTabs[i].setSelected(on);
-            String name = i == 0 ? "Gốc" : i == 1 ? host.targetLabel() : "Song ngữ";
-            readerModeTabs[i].setContentDescription(name + " chế độ đọc" + (on ? ", đã chọn" : ""));
+            String name = i == 0 ? tr(R.string.mode_original) : i == 1 ? host.targetLabel() : tr(R.string.mode_bilingual);
+            readerModeTabs[i].setContentDescription(tr(on ? R.string.reading_mode_selected : R.string.reading_mode_description, name));
         }
         if (readerTabsBar != null) {
             readerTabsBar.setBackground(Ui.background(host, light ? 0xffe9e5da : 0xff202024, 15));
@@ -1193,7 +1195,7 @@ final class ReaderScreen extends ScreenBase {
         }
         if (readerPlay != null) {
             readerPlay.setImageResource(active ? R.drawable.pause : R.drawable.play);
-            readerPlay.setContentDescription(active ? "Tạm dừng" : "Phát");
+            readerPlay.setContentDescription(tr(active ? R.string.pause : R.string.play));
         }
         if (readerVoice != null) {
             readerVoice.setText(p().narrationName());
@@ -1221,15 +1223,15 @@ final class ReaderScreen extends ScreenBase {
                 String speed = Ui.speed(p().speed());
                 dock.speed.setText(speed);
                 dock.speed.setTextColor(highlightColor());
-                dock.speed.setContentDescription("Tốc độ đọc " + speed);
+                dock.speed.setContentDescription(tr(R.string.reading_speed_value, speed));
             }
             if (dock.voiceHost != null) {
-                dock.voiceHost.setContentDescription("Mở trình phát, giọng đọc " + p().narrationName());
+                dock.voiceHost.setContentDescription(tr(R.string.reading_open_player_voice, p().narrationName()));
             }
             if (dock.timer != null) {
                 boolean timerOn = p().sleepMinutes() > 0 || p().sleepAtChapterEnd();
                 dock.timer.setColorFilter(timerOn ? Ui.PEACH : readerInk);
-                dock.timer.setContentDescription("Hẹn giờ: " + host.sleepLabel());
+                dock.timer.setContentDescription(tr(R.string.reading_timer_value, host.sleepLabel()));
             }
         }
     }
@@ -1623,49 +1625,44 @@ final class ReaderScreen extends ScreenBase {
         if (p() == null || p().book() == null) return;
         Library.BookRow book = p().book();
         // The timer, speed and voice already sit on the dock and p(), so the menu leaves them out.
-        List<String> headers = List.of("Điều hướng", host.screen == PLAYER ? "Nghe" : "Hiển thị", "Sách này");
+        List<String> headers = List.of(tr(R.string.reading_navigation), tr(host.screen == PLAYER ? R.string.reading_listen : R.string.reading_display), tr(R.string.reading_this_book));
         List<List<String>> groups = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
-        List<String> move = new ArrayList<>(List.of("Mục lục", "Dấu trang và ghi chú"));
+        List<String> move = new ArrayList<>(List.of(tr(R.string.contents), tr(R.string.bookmarks_and_notes)));
         actions.add(host::chapterList);
         actions.add(() -> host.bookmarksDialog(book));
         if (p().chapterIndex() > 0) {
-            move.add("Chương trước");
+            move.add(tr(R.string.reading_previous_chapter));
             actions.add(() -> { p().previousChapter(); host.updatePlayer(); });
         }
-        move.add("Chương sau");
+        move.add(tr(R.string.reading_next_chapter));
         actions.add(() -> { p().nextChapter(); host.updatePlayer(); });
         groups.add(move);
         if (host.screen == PLAYER) {
-            groups.add(List.of("Mở trang đọc", "Chế độ dịch"));
+            groups.add(List.of(tr(R.string.reading_open_reader), tr(R.string.reading_translation_mode)));
             actions.add(host::openReadAlong);
             actions.add(host::modeDialog);
         } else {
-            groups.add(List.of("Chữ và giao diện", "Chế độ dịch",
-                    host.immersive ? "Thoát toàn màn hình" : "Toàn màn hình"));
+            groups.add(List.of(tr(R.string.text_and_appearance), tr(R.string.reading_translation_mode),
+                    tr(host.immersive ? R.string.reading_exit_fullscreen : R.string.reading_fullscreen)));
             actions.add(host::typographySheet);
             actions.add(host::modeDialog);
             actions.add(() -> host.applyImmersive(!host.immersive));
         }
-        groups.add(List.of("Cài đặt sách", "Cách đọc tên riêng"));
+        groups.add(List.of(tr(R.string.book_settings), tr(R.string.reading_name_pronunciation)));
         actions.add(() -> host.openBookSheet("book", book, READER));
         actions.add(() -> host.openBookSheet("names", book, READER));
-        Ui.chooseSections(host, host.screen == PLAYER ? "Đang nghe" : "Đang đọc", null, headers, groups, -1,
+        Ui.chooseSections(host, tr(host.screen == PLAYER ? R.string.reading_listening : R.string.reading_reading), null, headers, groups, -1,
                 which -> actions.get(which).run());
     }
 
     void modeDialog() {
         if (p() == null) return;
         String target = host.targetLabel();
-        if ("Vietnamese".equals(target)) target = "Tiếng Việt";
-        else if ("English".equals(target)) target = "Tiếng Anh";
-        else if ("Japanese".equals(target)) target = "Tiếng Nhật";
-        else if ("Chinese".equals(target)) target = "Tiếng Trung";
-        else if ("Korean".equals(target)) target = "Tiếng Hàn";
-        List<String> items = List.of("Nguyên bản", target, "Song ngữ");
+        List<String> items = List.of(tr(R.string.reading_original), target, tr(R.string.mode_bilingual));
         String mode = playerMode();
         int current = Reading.BILINGUAL.equals(mode) ? 2 : Reading.VIETNAMESE.equals(mode) ? 1 : 0;
-        Ui.choose(host, "Chế độ dịch", items, current, which -> {
+        Ui.choose(host, tr(R.string.reading_translation_mode), items, current, which -> {
             p().setMode(which == 0 ? Reading.ORIGINAL : which == 1 ? Reading.VIETNAMESE : Reading.BILINGUAL);
             host.refreshScreen();
         });
@@ -1674,21 +1671,23 @@ final class ReaderScreen extends ScreenBase {
     void passageMenu(int passage, int sentence) {
         if (p() == null || p().book() == null) return;
         String quote = sentenceText(passage, sentence);
-        List<String> items = new ArrayList<>(List.of("Phát từ đây", "Thêm dấu trang", "Thêm ghi chú",
-                "Sao chép đoạn văn"));
-        if (readerNeedsTranslation) items.addAll(List.of("Dịch lại đoạn này", "Sửa bản dịch"));
-        items.add("Tạo lại âm thanh đoạn này");
-        Ui.choose(host, "Đoạn " + (passage + 1), quote, items, which -> {
-            switch (items.get(which)) {
-                case "Phát từ đây":
+        List<Integer> ids = new ArrayList<>(List.of(R.string.reading_play_from, R.string.reading_add_bookmark, R.string.reading_add_note,
+                R.string.reading_copy_passage));
+        if (readerNeedsTranslation) ids.addAll(List.of(R.string.reading_retranslate, R.string.reading_edit_translation));
+        ids.add(R.string.reading_regenerate_audio);
+        List<String> items = new ArrayList<>();
+        for (int id : ids) items.add(tr(id));
+        Ui.choose(host, tr(R.string.reading_passage_number, passage + 1), quote, items, which -> {
+            switch (ids.get(which)) {
+                case R.string.reading_play_from:
                     p().playFrom(passage, sentence);
                     enableReaderFollow(true);
                     break;
-                case "Thêm dấu trang": addBookmark(passage, sentence, false); break;
-                case "Thêm ghi chú": addBookmark(passage, sentence, true); break;
-                case "Sao chép đoạn văn": copyPassage(passage); break;
-                case "Dịch lại đoạn này": p().retranslate(passage); break;
-                case "Sửa bản dịch": editTranslation(passage); break;
+                case R.string.reading_add_bookmark: addBookmark(passage, sentence, false); break;
+                case R.string.reading_add_note: addBookmark(passage, sentence, true); break;
+                case R.string.reading_copy_passage: copyPassage(passage); break;
+                case R.string.reading_retranslate: p().retranslate(passage); break;
+                case R.string.reading_edit_translation: editTranslation(passage); break;
                 default: p().regenerateAudio(passage); break;
             }
         });
@@ -1705,13 +1704,8 @@ final class ReaderScreen extends ScreenBase {
         String current = translations.get(passage);
         if (current == null) current = "";
         String target = host.targetLabel();
-        if ("Vietnamese".equals(target)) target = "Tiếng Việt";
-        else if ("English".equals(target)) target = "Tiếng Anh";
-        else if ("Japanese".equals(target)) target = "Tiếng Nhật";
-        else if ("Chinese".equals(target)) target = "Tiếng Trung";
-        else if ("Korean".equals(target)) target = "Tiếng Hàn";
-        Ui.promptQuoted(host, "Sửa bản dịch", p().original(passage), target + " cho đoạn này", current,
-                true, false, "Lưu", value -> !value.isEmpty(), "Bản dịch không được để trống.", value -> {
+        Ui.promptQuoted(host, tr(R.string.reading_edit_translation), p().original(passage), tr(R.string.reading_target_passage, target), current,
+                true, false, tr(R.string.save), value -> !value.isEmpty(), tr(R.string.reading_translation_empty), value -> {
                     p().editTranslation(passage, value);
                     invalidateReaderContent();
                 });
@@ -1725,13 +1719,13 @@ final class ReaderScreen extends ScreenBase {
         Reading.View view = safePassageView(passage);
         int offset = sentence >= 0 && sentence < view.sentences.size() ? view.sentences.get(sentence).start : 0;
         if (withNote) {
-            Ui.promptQuoted(host, "Thêm ghi chú", sentenceText(passage, sentence), "Ghi chú", "", true, false,
-                    "Lưu", null, null, value -> repo().addBookmark(book.id, chapter.id, passage, sentence, offset,
+            Ui.promptQuoted(host, tr(R.string.reading_add_note), sentenceText(passage, sentence), tr(R.string.note), "", true, false,
+                    tr(R.string.save), null, null, value -> repo().addBookmark(book.id, chapter.id, passage, sentence, offset,
                             value, id -> {
                                 if (!alive()) return;
                                 loadBookmarks();
                                 updateBookmarkIcon();
-                                Ui.toast(host, "Đã lưu ghi chú.");
+                                Ui.toast(host, tr(R.string.reading_note_saved));
                             }));
             return;
         }
@@ -1739,7 +1733,7 @@ final class ReaderScreen extends ScreenBase {
             if (!alive()) return;
             loadBookmarks();
             updateBookmarkIcon();
-            Ui.snackbar(host, "Đã thêm dấu trang.", "Hoàn tác", () -> {
+            Ui.snackbar(host, tr(R.string.reading_bookmark_added), tr(R.string.undo), () -> {
                 repo().deleteBookmark(id, ignored -> {
                     if (!alive()) return;
                     loadBookmarks();
@@ -1768,7 +1762,7 @@ final class ReaderScreen extends ScreenBase {
             if (!alive()) return;
             loadBookmarks();
             updateBookmarkIcon();
-            Ui.snackbar(host, "Đã bỏ dấu trang.", "Hoàn tác", () -> restoreBookmark(existing));
+            Ui.snackbar(host, tr(R.string.reading_bookmark_removed), tr(R.string.undo), () -> restoreBookmark(existing));
         });
     }
 
@@ -1787,14 +1781,14 @@ final class ReaderScreen extends ScreenBase {
         readerBookmarkPassage = p() == null ? -1 : p().passageIndex();
         readerBookmark.setImageResource(marked ? R.drawable.bookmark : R.drawable.bookmark_outline);
         readerBookmark.setColorFilter(marked ? highlightColor() : readerInk);
-        readerBookmark.setContentDescription(marked ? "Bỏ dấu trang" : "Đánh dấu");
+        readerBookmark.setContentDescription(tr(marked ? R.string.reading_remove_bookmark : R.string.reading_mark));
     }
 
     void copyPassage(int passage) {
         String text = safePassageView(passage).text;
         android.content.ClipboardManager clipboard = host.getSystemService(android.content.ClipboardManager.class);
-        clipboard.setPrimaryClip(ClipData.newPlainText("Đoạn văn", text));
-        Ui.toast(host, "Đã sao chép đoạn văn.");
+        clipboard.setPrimaryClip(ClipData.newPlainText(tr(R.string.reading_passage), text));
+        Ui.toast(host, tr(R.string.reading_passage_copied));
     }
 
     void openReadAlong() {

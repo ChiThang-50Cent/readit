@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reader -->
+    <string name="reader_cancelling">Cancelling…</string>
+    <string name="reader_checking_model">Checking model</string>
+    <string name="reader_reading_model_link">Reading model link…</string>
+    <string name="reader_checking_model_pack">Checking model pack</string>
+    <string name="reader_reading_zip">Reading ZIP file…</string>
+    <string name="reader_cannot_import_zip">Cannot import ZIP file</string>
+    <string name="reader_installing">Installing %1$s</string>
+    <string name="reader_starting">Starting…</string>
+    <string name="reader_install_cancelled">Installation cancelled.</string>
+    <string name="reader_cannot_install">Cannot install %1$s</string>
+
+    <!-- Player -->
+    <string name="player_nothing_playing">Nothing is playing.</string>
+    <string name="player_listening">Now playing</string>
+    <string name="player_options">Player options</string>
+    <string name="player_mark">Bookmark</string>
+    <string name="player_voice">Voice</string>
+    <string name="player_sound">Sound</string>
+    <string name="player_read_along">Read along</string>
+    <string name="player_active">%1$s, on</string>
+    <string name="player_elapsed">Played %1$s</string>
+    <string name="player_total">Total duration %1$s</string>
+    <string name="player_mode">Reading mode: %1$s</string>
+    <!-- Narrow tool labels: the timer is off, or stops at the end of the chapter -->
+    <string name="player_timer">Timer</string>
+    <string name="player_end_chapter">Chapter</string>
+
+    <!-- Import -->
+    <string name="import_reading_file">Importing file</string>
+    <string name="import_exporting">Exporting</string>
+    <string name="import_importing">Importing</string>
+    <string name="import_writing_archive">Writing archive…</string>
+    <string name="import_reading_archive">Reading archive…</string>
+    <plurals name="import_translations_imported"><item quantity="one">%1$d translation was imported.</item><item quantity="other">%1$d translations were imported.</item></plurals>
+    <string name="import_export_complete">Export complete.</string>
+    <string name="import_complete">Import complete.</string>
+    <string name="import_cannot_export">Cannot export library</string>
+    <string name="import_from_web">From web link</string>
+    <string name="import_from_file">From file (EPUB, TXT, HTML)</string>
+    <string name="import_paste">Paste text</string>
+    <string name="import_book">Import book</string>
+    <string name="import_from_link">Import from link</string>
+    <string name="import_action">Import</string>
+    <string name="import_http_link">Paste an HTTP or HTTPS link.</string>
+    <string name="import_reading_link">Importing link</string>
+    <string name="import_title">Title</string>
+    <string name="import_paste_story">Paste story text</string>
+    <string name="import_paste_first">Paste text first.</string>
+    <string name="import_pasted_title">Pasted text</string>
+    <string name="import_reading_text">Importing text</string>
+    <string name="import_wait">Waiting…</string>
+    <string name="import_cancelled">Import cancelled.</string>
+    <string name="import_cannot_import">Cannot import</string>
+</resources>

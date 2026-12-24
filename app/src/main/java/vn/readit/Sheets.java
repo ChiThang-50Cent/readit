@@ -32,29 +32,20 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
 
 /** Sheet host and settings pages (book settings, narrator, languages, models, downloads). */
 final class Sheets extends ScreenBase {
     private ReaderRepository.SheetBundle bundle;
     private int loadToken;
-    static final String SAME_LANGUAGE_NOTE = "Trùng ngôn ngữ gốc nên không dịch.";
-    static final String LANGUAGES_INFO = "Đổi ngôn ngữ dịch không xóa bản dịch và âm thanh cũ; chuyển "
-            + "về là dùng lại được. Ngôn ngữ mới chỉ được dịch khi bạn mở hoặc tải chương.\n\n"
-            + "Tự nhận diện dựa vào chữ viết của sách.\n\n"
-            + "Mặc định chỉ áp dụng cho sách nhập sau này; mỗi sách giữ ngôn ngữ riêng.";
-    static final String PROFILE_INFO = "Hồ sơ chỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên. "
-            + "Muốn đổi một đoạn đã dịch, chọn “Dịch lại đoạn này” khi đọc.\n\n"
-            + "Tên riêng: mặc định giữ nguyên. Thuật ngữ luôn được ưu tiên hơn lựa chọn này.\n\n"
-            + "Xưng hô: để trống thì tự chọn theo ngữ cảnh. Ví dụ: “em” cho nữ chính, “anh” cho nam chính.";
-    static final String PRONUNCIATION_INFO = "Chỉ đổi cách đọc, chữ trong sách giữ nguyên.\n\n"
-            + "Viết cách đọc bằng âm tiết tiếng Việt, ví dụ “Gai”. Tên phải khớp đúng chữ hoa/thường và trọn "
-            + "cụm. Chỉ áp dụng cho giọng tiếng Việt.\n\n"
-            + "Mục của sách được ưu tiên hơn mục dùng chung. Chỉ những câu có tên đã đổi mới cần tạo lại âm thanh.\n\n"
-            + "Tự đọc tên nước ngoài (thử nghiệm): chỉ cho sách này và giọng Turbo, khi đoạn văn cho biết rõ "
-            + "tên đọc theo tiếng Anh hoặc Pháp. Không chắc thì giữ cách đọc cũ; mục bạn tự thêm luôn được ưu tiên.";
+    static final int SAME_LANGUAGE_NOTE = R.string.sheet_same_language_note;
+    static final int LANGUAGES_INFO = R.string.sheet_languages_info;
+    static final int PROFILE_INFO = R.string.sheet_profile_info;
+    static final int PRONUNCIATION_INFO = R.string.sheet_pronunciation_info;
     private long sampleCacheBook = -1, sampleCacheChapter = -1;
     private String sampleCacheText = "";
 
@@ -183,7 +174,7 @@ final class Sheets extends ScreenBase {
                 chip.setOnClickListener(v -> {
                     p().setSpeed(rate);
                     if (holder[0] != null) holder[0].dismiss();
-                    Ui.toast(host, "Tốc độ đọc: " + speedText(rate));
+                    Ui.toast(host, tr(R.string.sheet_message_narration_speed, speedText(rate)));
                 });
                 LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(0,
                         ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -193,7 +184,7 @@ final class Sheets extends ScreenBase {
             }
             content.addView(row);
         }
-        holder[0] = Ui.sheet(host, "Tốc độ đọc", content);
+        holder[0] = Ui.sheet(host, tr(R.string.narration_speed), content);
     }
 
     void openSheet(String id, int returnTo) {
@@ -259,12 +250,12 @@ final class Sheets extends ScreenBase {
 
     void build() {
         if (p() == null || repo() == null) {
-            addRoot(messagePage("Đang khởi động…"));
+            addRoot(messagePage(tr(R.string.starting)));
             return;
         }
         final boolean restoring = restoreSheetBookId >= 0;
         if (restoring && !restoreBookLoaded) {
-            addRoot(messagePage("Đang tải…"));
+            addRoot(messagePage(tr(R.string.loading)));
             return;
         }
         if (restoring && sheetBook == null) {
@@ -280,7 +271,7 @@ final class Sheets extends ScreenBase {
         final boolean namesOnly = "names".equals(id) || ("dictionary".equals(id) && false);
         final long scopeId = dictionaryScope == 0 ? 0 : targetId;
         final int level = downloadLevel, scopeIndex = downloadScope;
-        addRoot(messagePage("Đang tải…"));
+        addRoot(messagePage(tr(R.string.loading)));
         repo().sheetBundle(targetId, id, pb.chapter(), pb.translator(), scopeId, namesOnly,
                 pb.models(), pb.voiceId(), !pb.voiceList().isEmpty(), pb.mode(), level, scopeIndex,
                 data -> {
@@ -314,7 +305,7 @@ final class Sheets extends ScreenBase {
                     }
                 }, failure -> {
                     if (alive() && host.screen == SETTINGS_SHEET && token == loadToken && id.equals(sheetId))
-                        addRoot(messagePage("Không thể tải dữ liệu."));
+                        addRoot(messagePage(tr(R.string.sheet_label_could_not_load_data)));
                 });
     }
 
@@ -328,10 +319,10 @@ final class Sheets extends ScreenBase {
     String downloadSummary() {
         boolean wifi = host.getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
         boolean charging = host.getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
-        if (wifi && charging) return "Wi-Fi · khi sạc";
-        if (wifi) return "Chỉ Wi-Fi";
-        if (charging) return "Mọi mạng · khi sạc";
-        return "Mọi mạng";
+        if (wifi && charging) return tr(R.string.sheet_label_wi_fi_while_charging);
+        if (wifi) return tr(R.string.sheet_label_wi_fi_only);
+        if (charging) return tr(R.string.sheet_label_any_network_while_charging);
+        return tr(R.string.sheet_label_any_network);
     }
 
 
@@ -351,7 +342,7 @@ final class Sheets extends ScreenBase {
             if (key != null) changes.put(key, value);
             payload = changes.toString();
         } catch (JSONException e) {
-            Ui.toast(host, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.");
+            Ui.toast(host, tr(R.string.sheet_settings_not_saved));
             return;
         }
         final long bookId = book.id;
@@ -366,24 +357,24 @@ final class Sheets extends ScreenBase {
                 host.refreshTargetLanguage();
                 host.invalidateReaderContent();
             }
-        }, error -> Ui.toast(host, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi."));
+        }, error -> Ui.toast(host, tr(R.string.sheet_settings_not_saved)));
     }
 
     private String profileSummary(JSONObject settings) {
         JSONObject style = settings == null ? null : settings.optJSONObject("style");
         String register = style == null ? "natural" : style.optString("register", "natural");
         String names = style != null && "localize".equals(style.optString("names", "keep"))
-                ? "Việt hóa tên" : "Giữ tên";
-        return viRegister(register) + " · " + names;
+                ? tr(R.string.names_localize) : tr(R.string.names_keep);
+        return registerName(register) + " · " + names;
     }
 
     void pageLanguages() {
-        final String[] sourceLabels = {"Tự nhận diện", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn", "Tiếng Việt"};
-        final String[] targetLabels = {"Tiếng Việt", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn"};
+        final String[] sourceLabels = {tr(R.string.language_auto), tr(R.string.language_en), tr(R.string.language_ja), tr(R.string.language_zh), tr(R.string.language_ko), tr(R.string.language_vi)};
+        final String[] targetLabels = {tr(R.string.language_vi), tr(R.string.language_en), tr(R.string.language_ja), tr(R.string.language_zh), tr(R.string.language_ko)};
         Library.BookRow book = bundle == null ? null : bundle.book;
         if (book == null) {
-            LinearLayout page = sheetPage("Ngôn ngữ", LANGUAGES_INFO);
-            sheetLabel(page, "Ngôn ngữ gốc mặc định");
+            LinearLayout page = sheetPage(tr(R.string.languages), tr(LANGUAGES_INFO));
+            sheetLabel(page, tr(R.string.sheet_label_default_source_language));
             String defaultSource = host.getSharedPreferences("settings", 0).getString("defaultSourceLang", Language.AUTO);
             int sourceIndex = 0;
             for (int i = 0; i < Language.SOURCES.length; i++)
@@ -391,10 +382,10 @@ final class Sheets extends ScreenBase {
             choices(page, sourceLabels, sourceIndex, index -> {
                 host.getSharedPreferences("settings", 0).edit()
                         .putString("defaultSourceLang", Language.SOURCES[index]).apply();
-                Ui.toast(host, "Ngôn ngữ gốc cho sách mới: " + sourceLabels[index] + ".");
+                Ui.toast(host, tr(R.string.sheet_message_source_language_for_new_books, sourceLabels[index]));
                 host.refreshSheet();
             });
-            sheetLabel(page, "Ngôn ngữ dịch mặc định");
+            sheetLabel(page, tr(R.string.sheet_label_default_target_language));
             String defaultTarget = host.getSharedPreferences("settings", 0).getString("defaultTargetLang", Language.VI);
             int targetIndex = 0;
             for (int i = 0; i < Language.TARGETS.length; i++)
@@ -402,7 +393,7 @@ final class Sheets extends ScreenBase {
             choices(page, targetLabels, targetIndex, index -> {
                 host.getSharedPreferences("settings", 0).edit()
                         .putString("defaultTargetLang", Language.TARGETS[index]).apply();
-                Ui.toast(host, "Sách mới sẽ dịch sang " + targetLabels[index] + ".");
+                Ui.toast(host, tr(R.string.sheet_message_new_books_will_be_translated_into, targetLabels[index]));
                 host.refreshSheet();
             });
             finishSheet(page);
@@ -412,45 +403,45 @@ final class Sheets extends ScreenBase {
         String configured = Language.configuredSource(settings);
         String target = Language.target(settings);
         String detected = Language.detect(bundle.sampleText);
-        LinearLayout page = sheetPage("Ngôn ngữ", LANGUAGES_INFO);
-        sheetNote(page, "Sách này · " + book.title);
-        sheetLabel(page, "Ngôn ngữ gốc");
+        LinearLayout page = sheetPage(tr(R.string.languages), tr(LANGUAGES_INFO));
+        sheetNote(page, tr(R.string.this_book, book.title));
+        sheetLabel(page, tr(R.string.sheet_label_source_language));
         int sourceIndex = 0;
         for (int i = 0; i < Language.SOURCES.length; i++)
             if (Language.SOURCES[i].equals(configured)) sourceIndex = i;
         choices(page, sourceLabels, sourceIndex, index -> {
             saveBookSetting(book, "sourceLang", Language.SOURCES[index]);
             Ui.toast(host, Language.AUTO.equals(Language.SOURCES[index])
-                    ? "Ngôn ngữ gốc: Tự nhận diện (" + viLanguage(detected) + ")."
-                    : "Ngôn ngữ gốc: " + viLanguage(Language.SOURCES[index]) + ".");
+                    ? tr(R.string.sheet_message_source_language_detect_automatically, languageName(detected))
+                    : tr(R.string.sheet_message_source_language, languageName(Language.SOURCES[index])));
             host.refreshSheet();
         });
-        if (Language.AUTO.equals(configured)) sheetNote(page, "Nhận diện được: " + viLanguage(detected) + ".");
+        if (Language.AUTO.equals(configured)) sheetNote(page, tr(R.string.sheet_message_detected, languageName(detected)));
 
-        sheetLabel(page, "Dịch sang");
+        sheetLabel(page, tr(R.string.sheet_label_translate_to));
         int targetIndex = 0;
         for (int i = 0; i < Language.TARGETS.length; i++)
             if (Language.TARGETS[i].equals(target)) targetIndex = i;
         choices(page, targetLabels, targetIndex, index -> {
             String next = Language.TARGETS[index];
             saveBookSetting(book, "targetLang", next);
-            Ui.toast(host, "Dịch sang " + viLanguage(next) + ".");
+            Ui.toast(host, tr(R.string.sheet_message_translate_into, languageName(next)));
             host.refreshSheet();
         });
         if (Language.same(Language.source(settings, bundle.sampleText), target))
-            sheetNote(page, SAME_LANGUAGE_NOTE);
+            sheetNote(page, tr(SAME_LANGUAGE_NOTE));
 
-        sheetSection(page, "Giọng đọc cho sách này");
+        sheetSection(page, tr(R.string.sheet_label_voice_for_this_book));
         String narrationLang = bundle.narrationLanguage;
         String chosenVoice = p().bookVoice(settings);
         String narrator = Language.VI.equals(narrationLang) ? voiceLabel(chosenVoice)
-                : "Android TTS · " + viLanguage(narrationLang);
-        sheetNote(page, "Đọc bằng " + narrator + " · chế độ " + viModeName(p().mode(), target) + ".");
-        settingRow(page, R.drawable.edit, "Hồ sơ dịch", profileSummary(bundle.settings),
+                : tr(R.string.system_voice, languageName(narrationLang));
+        sheetNote(page, tr(R.string.sheet_message_narrated_by_mode, narrator, modeName(p().mode(), target)));
+        settingRow(page, R.drawable.edit, tr(R.string.translation_profile), profileSummary(bundle.settings),
                 v -> host.openBookSheet("profile", book, SETTINGS_SHEET));
 
-        sheetSection(page, "Mặc định cho sách mới");
-        sheetLabel(page, "Ngôn ngữ gốc");
+        sheetSection(page, tr(R.string.sheet_label_defaults_for_new_books));
+        sheetLabel(page, tr(R.string.sheet_label_source_language));
         String defaultSource = host.getSharedPreferences("settings", 0).getString("defaultSourceLang", Language.AUTO);
         int defaultSourceIndex = 0;
         for (int i = 0; i < Language.SOURCES.length; i++)
@@ -458,10 +449,10 @@ final class Sheets extends ScreenBase {
         choices(page, sourceLabels, defaultSourceIndex, index -> {
             host.getSharedPreferences("settings", 0).edit()
                     .putString("defaultSourceLang", Language.SOURCES[index]).apply();
-            Ui.toast(host, "Ngôn ngữ gốc cho sách mới: " + sourceLabels[index] + ".");
+            Ui.toast(host, tr(R.string.sheet_message_source_language_for_new_books, sourceLabels[index]));
             host.refreshSheet();
         });
-        sheetLabel(page, "Ngôn ngữ dịch");
+        sheetLabel(page, tr(R.string.sheet_label_target_language));
         String defaultTarget = host.getSharedPreferences("settings", 0).getString("defaultTargetLang", Language.VI);
         int defaultTargetIndex = 0;
         for (int i = 0; i < Language.TARGETS.length; i++)
@@ -469,7 +460,7 @@ final class Sheets extends ScreenBase {
         choices(page, targetLabels, defaultTargetIndex, index -> {
             host.getSharedPreferences("settings", 0).edit()
                     .putString("defaultTargetLang", Language.TARGETS[index]).apply();
-            Ui.toast(host, "Sách mới sẽ dịch sang " + targetLabels[index] + ".");
+            Ui.toast(host, tr(R.string.sheet_message_new_books_will_be_translated_into, targetLabels[index]));
             host.refreshSheet();
         });
         finishSheet(page);
@@ -478,9 +469,9 @@ final class Sheets extends ScreenBase {
     void pageProfile() {
         Library.BookRow book = bundle == null ? null : bundle.book;
         if (book == null) {
-            LinearLayout page = sheetPage("Hồ sơ dịch", null, null);
-            sheetNote(page, "Cần nhập sách trước khi chỉnh hồ sơ dịch.");
-            page.addView(designButton("Về thư viện", R.drawable.library, 1, v -> host.show(LIBRARY)));
+            LinearLayout page = sheetPage(tr(R.string.translation_profile), null, null);
+            sheetNote(page, tr(R.string.sheet_profile_needs_book));
+            page.addView(designButton(tr(R.string.open_library), R.drawable.library, 1, v -> host.show(LIBRARY)));
             finishSheet(page);
             return;
         }
@@ -502,32 +493,32 @@ final class Sheets extends ScreenBase {
                 savedSettings.put("style", savedStyle);
             } catch (JSONException ignored) { }
         };
-        final String[] sourceLabels = {"Tự nhận diện", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn", "Tiếng Việt"};
-        final String[] targetLabels = {"Tiếng Việt", "Tiếng Anh", "Tiếng Nhật", "Tiếng Trung", "Tiếng Hàn"};
-        final String[] registerLabels = {"Tự nhiên", "Trang trọng", "Đời thường", "Trữ tình"};
+        final String[] sourceLabels = {tr(R.string.language_auto), tr(R.string.language_en), tr(R.string.language_ja), tr(R.string.language_zh), tr(R.string.language_ko), tr(R.string.language_vi)};
+        final String[] targetLabels = {tr(R.string.language_vi), tr(R.string.language_en), tr(R.string.language_ja), tr(R.string.language_zh), tr(R.string.language_ko)};
+        final String[] registerLabels = {tr(R.string.register_natural), tr(R.string.register_formal), tr(R.string.register_casual), tr(R.string.register_lyrical)};
         final String[] registerKeys = {"natural", "formal", "casual", "lyrical"};
         String names = style.optString("names", "keep");
         String register = style.optString("register", "natural");
         String configured = Language.configuredSource(savedSettings);
         String target = Language.target(savedSettings);
-        LinearLayout page = sheetPage("Hồ sơ dịch", PROFILE_INFO);
-        sheetNote(page, "Sách này · " + book.title);
+        LinearLayout page = sheetPage(tr(R.string.translation_profile), tr(PROFILE_INFO));
+        sheetNote(page, tr(R.string.this_book, book.title));
 
-        sheetSection(page, "Ngôn ngữ");
+        sheetSection(page, tr(R.string.languages));
         String sourceDisplay = Language.AUTO.equals(configured)
-                ? "Tự nhận diện (" + viLanguage(Language.source(savedSettings, bundle.sampleText)) + ")"
-                : viLanguage(configured);
+                ? tr(R.string.sheet_message_detect_automatically, languageName(Language.source(savedSettings, bundle.sampleText)))
+                : languageName(configured);
         int sourceChoice = 0;
         for (int i = 0; i < Language.SOURCES.length; i++)
             if (Language.SOURCES[i].equals(configured)) sourceChoice = i;
         final int sourceSelected = sourceChoice;
-        settingRow(page, R.drawable.languages, "Dịch từ", sourceDisplay, v -> {
+        settingRow(page, R.drawable.languages, tr(R.string.sheet_label_translate_from), sourceDisplay, v -> {
             List<String> items = new ArrayList<>(Arrays.asList(sourceLabels));
-            Ui.choose(host, "Dịch từ", items, sourceSelected, which -> {
+            Ui.choose(host, tr(R.string.sheet_label_translate_from), items, sourceSelected, which -> {
                 try { savedSettings.put("sourceLang", Language.SOURCES[which]); } catch (JSONException ignored) { }
                 keepDraft.run();
                 saveBookSettings(book, savedStyle, "sourceLang", Language.SOURCES[which]);
-                Ui.toast(host, "Ngôn ngữ gốc: " + sourceLabels[which] + ".");
+                Ui.toast(host, tr(R.string.sheet_message_source_language_2, sourceLabels[which]));
                 host.refreshSheet();
             });
         });
@@ -535,22 +526,22 @@ final class Sheets extends ScreenBase {
         for (int i = 0; i < Language.TARGETS.length; i++)
             if (Language.TARGETS[i].equals(target)) targetChoice = i;
         final int targetSelected = targetChoice;
-        settingRow(page, R.drawable.book_open, "Dịch sang", viLanguage(target), v -> {
+        settingRow(page, R.drawable.book_open, tr(R.string.sheet_label_translate_to), languageName(target), v -> {
             List<String> items = new ArrayList<>(Arrays.asList(targetLabels));
-            Ui.choose(host, "Dịch sang", items, targetSelected, which -> {
+            Ui.choose(host, tr(R.string.sheet_label_translate_to), items, targetSelected, which -> {
                 try { savedSettings.put("targetLang", Language.TARGETS[which]); } catch (JSONException ignored) { }
                 keepDraft.run();
                 saveBookSettings(book, savedStyle, "targetLang", Language.TARGETS[which]);
-                Ui.toast(host, "Dịch sang: " + targetLabels[which] + ".");
+                Ui.toast(host, tr(R.string.sheet_message_translate_to, targetLabels[which]));
                 host.refreshSheet();
             });
         });
         if (Language.same(Language.source(savedSettings, bundle.sampleText), target))
-            sheetNote(page, SAME_LANGUAGE_NOTE);
-        page.addView(designButton("Ngôn ngữ và mặc định", R.drawable.languages, 3,
+            sheetNote(page, tr(SAME_LANGUAGE_NOTE));
+        page.addView(designButton(tr(R.string.sheet_label_languages_and_defaults), R.drawable.languages, 3,
                 v -> host.openBookSheet("languages", book, SETTINGS_SHEET)));
 
-        sheetSection(page, "Văn phong");
+        sheetSection(page, tr(R.string.sheet_label_writing_style));
         int registerIndex = 0;
         for (int i = 0; i < registerKeys.length; i++)
             if (registerKeys[i].equals(register)) registerIndex = i;
@@ -561,14 +552,14 @@ final class Sheets extends ScreenBase {
             } catch (JSONException ignored) { }
             keepDraft.run();
             saveBookStyle(book, savedStyle);
-            Ui.toast(host, "Văn phong: " + registerLabels[index] + ".");
+            Ui.toast(host, tr(R.string.sheet_message_writing_style, registerLabels[index]));
             host.refreshSheet();
         });
 
         LinearLayout preview = Ui.column(host);
         preview.setPadding(Ui.dp(host, 16), Ui.dp(host, 14), Ui.dp(host, 16), Ui.dp(host, 14));
         preview.setBackground(Ui.background(host, Ui.PANEL, 16));
-        TextView previewLabel = Ui.text(host, "Bản xem trước", 12, Ui.PEACH);
+        TextView previewLabel = Ui.text(host, tr(R.string.sheet_label_preview), 12, Ui.PEACH);
         previewLabel.setTypeface(Ui.sans(host, 650));
         preview.addView(previewLabel);
         TextView previewText = Ui.serif(host, bundle.profilePreview, 15.5f, Ui.TEXT);
@@ -577,35 +568,35 @@ final class Sheets extends ScreenBase {
         preview.addView(previewText);
         Ui.add(page, preview, 2);
 
-        settingRow(page, R.drawable.text, "Tên riêng",
-                "localize".equals(names) ? "Việt hóa" : "Giữ nguyên", v -> {
-                    List<String> items = Arrays.asList("Giữ nguyên", "Việt hóa");
-                    Ui.choose(host, "Tên riêng", items, "localize".equals(names) ? 1 : 0, which -> {
+        settingRow(page, R.drawable.text, tr(R.string.sheet_label_names),
+                "localize".equals(names) ? tr(R.string.sheet_label_use_vietnamese_names) : tr(R.string.sheet_label_keep_as_is), v -> {
+                    List<String> items = Arrays.asList(tr(R.string.sheet_label_keep_as_is), tr(R.string.sheet_label_use_vietnamese_names));
+                    Ui.choose(host, tr(R.string.sheet_label_names), items, "localize".equals(names) ? 1 : 0, which -> {
                         try {
                             savedStyle.put("names", which == 0 ? "keep" : "localize");
                             savedSettings.put("style", savedStyle);
                         } catch (JSONException ignored) { }
                         keepDraft.run();
                         saveBookStyle(book, savedStyle);
-                        Ui.toast(host, which == 0 ? "Giữ nguyên tên riêng." : "Việt hóa tên riêng.");
+                        Ui.toast(host, which == 0 ? tr(R.string.sheet_label_names_kept_as_is) : tr(R.string.sheet_label_vietnamese_names_selected));
                         host.refreshSheet();
                     });
                 });
 
-        sheetLabel(page, "Xưng hô");
+        sheetLabel(page, tr(R.string.sheet_label_forms_of_address));
         String pronounsValue = style.optString("pronouns", "auto");
         if ("auto".equalsIgnoreCase(pronounsValue)) pronounsValue = "";
-        EditText pronouns = Ui.field(host, "Tự động theo ngữ cảnh", pronounsValue);
+        EditText pronouns = Ui.field(host, tr(R.string.sheet_label_automatic_from_context), pronounsValue);
         pronouns.setSingleLine(true);
         draft[0] = pronouns;
         page.addView(pronouns);
-        sheetLabel(page, "Ghi chú văn phong");
-        EditText note = Ui.field(host, "VD: câu ngắn, tránh từ cổ", style.optString("note", ""));
+        sheetLabel(page, tr(R.string.sheet_label_writing_style_note));
+        EditText note = Ui.field(host, tr(R.string.sheet_label_e_g_short_sentences_avoid_archaic_words), style.optString("note", ""));
         note.setMinLines(2);
         note.setGravity(Gravity.TOP | Gravity.START);
         draft[1] = note;
         page.addView(note);
-        TextView status = Ui.text(host, "Tự động lưu.", 12, Ui.MUTED);
+        TextView status = Ui.text(host, tr(R.string.sheet_label_saves_automatically), 12, Ui.MUTED);
         status.setPadding(0, Ui.dp(host, 6), 0, 0);
         page.addView(status);
         // Text fields save shortly after typing stops, and on leaving the page.
@@ -616,7 +607,7 @@ final class Sheets extends ScreenBase {
             saved[0] = current;
             keepDraft.run();
             saveBookStyle(book, savedStyle);
-            status.setText("Đã lưu.");
+            status.setText(tr(R.string.sheet_label_saved));
         };
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -639,9 +630,9 @@ final class Sheets extends ScreenBase {
         note.addOnAttachStateChangeListener(detachSave);
 
         int glossaryCount = bundle.glossaryCount;
-        settingRow(page, R.drawable.book_open, "Thuật ngữ", glossaryCount + " mục",
+        settingRow(page, R.drawable.book_open, tr(R.string.glossary), trCount(R.plurals.entries, glossaryCount),
                 v -> host.openBookSheet("glossary", book, SETTINGS_SHEET));
-        finishDocked(page, designButton("Xong", 0, 1, v -> sheetBack()));
+        finishDocked(page, designButton(tr(R.string.done), 0, 1, v -> sheetBack()));
     }
 
     void pageDictionary(boolean namesOnly) {
@@ -649,26 +640,26 @@ final class Sheets extends ScreenBase {
         long bookId = book == null ? 0 : book.id;
         if (dictionaryScope == 1 && book == null) dictionaryScope = 0;
         long scopeId = dictionaryScope == 0 ? 0 : bookId;
-        LinearLayout page = sheetPage(namesOnly ? "Phát âm tên riêng" : "Từ điển phát âm", PRONUNCIATION_INFO);
+        LinearLayout page = sheetPage(namesOnly ? tr(R.string.name_pronunciation) : tr(R.string.sheet_label_pronunciation_dictionary), tr(PRONUNCIATION_INFO));
         if (book != null) {
             boolean automatic = bundle.settings.optBoolean(AutoForeignNames.SETTING, false);
-            settingRow(page, R.drawable.mic, "Tự đọc tên nước ngoài", automatic ? "Bật" : "Tắt", v -> {
-                Ui.choose(host, "Tự đọc tên nước ngoài", Arrays.asList("Tắt", "Bật"), automatic ? 1 : 0, which -> {
+            settingRow(page, R.drawable.mic, tr(R.string.sheet_label_automatic_foreign_name_pronunciation), automatic ? tr(R.string.on) : tr(R.string.off), v -> {
+                Ui.choose(host, tr(R.string.sheet_label_automatic_foreign_name_pronunciation), Arrays.asList(tr(R.string.off), tr(R.string.on)), automatic ? 1 : 0, which -> {
                     saveBookSetting(book, AutoForeignNames.SETTING, which == 1);
                     host.refreshSheet();
                 });
             });
-            sheetNote(page, "Thử nghiệm · sách này, giọng Turbo.");
+            sheetNote(page, tr(R.string.sheet_label_experimental_this_book_turbo_voice));
         }
-        String[] scopes = {"Mọi sách", "Sách này"};
-        sheetLabel(page, "Phạm vi");
+        String[] scopes = {tr(R.string.sheet_label_all_books), tr(R.string.sheet_label_this_book)};
+        sheetLabel(page, tr(R.string.sheet_label_scope));
         choices(page, scopes, dictionaryScope, index -> {
             dictionaryScope = index;
             host.refreshSheet();
         });
         List<Library.Entry> entries = bundle.ownPronunciations;
         if (entries.isEmpty()) {
-            sheetNote(page, "Chưa có mục nào.");
+            sheetNote(page, tr(R.string.sheet_label_no_entries_yet));
         } else {
             for (Library.Entry entry : entries) {
                 LinearLayout row = Ui.row(host);
@@ -681,14 +672,14 @@ final class Sheets extends ScreenBase {
                 text.addView(source);
                 text.addView(Ui.text(host, entry.target, 12.5f, Ui.MUTED));
                 row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                row.addView(Ui.icon(host, R.drawable.play, "Nghe thử " + entry.source, Ui.PEACH, 48, v -> {
-                    Ui.toast(host, "Đang chuẩn bị nghe thử…");
+                row.addView(Ui.icon(host, R.drawable.play, tr(R.string.sheet_message_preview, entry.source), Ui.PEACH, 48, v -> {
+                    Ui.toast(host, tr(R.string.sheet_label_preparing_preview));
                     p().previewText(entry.target, message ->
-                            Ui.toast(host, message == null ? "Đã nghe thử xong." : message));
+                            Ui.toast(host, message == null ? tr(R.string.sheet_label_preview_finished) : message));
                 }));
-                row.addView(Ui.icon(host, R.drawable.edit, "Sửa " + entry.source, Ui.MUTED, 48,
+                row.addView(Ui.icon(host, R.drawable.edit, tr(R.string.sheet_message_edit, entry.source), Ui.MUTED, 48,
                         v -> pronunciationForm(scopeId, entry.source, entry.target)));
-                row.addView(Ui.icon(host, R.drawable.trash, "Xóa " + entry.source, Ui.RED, 48, v -> {
+                row.addView(Ui.icon(host, R.drawable.trash, tr(R.string.sheet_message_delete, entry.source), Ui.RED, 48, v -> {
                     final String delSource = entry.source, delTarget = entry.target;
                     repo().write("deletePronunciation", library -> {
                         library.deletePronunciation(scopeId, delSource);
@@ -696,7 +687,7 @@ final class Sheets extends ScreenBase {
                     }, failure -> Ui.toast(host, errorText(failure)));
                     p().onPronunciationChanged();
                     host.refreshSheet();
-                    Ui.snackbar(host, "Đã xóa cách đọc " + delSource + ".", "Hoàn tác", () -> {
+                    Ui.snackbar(host, tr(R.string.sheet_message_pronunciation_for_deleted, delSource), tr(R.string.undo), () -> {
                         repo().write("restorePronunciation", library -> {
                             library.setPronunciation(scopeId, delSource, delTarget);
                             return null;
@@ -712,7 +703,7 @@ final class Sheets extends ScreenBase {
         if (dictionaryScope == 1 && book != null) {
             List<Library.Entry> inherited = bundle.globalPronunciations;
             if (!inherited.isEmpty()) {
-                sheetLabel(page, "Kế thừa từ Mọi sách");
+                sheetLabel(page, tr(R.string.sheet_label_inherited_from_all_books));
                 for (Library.Entry entry : inherited) {
                     TextView line = Ui.text(host, entry.source + "  →  " + entry.target, 13, Ui.MUTED);
                     line.setPadding(0, Ui.dp(host, 5), 0, Ui.dp(host, 5));
@@ -721,13 +712,13 @@ final class Sheets extends ScreenBase {
             }
         }
         if (namesOnly) {
-            sheetLabel(page, "Tên trong chương này");
+            sheetLabel(page, tr(R.string.sheet_label_names_in_this_chapter));
             List<String> names = bundle.chapterNames;
             Map<String, String> known = new HashMap<>();
             for (Library.Entry entry : bundle.globalPronunciations) known.put(entry.source, entry.target);
             for (Library.Entry entry : entries) known.put(entry.source, entry.target);
             if (names.isEmpty()) {
-                sheetNote(page, "Không tìm thấy tên nào.");
+                sheetNote(page, tr(R.string.sheet_label_no_names_found));
             } else {
                 for (String name : names) {
                     String spokenAs = known.get(Pronunciation.canonicalSource(name));
@@ -737,8 +728,8 @@ final class Sheets extends ScreenBase {
                     chip.setMinHeight(Ui.dp(host, 48));
                     chip.setPadding(Ui.dp(host, 12), Ui.dp(host, 8), Ui.dp(host, 12), Ui.dp(host, 8));
                     chip.setBackground(Ui.ripple(host, Ui.MINI, 12));
-                    chip.setContentDescription(spokenAs == null ? name + ", chưa có cách đọc"
-                            : name + ", đọc là " + spokenAs);
+                    chip.setContentDescription(spokenAs == null ? tr(R.string.sheet_message_no_pronunciation, name)
+                            : tr(R.string.sheet_message_pronounced, name, spokenAs));
                     chip.setOnClickListener(v -> pronunciationForm(scopeId, name, spokenAs == null ? "" : spokenAs));
                     LinearLayout wrap = Ui.row(host);
                     wrap.addView(chip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -747,64 +738,64 @@ final class Sheets extends ScreenBase {
                 }
             }
         }
-        finishDocked(page, designButton("Thêm cách đọc", R.drawable.add, 1, v -> pronunciationForm(scopeId, "", "")));
+        finishDocked(page, designButton(tr(R.string.sheet_label_add_pronunciation), R.drawable.add, 1, v -> pronunciationForm(scopeId, "", "")));
     }
 
     void pronunciationForm(long scopeId, String initialSource, String initialSpoken) {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.column(host);
-        EditText source = Ui.field(host, "Tên trong sách", initialSource);
+        EditText source = Ui.field(host, tr(R.string.sheet_label_name_in_book), initialSource);
         body.addView(source);
-        EditText spoken = Ui.field(host, "Đọc là (VD: Ri-mu-ru)", initialSpoken);
+        EditText spoken = Ui.field(host, tr(R.string.sheet_label_pronounced_as_e_g_ri_mu_ru), initialSpoken);
         Ui.add(body, spoken, 8);
         LinearLayout actions = Ui.row(host);
-        TextView preview = designButton("Nghe thử", R.drawable.play, 0, v -> {
+        TextView preview = designButton(tr(R.string.sheet_label_preview_2), R.drawable.play, 0, v -> {
             String value = spoken.getText().toString().trim();
             if (value.isEmpty()) value = source.getText().toString().trim();
             if (value.isEmpty()) {
-                source.setError("Nhập tên trước");
+                source.setError(tr(R.string.sheet_label_enter_a_name_first));
                 return;
             }
             final String text = value;
-            Ui.toast(host, "Đang chuẩn bị nghe thử…");
-            p().previewText(text, message -> Ui.toast(host, message == null ? "Đã nghe thử xong." : message));
+            Ui.toast(host, tr(R.string.sheet_label_preparing_preview));
+            p().previewText(text, message -> Ui.toast(host, message == null ? tr(R.string.sheet_label_preview_finished) : message));
         });
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         actions.addView(preview, previewParams);
-        TextView save = designButton("Lưu", R.drawable.check_circle, 1, v -> {
+        TextView save = designButton(tr(R.string.save), R.drawable.check_circle, 1, v -> {
             String key = source.getText().toString().trim();
             String value = spoken.getText().toString().trim();
             if (key.isEmpty()) {
-                source.setError("Nhập tên hoặc từ hiển thị.");
+                source.setError(tr(R.string.sheet_label_enter_a_name_or_displayed_word));
                 return;
             }
             if (value.isEmpty()) {
-                spoken.setError("Nhập cách đọc.");
+                spoken.setError(tr(R.string.sheet_label_enter_a_pronunciation));
                 return;
             }
             if (Pronunciation.canonicalSource(key) == null) {
-                source.setError("Nhập một từ hoặc cụm hợp lệ (tối đa 256 ký tự).");
+                source.setError(tr(R.string.sheet_name_invalid));
                 return;
             }
             repo().setPronunciation(scopeId, key, value, saved -> {
                 if (!alive()) return;
                 if (!Boolean.TRUE.equals(saved)) {
-                    spoken.setError("Nhập cách đọc hợp lệ (tối đa 256 ký tự).");
+                    spoken.setError(tr(R.string.sheet_pronunciation_invalid));
                     return;
                 }
                 if (ref[0] != null) ref[0].dismiss();
                 p().onPronunciationChanged();
                 host.refreshSheet();
-                Ui.toast(host, "Đã lưu cách đọc" + (scopeId == 0 ? " cho mọi sách." : " cho sách này."));
-            }, error -> spoken.setError("Không thể lưu cách đọc."));
+                Ui.toast(host, tr(scopeId == 0 ? R.string.sheet_saved_pronunciation_all : R.string.sheet_saved_pronunciation_book));
+            }, error -> spoken.setError(tr(R.string.sheet_label_could_not_save_pronunciation)));
         });
         LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         saveParams.leftMargin = Ui.dp(host, 8);
         actions.addView(save, saveParams);
         Ui.add(body, actions, 14);
-        ref[0] = Ui.formSheet(host, initialSource.isEmpty() ? "Thêm cách đọc" : "Cách đọc", body);
+        ref[0] = Ui.formSheet(host, initialSource.isEmpty() ? tr(R.string.sheet_label_add_pronunciation) : tr(R.string.sheet_label_pronunciation), body);
     }
 
 
@@ -812,20 +803,20 @@ final class Sheets extends ScreenBase {
         Library.BookRow book = bundle == null ? null : bundle.book;
         String language = book == null ? Language.VI
                 : bundle.narrationLanguage;
-        LinearLayout page = sheetPage("Chọn giọng", null, null);
+        LinearLayout page = sheetPage(tr(R.string.sheet_label_choose_voice), null, null);
         if (Language.VI.equals(language)) {
             if (p().voiceList().isEmpty()) {
-                sheetLabel(page, "Chưa cài giọng tiếng Việt");
-                sheetNote(page, "Cài model VieNeu để nghe tiếng Việt.");
-                page.addView(designButton("Quản lý model giọng đọc", R.drawable.headphone, 1,
+                sheetLabel(page, tr(R.string.sheet_label_no_vietnamese_voice_installed));
+                sheetNote(page, tr(R.string.sheet_label_install_a_vieneu_model_to_hear_vietnamese));
+                page.addView(designButton(tr(R.string.sheet_label_manage_voice_models), R.drawable.headphone, 1,
                         v -> host.openBookSheet("models", book, SETTINGS_SHEET)));
                 finishSheet(page);
                 return;
             }
             String activePackName = bundle.activeModelName;
-            TextView heading = Ui.title(host, viLanguage(language), 20);
+            TextView heading = Ui.title(host, languageName(language), 20);
             page.addView(heading);
-            TextView sub = Ui.text(host, activePackName + " · Trên thiết bị", 12.5f, Ui.MUTED);
+            TextView sub = Ui.text(host, tr(R.string.sheet_message_on_device, activePackName), 12.5f, Ui.MUTED);
             sub.setPadding(0, Ui.dp(host, 4), 0, Ui.dp(host, 10));
             page.addView(sub);
             String picked = narratorPick == null ? p().voiceId() : narratorPick;
@@ -848,20 +839,20 @@ final class Sheets extends ScreenBase {
                 name.setMaxLines(2);
                 text.addView(name);
                 if (voice.description != null && !voice.description.isEmpty()) {
-                    TextView description = Ui.text(host, voice.description, 12.5f, Ui.MUTED);
+                    TextView description = Ui.text(host, ReaderFormat.voiceDescription(voice.description), 12.5f, Ui.MUTED);
                     description.setPadding(0, Ui.dp(host, 2), 0, 0);
                     description.setLineSpacing(0, 1.15f);
                     text.addView(description);
                 }
                 if (previewing || inUse) {
-                    TextView state = Ui.text(host, previewing ? "Đang nghe thử…" : "Đang dùng", 12, Ui.PEACH);
+                    TextView state = Ui.text(host, previewing ? tr(R.string.sheet_label_previewing) : tr(R.string.sheet_label_in_use), 12, Ui.PEACH);
                     state.setTypeface(Ui.sans(host, 650));
                     state.setPadding(0, Ui.dp(host, 3), 0, 0);
                     text.addView(state);
                 }
                 row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 row.addView(Ui.icon(host, previewing ? R.drawable.waveform : R.drawable.play,
-                        previewing ? "Đang nghe thử " + voice.name : "Nghe thử " + voice.name, Ui.PEACH, 48, v -> {
+                        previewing ? tr(R.string.sheet_message_previewing, voice.name) : tr(R.string.sheet_message_preview_2, voice.name), Ui.PEACH, 48, v -> {
                     if (previewingVoice != null) return;
                     previewingVoice = voice.id;
                     host.refreshSheet();
@@ -880,23 +871,23 @@ final class Sheets extends ScreenBase {
                 page.addView(row);
                 addDivider(page);
             }
-            settingRow(page, R.drawable.headphone, "Quản lý model", activePackName,
+            settingRow(page, R.drawable.headphone, tr(R.string.sheet_label_manage_models), activePackName,
                     v -> host.openBookSheet("models", book, SETTINGS_SHEET));
             boolean changed = picked != null && !picked.equals(p().voiceId());
             if (changed && !packOf(picked).equals(packOf(p().voiceId())))
-                sheetNote(page, "Giọng này thuộc model khác. Lần phát tới sẽ nạp model mới, mất vài giây.");
+                sheetNote(page, tr(R.string.sheet_voice_other_model));
             TextView use = changed
-                    ? designButton("Dùng giọng " + voiceLabel(picked), 0, 1, v -> {
+                    ? designButton(tr(R.string.sheet_message_use, voiceLabel(picked)), 0, 1, v -> {
                         p().setVoice(picked);
-                        Ui.toast(host, "Đã đổi sang giọng " + voiceLabel(picked) + ".");
+                        Ui.toast(host, tr(R.string.sheet_message_voice_changed_to, voiceLabel(picked)));
                         sheetBack();
                     })
-                    : designButton("Xong", 0, 1, v -> sheetBack());
+                    : designButton(tr(R.string.done), 0, 1, v -> sheetBack());
             finishDocked(page, use);
             return;
         }
-        sheetNote(page, "Ngôn ngữ này dùng giọng đọc của Android.");
-        sheetLabel(page, "Android TTS · " + viLanguage(language));
+        sheetNote(page, tr(R.string.sheet_label_this_language_uses_an_android_voice));
+        sheetLabel(page, tr(R.string.system_voice, languageName(language)));
         LinearLayout row = Ui.row(host);
         row.setMinimumHeight(Ui.dp(host, 64));
         row.setPadding(0, Ui.dp(host, 8), 0, Ui.dp(host, 8));
@@ -907,31 +898,31 @@ final class Sheets extends ScreenBase {
         iconParams.rightMargin = Ui.dp(host, 12);
         row.addView(icon, iconParams);
         LinearLayout text = Ui.column(host);
-        TextView name = Ui.text(host, "Android TTS · " + viLanguage(language), 15, Ui.TEXT);
+        TextView name = Ui.text(host, tr(R.string.system_voice, languageName(language)), 15, Ui.TEXT);
         name.setTypeface(Ui.sans(host, 700));
         name.setMaxLines(2);
         text.addView(name);
-        text.addView(Ui.text(host, "Giọng hệ thống · " + Language.tag(language), 12.5f, Ui.MUTED));
+        text.addView(Ui.text(host, tr(R.string.sheet_message_system_voice, Language.tag(language)), 12.5f, Ui.MUTED));
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        row.addView(Ui.icon(host, R.drawable.play, "Nghe thử giọng hệ thống", Ui.PEACH, 48, v -> {
-            Ui.toast(host, "Đang chuẩn bị nghe thử…");
+        row.addView(Ui.icon(host, R.drawable.play, tr(R.string.sheet_label_preview_system_voice), Ui.PEACH, 48, v -> {
+            Ui.toast(host, tr(R.string.sheet_label_preparing_preview));
             p().previewVoice("", language, message ->
-                    Ui.toast(host, message == null ? "Đã nghe thử xong." : message));
+                    Ui.toast(host, message == null ? tr(R.string.sheet_label_preview_finished) : message));
         }));
         page.addView(row);
         addDivider(page);
-        Ui.add(page, designButton("Mở cài đặt đọc văn bản Android", R.drawable.tune, 0, v -> openTtsSettings()), 10);
-        sheetNote(page, "Thiếu giọng " + viLanguage(language) + "? Cài ở đây.");
-        Ui.add(page, designButton("Đổi ngôn ngữ đọc", R.drawable.languages, 0,
+        Ui.add(page, designButton(tr(R.string.sheet_open_tts_settings), R.drawable.tune, 0, v -> openTtsSettings()), 10);
+        sheetNote(page, tr(R.string.sheet_missing_voice, languageName(language)));
+        Ui.add(page, designButton(tr(R.string.sheet_label_change_narration_language), R.drawable.languages, 0,
                 v -> host.openBookSheet("languages", book, SETTINGS_SHEET)), 10);
-        finishDocked(page, designButton("Xong", 0, 1, v -> sheetBack()));
+        finishDocked(page, designButton(tr(R.string.done), 0, 1, v -> sheetBack()));
     }
 
     void openTtsSettings() {
         try {
             host.startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
         } catch (RuntimeException e) {
-            Ui.toast(host, "Mở Cài đặt Android → Quản lý chung → Đọc văn bản (Text-to-speech).");
+            Ui.toast(host, tr(R.string.sheet_tts_settings_path));
         }
     }
 
@@ -942,10 +933,10 @@ final class Sheets extends ScreenBase {
         }
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.column(host);
-        sheetLabel(body, "Cỡ chữ");
+        sheetLabel(body, tr(R.string.sheet_label_font_size));
         body.addView(fontSizeRow(17, null));
         float spacing = host.lineSpacing();
-        sheetLabel(body, "Giãn dòng");
+        sheetLabel(body, tr(R.string.sheet_label_line_spacing));
         body.addView(Ui.slider(host, 1.0f, 2.0f, spacing, new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (fromUser) host.getSharedPreferences("ui", 0).edit().putFloat("spacing", 1.0f + progress * 0.01f).apply();
@@ -955,14 +946,14 @@ final class Sheets extends ScreenBase {
                 host.invalidateReaderContent();
             }
         }));
-        sheetLabel(body, "Giao diện");
-        segmented(body, new String[]{"Đêm", "Đen tuyền", "Sáng", "Giấy"}, Ui.theme(host), which -> {
+        sheetLabel(body, tr(R.string.sheet_label_theme));
+        segmented(body, new String[]{tr(R.string.theme_dark), tr(R.string.theme_black), tr(R.string.theme_light), tr(R.string.theme_paper)}, Ui.theme(host), which -> {
             host.getSharedPreferences("ui", 0).edit().putInt("theme", which).apply();
             if (ref[0] != null) ref[0].dismiss();
             host.show(READER);
             typographySheet();
         });
-        TextView more = designButton("Tùy chọn khác", 0, 3, v -> {
+        TextView more = designButton(tr(R.string.sheet_label_more_options), 0, 3, v -> {
             if (ref[0] != null) ref[0].dismiss();
             host.openSheet("reading", READER);
         });
@@ -970,7 +961,7 @@ final class Sheets extends ScreenBase {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         moreParams.topMargin = Ui.dp(host, 10);
         body.addView(more, moreParams);
-        ref[0] = Ui.overlaySheet(host, "Chữ & giao diện", body);
+        ref[0] = Ui.overlaySheet(host, tr(R.string.sheet_label_text_and_appearance), body);
     }
 
     LinearLayout fontSizeRow(int labelSize, TextView preview) {
@@ -979,8 +970,8 @@ final class Sheets extends ScreenBase {
         sizeLabel.setGravity(Gravity.CENTER);
         TextView smaller = designButton("A−", 0, 0, null);
         TextView larger = designButton("A+", 0, 0, null);
-        smaller.setContentDescription("Chữ nhỏ hơn");
-        larger.setContentDescription("Chữ lớn hơn");
+        smaller.setContentDescription(tr(R.string.sheet_label_smaller_text));
+        larger.setContentDescription(tr(R.string.sheet_label_larger_text));
         View.OnClickListener resize = v -> {
             float next = Math.max(14f, Math.min(30f, Math.round(font[0]) + (v == larger ? 1f : -1f)));
             if (next == font[0]) return;
@@ -1007,7 +998,7 @@ final class Sheets extends ScreenBase {
         int theme = Ui.theme(host);
         float font = host.readingSize();
         float spacing = host.lineSpacing();
-        LinearLayout page = sheetPage("Chữ & giao diện", null, null);
+        LinearLayout page = sheetPage(tr(R.string.sheet_label_text_and_appearance), null, null);
 
         LinearLayout preview = Ui.column(host);
         preview.setPadding(Ui.dp(host, 16), Ui.dp(host, 14), Ui.dp(host, 16), Ui.dp(host, 14));
@@ -1019,18 +1010,18 @@ final class Sheets extends ScreenBase {
         preview.addView(previewText);
         Ui.add(page, preview, 4);
 
-        sheetLabel(page, "Cỡ chữ");
+        sheetLabel(page, tr(R.string.sheet_label_font_size));
         Ui.add(page, fontSizeRow(18, previewText), 4);
 
-        sheetLabel(page, "Giãn dòng");
+        sheetLabel(page, tr(R.string.sheet_label_line_spacing));
         final TextView spacingLabel = Ui.title(host,
-                String.format(Locale.ROOT, "%.2f", spacing).replace('.', ','), 17);
+                String.format(Strings.locale(), "%.2f", spacing), 17);
         spacingLabel.setPadding(0, 0, 0, Ui.dp(host, 2));
         page.addView(spacingLabel);
         SeekBar spacingBar = Ui.slider(host, 1.0f, 2.0f, spacing, new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 float value = 1.0f + progress * 0.01f;
-                spacingLabel.setText(String.format(Locale.ROOT, "%.2f", value).replace('.', ','));
+                spacingLabel.setText(String.format(Strings.locale(), "%.2f", value));
                 previewText.setLineSpacing(0, value);
                 host.getSharedPreferences("ui", 0).edit().putFloat("spacing", value).apply();
             }
@@ -1041,29 +1032,27 @@ final class Sheets extends ScreenBase {
         });
         page.addView(spacingBar);
 
-        sheetLabel(page, "Giao diện");
-        settingRow(page, R.drawable.moon, "Giao diện", themeLabel(theme), v -> {
-            List<String> labels = Arrays.asList("Đêm", "Đen tuyền", "Sáng", "Giấy");
-            Ui.choose(host, "Giao diện", labels, theme, which -> {
+        sheetLabel(page, tr(R.string.sheet_label_theme));
+        settingRow(page, R.drawable.moon, tr(R.string.sheet_label_theme), themeLabel(theme), v -> {
+            List<String> labels = Arrays.asList(tr(R.string.theme_dark), tr(R.string.theme_black), tr(R.string.theme_light), tr(R.string.theme_paper));
+            Ui.choose(host, tr(R.string.sheet_label_theme), labels, theme, which -> {
                 host.getSharedPreferences("ui", 0).edit().putInt("theme", which).apply();
                 host.invalidateReaderContent();
-                Ui.toast(host, "Đã lưu giao diện " + themeLabel(which) + ".");
+                Ui.toast(host, tr(R.string.sheet_message_theme_saved, themeLabel(which)));
                 host.refreshSheet();
             });
         });
         addAutoFollowSetting(page);
-        String closeLabel = sheetReturn == READER ? "Xem trang đọc" : "Xong";
+        String closeLabel = sheetReturn == READER ? tr(R.string.sheet_label_view_reader) : tr(R.string.done);
         finishDocked(page, designButton(closeLabel, 0, 1, v -> sheetBack()));
     }
 
     void pageApi() {
-        LinearLayout page = sheetPage("Gemini API", "Khóa được mã hóa bằng Android Keystore, chỉ lưu trên máy này: "
-                + "không vào bản sao lưu, không ghi ra log, ReadIt không đọc khóa từ tệp.\n\n"
-                + "Chỉ dùng model gemini-3.5-flash-lite. Chi phí tính theo số token do Gemini trả về.");
+        LinearLayout page = sheetPage("Gemini API", tr(R.string.sheet_api_info));
         boolean configured = p().gemini() != null && p().gemini().configured();
-        sheetNote(page, configured ? "Đã lưu khóa · mã hóa trên máy." : "Cần khóa Gemini để dịch.");
-        sheetLabel(page, "Khóa API");
-        EditText field = Ui.field(host, "Dán khóa Gemini API", "");
+        sheetNote(page, configured ? tr(R.string.sheet_label_key_saved_encrypted_on_this_device) : tr(R.string.sheet_label_a_gemini_key_is_needed_to_translate));
+        sheetLabel(page, tr(R.string.sheet_label_api_key));
+        EditText field = Ui.field(host, tr(R.string.sheet_label_paste_gemini_api_key), "");
         field.setSingleLine(true);
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -1072,11 +1061,11 @@ final class Sheets extends ScreenBase {
         page.addView(field);
         TextView status = Ui.text(host, "", 12.5f, Ui.RED);
         page.addView(status);
-        TextView save = designButton(configured ? "Thay khóa" : "Lưu khóa", R.drawable.key, 1, v -> {
+        TextView save = designButton(configured ? tr(R.string.sheet_label_replace_key) : tr(R.string.sheet_label_save_key), R.drawable.key, 1, v -> {
             String value = field.getText().toString().trim();
             if (value.isEmpty()) {
-                field.setError("Hãy dán khóa trước.");
-                status.setText("Chưa nhập khóa.");
+                field.setError(tr(R.string.sheet_label_paste_the_key_first));
+                status.setText(tr(R.string.sheet_label_no_key_entered));
                 return;
             }
             final Gemini gemini = p() == null ? null : p().gemini();
@@ -1087,15 +1076,15 @@ final class Sheets extends ScreenBase {
             }, saved -> {
                 if (!alive()) return;
                 field.setText("");
-                Ui.toast(host, "Đã lưu khóa.");
+                Ui.toast(host, tr(R.string.sheet_label_key_saved));
                 host.refreshSheet();
             }, failure -> status.setText(errorText(failure)));
         });
         Ui.add(page, save, 12);
         if (configured) {
-            Ui.add(page, designButton("Xóa khóa", R.drawable.trash, 2, v ->
-                    Ui.confirm(host, "Xóa khóa Gemini?", "Dịch sẽ dừng cho đến khi bạn thêm khóa mới.",
-                            "Xóa khóa", () -> {
+            Ui.add(page, designButton(tr(R.string.sheet_label_delete_key), R.drawable.trash, 2, v ->
+                    Ui.confirm(host, tr(R.string.sheet_label_delete_gemini_key), tr(R.string.sheet_delete_key_message),
+                            tr(R.string.sheet_label_delete_key), true, () -> {
                                 final Gemini gemini = p() == null ? null : p().gemini();
                                 if (gemini == null) return;
                                 repo().write("clearApiKey", lib -> {
@@ -1103,7 +1092,7 @@ final class Sheets extends ScreenBase {
                                     return null;
                                 }, cleared -> {
                                     if (!alive()) return;
-                                    Ui.toast(host, "Đã xóa khóa Gemini.");
+                                    Ui.toast(host, tr(R.string.sheet_label_gemini_key_deleted));
                                     host.refreshSheet();
                                 }, failure -> Ui.toast(host, errorText(failure)));
                             })), 8);
@@ -1116,24 +1105,23 @@ final class Sheets extends ScreenBase {
         double spent = bundle == null ? 0 : bundle.spent;
         Library.UsageRow usage = bundle == null || bundle.usage == null ? new Library.UsageRow() : bundle.usage;
         int cached = bundle == null ? 0 : bundle.cachedRequests;
-        LinearLayout page = sheetPage("Chi phí và hạn mức", "Giá Gemini 3.5 Flash-Lite: $0,30 mỗi triệu token "
-                + "đầu vào, $2,50 mỗi triệu token đầu ra (gồm token suy nghĩ).\n\n"
-                + "Mỗi đoạn được giữ chỗ chi phí trước khi gửi, nên ứng dụng dừng trước khi vượt hạn mức. "
-                + "Hạn mức 0 là không giới hạn.\n\n"
-                + "Tháng này: " + usage.inputTokens + " token đầu vào · " + usage.outputTokens + " token đầu ra · "
-                + usage.thinkingTokens + " token suy nghĩ · " + usage.cachedTokens + " token bộ nhớ đệm · "
-                + cached + " yêu cầu trúng bộ nhớ đệm.");
-        sheetSection(page, "Lượt dịch trong tháng");
-        TextView spentLabel = Ui.title(host, Ui.money(spent)
-                + (budget > 0 ? " / " + Ui.money(budget) : " đã chi"), 24);
+        LinearLayout page = sheetPage(tr(R.string.cost_and_budget), tr(R.string.sheet_budget_info,
+                trCount(R.plurals.sheet_input_tokens, usage.inputTokens),
+                trCount(R.plurals.sheet_output_tokens, usage.outputTokens),
+                trCount(R.plurals.sheet_thinking_tokens, usage.thinkingTokens),
+                trCount(R.plurals.sheet_cached_tokens, usage.cachedTokens),
+                trCount(R.plurals.sheet_cache_hits, cached)));
+        sheetSection(page, tr(R.string.sheet_label_translations_this_month));
+        TextView spentLabel = Ui.title(host, budget > 0 ? Ui.money(spent) + " / " + Ui.money(budget)
+                : tr(R.string.sheet_spent, Ui.money(spent)), 24);
         page.addView(spentLabel);
-        sheetSection(page, "Hạn mức hằng tháng");
+        sheetSection(page, tr(R.string.sheet_label_monthly_budget));
         if (!Double.isFinite(budget)) {
-            sheetNote(page, "Hạn mức đã lưu không hợp lệ. Dịch tạm dừng cho đến khi bạn đặt lại.");
+            sheetNote(page, tr(R.string.sheet_budget_stored_invalid));
         } else {
-            sheetNote(page, "USD mỗi tháng · 0 = không giới hạn.");
+            sheetNote(page, tr(R.string.sheet_label_usd_per_month_0_unlimited));
         }
-        EditText field = Ui.field(host, "Hạn mức USD (0 = không giới hạn)", BudgetInput.format(budget));
+        EditText field = Ui.field(host, tr(R.string.sheet_label_budget_in_usd_0_unlimited), BudgetInput.format(budget));
         field.setSingleLine(true);
         // Present a decimal keypad without letting the number key listener silently strip
         // pasted characters before the full input can be validated.
@@ -1142,7 +1130,7 @@ final class Sheets extends ScreenBase {
         page.addView(field);
         TextView error = Ui.text(host, "", 12.5f, Ui.RED);
         page.addView(error);
-        Ui.add(page, designButton("Lưu hạn mức", R.drawable.check_circle, 1, v -> {
+        Ui.add(page, designButton(tr(R.string.sheet_label_save_budget), R.drawable.check_circle, 1, v -> {
             try {
                 double value = BudgetInput.parse(field.getText().toString());
                 final Translator translator = p() == null ? null : p().translator();
@@ -1152,13 +1140,13 @@ final class Sheets extends ScreenBase {
                     return null;
                 }, saved -> {
                     if (!alive()) return;
-                    Ui.toast(host, value == 0 ? "Đặt hạn mức thành không giới hạn."
-                            : "Đã lưu hạn mức: " + Ui.money(value) + ".");
+                    Ui.toast(host, value == 0 ? tr(R.string.sheet_label_budget_set_to_unlimited)
+                            : tr(R.string.sheet_message_budget_saved, Ui.money(value)));
                     host.refreshSheet();
-                }, failure -> error.setText("Không thể lưu hạn mức."));
+                }, failure -> error.setText(tr(R.string.sheet_label_could_not_save_budget)));
             } catch (NumberFormatException e) {
-                field.setError("Số không hợp lệ.");
-                error.setText("Nhập số từ 0 đến 1000000, tối đa 2 số lẻ, ví dụ 1,50.");
+                field.setError(tr(R.string.sheet_label_invalid_number));
+                error.setText(tr(R.string.sheet_budget_format));
             }
         }), 10);
         finishSheet(page);
@@ -1167,19 +1155,17 @@ final class Sheets extends ScreenBase {
     void pageGlossary() {
         Library.BookRow book = bundle == null ? null : bundle.book;
         if (book == null) {
-            LinearLayout page = sheetPage("Thuật ngữ", null, null);
-            sheetNote(page, "Cần nhập sách trước khi thêm thuật ngữ.");
-            page.addView(designButton("Về thư viện", R.drawable.library, 1, v -> host.show(LIBRARY)));
+            LinearLayout page = sheetPage(tr(R.string.glossary), null, null);
+            sheetNote(page, tr(R.string.sheet_glossary_needs_book));
+            page.addView(designButton(tr(R.string.open_library), R.drawable.library, 1, v -> host.show(LIBRARY)));
             finishSheet(page);
             return;
         }
-        LinearLayout page = sheetPage("Thuật ngữ", "Thuật ngữ được gửi kèm Gemini mỗi lần dịch và ưu tiên hơn "
-                + "lựa chọn Tên riêng trong Hồ sơ dịch.\n\nChỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên. "
-                + "Muốn đổi một đoạn đã dịch, chọn “Dịch lại đoạn này” khi đọc.");
-        sheetNote(page, "Sách này · " + book.title);
+        LinearLayout page = sheetPage(tr(R.string.glossary), tr(R.string.sheet_glossary_info));
+        sheetNote(page, tr(R.string.this_book, book.title));
         List<Library.Entry> entries = bundle.glossary;
-        sheetLabel(page, "Thuật ngữ của sách · " + entries.size() + " mục");
-        if (entries.isEmpty()) sheetNote(page, "Chưa có thuật ngữ nào.");
+        sheetLabel(page, trCount(R.plurals.sheet_book_terms, entries.size()));
+        if (entries.isEmpty()) sheetNote(page, tr(R.string.sheet_label_no_terms_yet));
         for (Library.Entry entry : entries) {
             LinearLayout row = Ui.row(host);
             row.setMinimumHeight(Ui.dp(host, 60));
@@ -1193,43 +1179,43 @@ final class Sheets extends ScreenBase {
             target.setLineSpacing(0, 1.15f);
             text.addView(target);
             row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            row.addView(Ui.icon(host, R.drawable.edit, "Sửa " + entry.source, Ui.MUTED, 48, v -> {
+            row.addView(Ui.icon(host, R.drawable.edit, tr(R.string.sheet_message_edit, entry.source), Ui.MUTED, 48, v -> {
                 glossarySource = entry.source;
                 glossaryTarget = entry.target;
                 host.refreshSheet();
             }));
-            row.addView(Ui.icon(host, R.drawable.trash, "Xóa " + entry.source, Ui.RED, 48, v -> {
+            row.addView(Ui.icon(host, R.drawable.trash, tr(R.string.sheet_message_delete, entry.source), Ui.RED, 48, v -> {
                 repo().write("deleteGlossary", library -> {
                     library.deleteGlossary(book.id, entry.source);
                     return null;
                 }, failure -> Ui.toast(host, errorText(failure)));
                 glossarySource = "";
                 glossaryTarget = "";
-                Ui.toast(host, "Đã xóa thuật ngữ.");
+                Ui.toast(host, tr(R.string.sheet_label_term_deleted));
                 host.refreshSheet();
             }));
             page.addView(row);
             addDivider(page);
         }
-        sheetLabel(page, "Thêm hoặc sửa thuật ngữ");
-        EditText source = Ui.field(host, "Từ gốc", glossarySource);
+        sheetLabel(page, tr(R.string.sheet_label_add_or_edit_term));
+        EditText source = Ui.field(host, tr(R.string.sheet_label_original_term), glossarySource);
         page.addView(source);
-        EditText target = Ui.field(host, "Dịch thành", glossaryTarget);
+        EditText target = Ui.field(host, tr(R.string.sheet_label_translate_as), glossaryTarget);
         page.addView(target);
         TextView error = Ui.text(host, "", 12.5f, Ui.RED);
         page.addView(error);
-        Ui.add(page, designButton("Lưu thuật ngữ", R.drawable.check_circle, 1, v -> {
+        Ui.add(page, designButton(tr(R.string.sheet_label_save_term), R.drawable.check_circle, 1, v -> {
             String key = source.getText().toString().trim();
             String value = target.getText().toString().trim();
-            if (key.isEmpty()) { source.setError("Nhập thuật ngữ gốc."); return; }
-            if (value.isEmpty()) { target.setError("Nhập cách dịch."); return; }
+            if (key.isEmpty()) { source.setError(tr(R.string.sheet_label_enter_the_original_term)); return; }
+            if (value.isEmpty()) { target.setError(tr(R.string.sheet_label_enter_a_translation)); return; }
             repo().write("setGlossary", library -> {
                 library.setGlossary(book.id, key, value);
                 return null;
             }, failure -> Ui.toast(host, errorText(failure)));
             glossarySource = key;
             glossaryTarget = value;
-            Ui.toast(host, "Đã lưu thuật ngữ.");
+            Ui.toast(host, tr(R.string.sheet_label_term_saved));
             host.refreshSheet();
         }), 10);
         finishSheet(page);
@@ -1238,23 +1224,22 @@ final class Sheets extends ScreenBase {
     void pageDownloads() {
         boolean wifi = host.getSharedPreferences("settings", 0).getBoolean("downloadWifi", true);
         boolean charging = host.getSharedPreferences("settings", 0).getBoolean("downloadCharging", false);
-        LinearLayout page = sheetPage("Tải ngoại tuyến", "Tải chạy nền. Mặc định chỉ tải văn bản; âm thanh chỉ "
-                + "được tạo khi bạn chọn Sách nói.\n\nNội dung đã có trên máy sẽ không bị tải lại.");
-        sheetSection(page, "Mạng");
-        page.addView(switchRow("Chỉ dùng Wi-Fi", wifi,
+        LinearLayout page = sheetPage(tr(R.string.offline_downloads), tr(R.string.sheet_downloads_info));
+        sheetSection(page, tr(R.string.sheet_label_network));
+        page.addView(switchRow(tr(R.string.wifi_only), wifi,
                 value -> host.getSharedPreferences("settings", 0)
                         .edit().putBoolean("downloadWifi", value).apply()));
-        page.addView(switchRow("Chỉ tạo âm thanh khi đang sạc", charging,
+        page.addView(switchRow(tr(R.string.sheet_label_only_create_audio_while_charging), charging,
                 value -> host.getSharedPreferences("settings", 0)
                         .edit().putBoolean("downloadCharging", value).apply()));
-        sheetSection(page, "Thư viện ngoại tuyến");
+        sheetSection(page, tr(R.string.sheet_label_offline_library));
         long bytes = 0;
         if (bundle != null) for (Long size : bundle.bookSizes.values()) if (size != null) bytes += size;
         int count = bundle == null ? 0 : bundle.books.size();
-        sheetNote(page, "Đã lưu " + Ui.size(bytes) + " · " + count + " sách");
-        Ui.add(page, designButton("Tạo bản tải mới", R.drawable.download, 1,
+        sheetNote(page, trCount(R.plurals.sheet_downloaded_books, count, Ui.size(bytes)));
+        Ui.add(page, designButton(tr(R.string.sheet_label_create_download), R.drawable.download, 1,
                 v -> host.openSheet("newdownload", SETTINGS_SHEET)), 6);
-        Ui.add(page, designButton("Mở hàng đợi tải xuống", R.drawable.download, 0,
+        Ui.add(page, designButton(tr(R.string.sheet_label_open_download_queue), R.drawable.download, 0,
                 v -> host.show(DOWNLOADS)), 8);
         finishSheet(page);
     }
@@ -1262,17 +1247,17 @@ final class Sheets extends ScreenBase {
     void pageNewDownload() {
         List<Library.BookRow> books = bundle == null ? Collections.emptyList() : bundle.books;
         if (books.isEmpty()) {
-            LinearLayout page = sheetPage("Tạo bản tải", null, null);
-            sheetNote(page, "Chưa có sách để tải. Hãy nhập sách trước.");
-            page.addView(designButton("Về thư viện", R.drawable.library, 1, v -> host.show(LIBRARY)));
+            LinearLayout page = sheetPage(tr(R.string.sheet_label_create_download_2), null, null);
+            sheetNote(page, tr(R.string.sheet_download_needs_book));
+            page.addView(designButton(tr(R.string.open_library), R.drawable.library, 1, v -> host.show(LIBRARY)));
             finishSheet(page);
             return;
         }
         int start = 0;
         for (int i = 0; i < books.size(); i++) if (books.get(i).id == downloadBook) start = i;
         final int initialStart = start;
-        LinearLayout page = sheetPage("Tạo bản tải", null, null);
-        sheetLabel(page, "Sách");
+        LinearLayout page = sheetPage(tr(R.string.sheet_label_create_download_2), null, null);
+        sheetLabel(page, tr(R.string.sheet_label_book));
         Spinner bookSpinner = new Spinner(host);
         List<String> names = new ArrayList<>();
         for (Library.BookRow book : books) names.add(book.title);
@@ -1313,8 +1298,8 @@ final class Sheets extends ScreenBase {
         page.addView(bookSpinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        sheetLabel(page, "Nội dung");
-        String[] levelLabels = {"Gốc", "Bản dịch", "Sách nói (kèm âm thanh)"};
+        sheetLabel(page, tr(R.string.sheet_label_content));
+        String[] levelLabels = {tr(R.string.sheet_label_original), tr(R.string.sheet_label_translation), tr(R.string.sheet_label_audiobook_with_audio)};
         String[] levels = {Downloads.ORIGINAL, Downloads.TRANSLATED, Downloads.AUDIOBOOK};
         final int[] chosenLevel = {downloadLevel};
         final int[] chosenScope = {bundle == null ? downloadScope : bundle.scopeIndex};
@@ -1324,8 +1309,10 @@ final class Sheets extends ScreenBase {
         });
 
         JSONObject settings = bundle == null ? new JSONObject() : bundle.settings;
-        sheetLabel(page, "Phạm vi");
-        String[] scopeLabels = {"Chương này", "3 chương kế tiếp", "5 chương kế tiếp", "10 chương kế tiếp", "Cả tập"};
+        sheetLabel(page, tr(R.string.sheet_label_scope));
+        String[] scopeLabels = {tr(R.string.sheet_label_this_chapter), trCount(R.plurals.sheet_next_chapters, 3),
+                trCount(R.plurals.sheet_next_chapters, 5), trCount(R.plurals.sheet_next_chapters, 10),
+                tr(R.string.sheet_label_whole_book)};
         boolean[] scopeEnabled = bundle == null ? new boolean[]{true, true, true, true, true} : bundle.planScopeEnabled;
         choices(page, scopeLabels, chosenScope[0], scopeEnabled, index -> {
             downloadScope = index;
@@ -1336,19 +1323,19 @@ final class Sheets extends ScreenBase {
         String source = Language.source(settings, bundle == null ? "" : bundle.sampleText);
         boolean same = Language.same(source, target);
         if (!same)
-            sheetNote(page, "Dịch " + viLanguage(source) + " → " + viLanguage(target) + ".");
+            sheetNote(page, tr(R.string.sheet_message_translate, languageName(source), languageName(target)));
         else
-            sheetNote(page, "Sách đã ở " + viLanguage(target) + ", không cần dịch.");
+            sheetNote(page, tr(R.string.sheet_already_in_language, languageName(target)));
 
-        sheetLabel(page, "Mạng");
-        final LinearLayout wifiRow = switchRow("Chỉ dùng Wi-Fi", downloadWifi,
+        sheetLabel(page, tr(R.string.sheet_label_network));
+        final LinearLayout wifiRow = switchRow(tr(R.string.wifi_only), downloadWifi,
                 value -> downloadWifi = value);
         page.addView(wifiRow);
-        final LinearLayout chargingRow = switchRow("Chỉ tạo âm thanh khi đang sạc", downloadCharging,
+        final LinearLayout chargingRow = switchRow(tr(R.string.sheet_label_only_create_audio_while_charging), downloadCharging,
                 value -> downloadCharging = value);
         if (chosenLevel[0] == 2) {
             page.addView(chargingRow);
-            sheetNote(page, "Tạo âm thanh tốn pin. Bật để chỉ chạy khi cắm sạc.");
+            sheetNote(page, tr(R.string.sheet_charging_note));
         }
         TextView estimate = Ui.text(host, "", 13, Ui.PEACH);
         estimate.setPadding(0, Ui.dp(host, 8), 0, 0);
@@ -1356,14 +1343,14 @@ final class Sheets extends ScreenBase {
         TextView error = Ui.text(host, "", 12.5f, Ui.RED);
         page.addView(error);
         estimate.setText(bundle == null ? "" : bundle.planEstimate);
-        Ui.add(page, designButton("Bắt đầu tải", R.drawable.download, 1, v -> {
+        Ui.add(page, designButton(tr(R.string.sheet_label_start_download), R.drawable.download, 1, v -> {
             Library.BookRow book = bundle == null ? null : bundle.book;
             if (book == null) return;
             String level = levels[chosenLevel[0]];
             boolean sameBook = bundle != null && bundle.planSame;
             boolean needsKey = !Downloads.ORIGINAL.equals(level) && !sameBook;
             if (needsKey && (p().gemini() == null || !p().gemini().configured())) {
-                error.setText("Cần khóa Gemini: Cài đặt → Gemini API.");
+                error.setText(tr(R.string.gemini_key_needed));
                 return;
             }
             downloadLevel = chosenLevel[0];
@@ -1382,7 +1369,7 @@ final class Sheets extends ScreenBase {
             }, started -> {
                 if (!alive()) return;
                 host.show(DOWNLOADS);
-                Ui.toast(host, "Đã thêm vào hàng đợi tải.");
+                Ui.toast(host, tr(R.string.queued_download));
             }, failure -> Ui.toast(host, errorText(failure)));
         }), 12);
         bookSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -1400,12 +1387,10 @@ final class Sheets extends ScreenBase {
     }
 
     void pageModels() {
-        LinearLayout page = sheetPage("Model giọng đọc", "Tiếng Việt đọc bằng model VieNeu chạy ngay trên máy. "
-                + "Ngôn ngữ khác dùng giọng đọc của Android.\n\nModel chỉ tải một lần; chạm vào model đã cài để "
-                + "cập nhật hoặc gỡ. Gói ZIP được kiểm tra manifest và SHA-256 trước khi cài.");
+        LinearLayout page = sheetPage(tr(R.string.voice_models), tr(R.string.sheet_models_info));
         final LinearLayout body = Ui.column(host);
         page.addView(body);
-        body.addView(Ui.text(host, "Đang tải model…", 14, Ui.MUTED));
+        body.addView(Ui.text(host, tr(R.string.sheet_label_loading_models), 14, Ui.MUTED));
         finishSheet(page);
         final Playback bound = p();
         if (bound == null) return;
@@ -1420,7 +1405,7 @@ final class Sheets extends ScreenBase {
                 data.catalog = bound.models().catalog();
             } catch (IOException e) {
                 data.catalog = Collections.emptyList();
-                data.catalogError = e.getMessage();
+                data.catalogError = ErrorCodes.message(e);
             }
             try {
                 data.activePack = bound.models().enginePack(bound.voiceId());
@@ -1437,27 +1422,27 @@ final class Sheets extends ScreenBase {
                 if (host.screen != SETTINGS_SHEET || !"models".equals(sheetId)) return;
                 body.removeAllViews();
                 if (activePack == null) {
-                    sheetNote(body, "Chưa có model tiếng Việt đang dùng.");
+                    sheetNote(body, tr(R.string.sheet_label_no_vietnamese_model_is_in_use));
                 } else {
                     LinearLayout heading = Ui.row(host);
                     TextView name = Ui.title(host, activePack.name, 20);
                     name.setMaxLines(2);
                     heading.addView(name, new LinearLayout.LayoutParams(0,
                             ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                    heading.addView(badge("Đang dùng", 0xffbcdfc9, 0xff233830));
+                    heading.addView(badge(tr(R.string.sheet_label_in_use), 0xffbcdfc9, 0xff233830));
                     body.addView(heading);
                     long disk = data.disk;
-                    TextView summary = Ui.text(host, viPackKind(activePack.kind) + " · "
+                    TextView summary = Ui.text(host, packKind(activePack.kind) + " · "
                             + Ui.size(disk > 0 ? disk : activePack.sizeBytes), 12.5f, Ui.MUTED);
                     summary.setPadding(0, Ui.dp(host, 4), 0, Ui.dp(host, 4));
                     body.addView(summary);
-                    settingRow(body, R.drawable.info, "Chi tiết kỹ thuật", "", v -> modelDetails(activePack));
-                    settingRow(body, R.drawable.mic, "Chọn giọng", voiceLabel(bound.voiceId()),
+                    settingRow(body, R.drawable.info, tr(R.string.sheet_model_details), "", v -> modelDetails(activePack));
+                    settingRow(body, R.drawable.mic, tr(R.string.sheet_label_choose_voice), voiceLabel(bound.voiceId()),
                             v -> host.openBookSheet("narrator", sheetBook(), SETTINGS_SHEET));
                 }
-                sheetSection(body, "Đã cài");
+                sheetSection(body, tr(R.string.sheet_label_installed));
                 if (result.isEmpty()) {
-                    sheetNote(body, "Chưa cài model nào.");
+                    sheetNote(body, tr(R.string.sheet_label_no_models_installed));
                 } else {
                     for (ModelStore.Pack pack : result) {
                         boolean isActive = activePack != null && activePack.id.equals(pack.id)
@@ -1470,31 +1455,32 @@ final class Sheets extends ScreenBase {
                         name.setMaxLines(2);
                         titleRow.addView(name, new LinearLayout.LayoutParams(0,
                                 ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                        if (isActive) titleRow.addView(badge("Đang dùng", 0xffbcdfc9, 0xff233830));
+                        if (isActive) titleRow.addView(badge(tr(R.string.sheet_label_in_use), 0xffbcdfc9, 0xff233830));
                         card.addView(titleRow);
                         ModelStore.Pack update = null;
                         for (ModelStore.Pack candidate : available)
                             if (candidate.updatable && candidate.id.equals(pack.id)) update = candidate;
-                        if (update != null) titleRow.addView(badge("Có bản cập nhật", Ui.PEACH, Ui.SOFT));
-                        TextView meta = Ui.text(host, viPackKind(pack.kind) + " · "
+                        if (update != null) titleRow.addView(badge(tr(R.string.sheet_label_update_available), Ui.PEACH, Ui.SOFT));
+                        TextView meta = Ui.text(host, packKind(pack.kind) + " · "
                                 + Ui.size(pack.sizeBytes)
-                                + (pack.thirdParty ? " · Gói bên thứ ba" : ""), 12, Ui.MUTED);
+                                + (pack.thirdParty ? " · " + tr(R.string.sheet_label_third_party_pack) : ""), 12, Ui.MUTED);
                         meta.setPadding(0, Ui.dp(host, 3), 0, 0);
                         card.addView(meta);
                         card.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
                         final ModelStore.Pack newer = update;
                         card.setOnClickListener(v -> modelMenu(pack, newer));
-                        card.setContentDescription(pack.name + (isActive ? ", đang dùng" : "")
-                                + (newer != null ? ", có bản cập nhật" : "") + ". Chạm để xem tùy chọn.");
+                        card.setContentDescription(tr(isActive
+                                ? (newer != null ? R.string.sheet_model_active_update : R.string.sheet_model_active)
+                                : (newer != null ? R.string.sheet_model_update : R.string.sheet_model_plain), pack.name));
                         body.addView(card);
                         addDivider(body);
                     }
                 }
                 List<ModelStore.Pack> installable = new ArrayList<>();
                 for (ModelStore.Pack pack : available) if (!pack.installed) installable.add(pack);
-                sheetSection(body, "Có thể cài thêm");
-                if (catalogError != null) sheetNote(body, "Không tải được danh mục: " + catalogError);
-                else if (installable.isEmpty()) sheetNote(body, "Đã cài mọi model trong danh mục.");
+                sheetSection(body, tr(R.string.sheet_label_available_to_install));
+                if (catalogError != null) sheetNote(body, tr(R.string.sheet_message_could_not_load_catalog, catalogError));
+                else if (installable.isEmpty()) sheetNote(body, tr(R.string.sheet_label_all_models_in_the_catalog_are_installed));
                 for (ModelStore.Pack pack : installable) {
                     LinearLayout row = Ui.row(host);
                     row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1504,27 +1490,27 @@ final class Sheets extends ScreenBase {
                     name.setTypeface(Ui.sans(host, 700));
                     name.setMaxLines(2);
                     text.addView(name);
-                    TextView meta = Ui.text(host, viPackKind(pack.kind) + " · " + Ui.size(pack.sizeBytes),
+                    TextView meta = Ui.text(host, packKind(pack.kind) + " · " + Ui.size(pack.sizeBytes),
                             12, Ui.MUTED);
                     meta.setPadding(0, Ui.dp(host, 3), 0, 0);
                     text.addView(meta);
                     row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                    TextView install = designButton("Cài", R.drawable.download, 0,
+                    TextView install = designButton(tr(R.string.sheet_label_install), R.drawable.download, 0,
                             v -> Models.install(host, bound, pack));
-                    install.setContentDescription("Cài " + pack.name);
+                    install.setContentDescription(tr(R.string.sheet_message_install, pack.name));
                     row.addView(install);
                     body.addView(row);
                     addDivider(body);
                 }
-                sheetSection(body, "Nhập thủ công");
-                settingRow(body, R.drawable.folder, "Nhập model từ ZIP", "", v -> {
+                sheetSection(body, tr(R.string.sheet_label_import_manually));
+                settingRow(body, R.drawable.folder, tr(R.string.sheet_label_import_model_from_zip), "", v -> {
                     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                     intent.putExtra(Intent.EXTRA_MIME_TYPES,
                             new String[]{"application/zip", "application/octet-stream"});
                     host.startActivityForResult(intent, REQUEST_MODEL_ZIP);
                 });
-                settingRow(body, R.drawable.download, "Nhập từ liên kết", "", v -> Models.addFromLink(host, p()));
+                settingRow(body, R.drawable.download, tr(R.string.sheet_label_import_from_link), "", v -> Models.addFromLink(host, p()));
             });
     }
 
@@ -1537,13 +1523,15 @@ final class Sheets extends ScreenBase {
     }
 
     void modelMenu(ModelStore.Pack pack, ModelStore.Pack update) {
-        List<String> items = new ArrayList<>(List.of("Chi tiết kỹ thuật"));
-        if (update != null) items.add("Cập nhật");
-        items.add("Gỡ model");
-        Ui.choose(host, pack.name, items, which -> {
+        List<Integer> items = new ArrayList<>(List.of(R.string.sheet_model_details));
+        if (update != null) items.add(R.string.sheet_update);
+        items.add(R.string.remove_model);
+        List<String> labels = new ArrayList<>();
+        for (int item : items) labels.add(tr(item));
+        Ui.choose(host, pack.name, labels, which -> {
             switch (items.get(which)) {
-                case "Chi tiết kỹ thuật": modelDetails(pack); break;
-                case "Cập nhật": Models.install(host, p(), update); break;
+                case R.string.sheet_model_details: modelDetails(pack); break;
+                case R.string.sheet_update: Models.install(host, p(), update); break;
                 default: Models.confirmRemove(host, p(), pack); break;
             }
         });
@@ -1567,26 +1555,26 @@ final class Sheets extends ScreenBase {
     private void showModelDetails(ModelStore.Pack pack, long disk) {
         LinearLayout body = Ui.dialogBody(host);
         if (pack.description != null && !pack.description.isEmpty() && !pack.description.equals(pack.name))
-            kvBlock(body, "Mô tả", pack.description);
-        kvBlock(body, "ID", pack.id);
-        kvBlock(body, "Phiên bản", pack.version);
-        kvBlock(body, "Loại", viPackKind(pack.kind) + " · " + pack.engine + " · " + pack.arch);
-        if (pack.thirdParty) kvBlock(body, "Nguồn", "Gói bên thứ ba");
-        kvBlock(body, "Dung lượng trên máy", Ui.size(disk > 0 ? disk : pack.sizeBytes));
+            kvBlock(body, tr(R.string.sheet_label_description), pack.description);
+        kvBlock(body, tr(R.string.sheet_model_id), pack.id);
+        kvBlock(body, tr(R.string.sheet_label_version), pack.version);
+        kvBlock(body, tr(R.string.sheet_label_kind), packKind(pack.kind) + " · " + pack.engine + " · " + pack.arch);
+        if (pack.thirdParty) kvBlock(body, tr(R.string.sheet_label_source), tr(R.string.sheet_label_third_party_pack));
+        kvBlock(body, tr(R.string.sheet_label_on_device_storage), Ui.size(disk > 0 ? disk : pack.sizeBytes));
         if ("engine".equals(pack.kind)) {
             int rate = "nano".equals(pack.engine) ? Nano.SAMPLE_RATE : Turbo.SAMPLE_RATE;
-            kvBlock(body, "Tần số mẫu", (rate / 1000) + " kHz");
+            kvBlock(body, tr(R.string.sheet_label_sample_rate), (rate / 1000) + " kHz");
         }
-        if (pack.license != null && !pack.license.isEmpty()) kvBlock(body, "Giấy phép", pack.license);
-        if (!pack.requires.isEmpty()) kvBlock(body, "Phụ thuộc", TextUtils.join("\n", pack.requires));
+        if (pack.license != null && !pack.license.isEmpty()) kvBlock(body, tr(R.string.sheet_label_license), pack.license);
+        if (!pack.requires.isEmpty()) kvBlock(body, tr(R.string.sheet_label_dependencies), TextUtils.join("\n", pack.requires));
         Ui.sheet(host, pack.name, body);
     }
 
     private void showMissingRestoredBook() {
         bundle = null;
-        LinearLayout page = sheetPage("Cài đặt sách", null, null);
-        sheetNote(page, "Sách này không còn trong thư viện.");
-        page.addView(designButton("Về thư viện", R.drawable.library, 1, v -> host.show(LIBRARY)));
+        LinearLayout page = sheetPage(tr(R.string.book_settings), null, null);
+        sheetNote(page, tr(R.string.book_missing));
+        page.addView(designButton(tr(R.string.open_library), R.drawable.library, 1, v -> host.show(LIBRARY)));
         finishSheet(page);
     }
 
@@ -1600,7 +1588,7 @@ final class Sheets extends ScreenBase {
         final String target = Language.target(settings);
         final String source = Language.source(settings, bundle.sampleText);
         final boolean same = Language.same(source, target);
-        LinearLayout page = sheetPage("Cài đặt sách", "Xong", host::sheetBack);
+        LinearLayout page = sheetPage(tr(R.string.book_settings), tr(R.string.done), host::sheetBack);
         TextView bookTitle = Ui.serif(host, book.title, 22, Ui.TEXT);
         bookTitle.setLineSpacing(0, 1.15f);
         page.addView(bookTitle);
@@ -1610,35 +1598,35 @@ final class Sheets extends ScreenBase {
             page.addView(author);
         }
 
-        sheetSection(page, "Ngôn ngữ");
-        settingRow(page, R.drawable.languages, "Ngôn ngữ",
-                viLanguage(source) + " → " + viLanguage(target),
+        sheetSection(page, tr(R.string.languages));
+        settingRow(page, R.drawable.languages, tr(R.string.languages),
+                languageName(source) + " → " + languageName(target),
                 v -> host.openBookSheet("languages", book, SETTINGS_SHEET));
-        if (same) sheetNote(page, "Ngôn ngữ gốc và ngôn ngữ dịch trùng nhau · bỏ qua bản dịch");
+        if (same) sheetNote(page, tr(R.string.sheet_languages_match));
 
-        sheetSection(page, "Giọng đọc");
+        sheetSection(page, tr(R.string.voice));
         if (Language.VI.equals(target)) {
             if (p().voiceList().isEmpty()) {
-                sheetNote(page, "Chưa cài giọng tiếng Việt.");
-                settingRow(page, R.drawable.headphone, "Quản lý model", "Chưa cài",
+                sheetNote(page, tr(R.string.sheet_label_no_vietnamese_voice_installed_2));
+                settingRow(page, R.drawable.headphone, tr(R.string.sheet_label_manage_models), tr(R.string.not_installed),
                         v -> host.openBookSheet("models", book, SETTINGS_SHEET));
             } else {
                 String chosen = p().bookVoice(settings);
-                settingRow(page, R.drawable.mic, "Chọn giọng đọc", voiceLabel(chosen), v -> {
+                settingRow(page, R.drawable.mic, tr(R.string.sheet_label_choose_voice_2), voiceLabel(chosen), v -> {
                     if (p().book() != null && p().book().id == book.id)
                         host.openBookSheet("narrator", book, SETTINGS_SHEET);
-                    else Ui.toast(host, "Mở sách này để đổi giọng đọc.");
+                    else Ui.toast(host, tr(R.string.sheet_label_open_this_book_to_change_its_voice));
                 });
-                settingRow(page, R.drawable.headphone, "Model giọng đọc", bundle.activeModelName,
+                settingRow(page, R.drawable.headphone, tr(R.string.voice_models), bundle.activeModelName,
                         v -> host.openBookSheet("models", book, SETTINGS_SHEET));
             }
         } else {
-            settingRow(page, R.drawable.mic, "Giọng đọc", "Android TTS",
+            settingRow(page, R.drawable.mic, tr(R.string.voice), "Android TTS",
                     v -> host.openBookSheet("narrator", book, SETTINGS_SHEET));
         }
 
-        sheetSection(page, "Chế độ đọc");
-        String[] modes = {"Gốc", viLanguage(target), "Song ngữ"};
+        sheetSection(page, tr(R.string.reading_mode));
+        String[] modes = {tr(R.string.mode_original), languageName(target), tr(R.string.mode_bilingual)};
         int modeIndex = Reading.BILINGUAL.equals(settings.optString("mode", p().mode())) ? 2
                 : Reading.ORIGINAL.equals(settings.optString("mode", p().mode())) ? 0 : 1;
         final int initialMode = modeIndex;
@@ -1650,9 +1638,9 @@ final class Sheets extends ScreenBase {
             host.refreshSheet();
         });
         if (same && initialMode != 0)
-            sheetNote(page, "Trùng ngôn ngữ gốc nên hiển thị bản gốc.");
+            sheetNote(page, tr(R.string.sheet_original_shown));
 
-        sheetSection(page, "Tốc độ phát");
+        sheetSection(page, tr(R.string.sheet_label_playback_speed));
         float speed = (float) settings.optDouble("speed", p().speed());
         final TextView speedLabel = Ui.text(host, speedText(speed), 14, Ui.PEACH);
         speedLabel.setTypeface(Ui.sans(host, 650));
@@ -1670,11 +1658,11 @@ final class Sheets extends ScreenBase {
         });
         page.addView(speedBar);
 
-        sheetSection(page, "Âm thanh nền");
+        sheetSection(page, tr(R.string.background_sound));
         JSONArray music = settings.optJSONArray("music");
         int tracks = music == null ? 0 : music.length();
-        sheetNote(page, tracks + " bản nhạc cho sách này.");
-        page.addView(designButton("Nhạc có sẵn", R.drawable.music_note, 0, v -> {
+        sheetNote(page, trCount(R.plurals.sheet_music_tracks, tracks));
+        page.addView(designButton(tr(R.string.sheet_label_built_in_music), R.drawable.music_note, 0, v -> {
             List<String> values = new ArrayList<>();
             JSONArray existing = settings.optJSONArray("music");
             if (existing != null) for (int i = 0; i < existing.length(); i++) values.add(existing.optString(i));
@@ -1690,32 +1678,32 @@ final class Sheets extends ScreenBase {
                     if (p() != null && p().book() != null && p().book().id == bookId)
                         p().setMusic(selected, fresh.optBoolean("musicLoop", true),
                                 (float) fresh.optDouble("musicVolume", 0.25));
-                    Ui.toast(host, "Đã lưu danh sách nhạc nền.");
+                    Ui.toast(host, tr(R.string.sheet_label_background_playlist_saved));
                     host.refreshSheet();
-                }, failure -> Ui.toast(host, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi."));
+                }, failure -> Ui.toast(host, tr(R.string.sheet_settings_not_saved)));
             });
         }));
-        page.addView(designButton("Thêm nhạc từ máy", R.drawable.music_note, 0, v -> {
+        page.addView(designButton(tr(R.string.sheet_label_add_music_from_device), R.drawable.music_note, 0, v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("audio/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             host.pendingMusicBook = book.id;
             host.startActivityForResult(intent, REQUEST_BOOK_MUSIC);
         }));
-        page.addView(switchRow("Lặp lại danh sách", settings.optBoolean("musicLoop", true),
+        page.addView(switchRow(tr(R.string.sheet_label_repeat_playlist), settings.optBoolean("musicLoop", true),
                 value -> {
                     saveBookSetting(book, "musicLoop", value);
                     if (p().book() != null && p().book().id == book.id) p().setMusicLoop(value);
                 }));
 
-        sheetSection(page, "Dịch & phát âm");
-        settingRow(page, R.drawable.edit, "Hồ sơ dịch", profileSummary(bundle.settings),
+        sheetSection(page, tr(R.string.sheet_label_translation_and_pronunciation));
+        settingRow(page, R.drawable.edit, tr(R.string.translation_profile), profileSummary(bundle.settings),
                 v -> host.openBookSheet("profile", book, SETTINGS_SHEET));
         int glossaryCount = bundle.glossaryCount;
-        settingRow(page, R.drawable.book_open, "Thuật ngữ", glossaryCount + " mục",
+        settingRow(page, R.drawable.book_open, tr(R.string.glossary), trCount(R.plurals.entries, glossaryCount),
                 v -> host.openBookSheet("glossary", book, SETTINGS_SHEET));
         int nameCount = bundle.nameCount;
-        settingRow(page, R.drawable.mic, "Phát âm tên riêng",
-                nameCount == 0 ? "Chưa có" : nameCount + " mục",
+        settingRow(page, R.drawable.mic, tr(R.string.name_pronunciation),
+                nameCount == 0 ? tr(R.string.sheet_label_none_yet) : trCount(R.plurals.entries, nameCount),
                 v -> host.openBookSheet("names", book, SETTINGS_SHEET));
         finishSheet(page);
     }
@@ -1748,54 +1736,47 @@ final class Sheets extends ScreenBase {
             if (p() != null && p().book() != null && p().book().id == bookId)
                 p().setMusic(values, fresh.optBoolean("musicLoop", true),
                         (float) fresh.optDouble("musicVolume", 0.25));
-            Ui.toast(host, "Đã lưu danh sách nhạc nền.");
+            Ui.toast(host, tr(R.string.sheet_label_background_playlist_saved));
             host.refreshSheet();
-        }, failure -> Ui.toast(host, "Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi."));
+        }, failure -> Ui.toast(host, tr(R.string.sheet_settings_not_saved)));
     }
 
     void aboutDialog() {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(host);
-        TextView copy = Ui.text(host, "ReadIt 1.0 · After Dark\n"
-                + "Dịch bằng Gemini với khóa của bạn, đọc bằng VieNeu ngay trên máy.\n\n"
-                + "Gemini là nhãn hiệu của Google. VieNeu-TTS được cấp phép theo Apache-2.0.", 14.5f, Ui.MUTED);
+        TextView copy = Ui.text(host, tr(R.string.sheet_about_info), 14.5f, Ui.MUTED);
         copy.setLineSpacing(Ui.dp(host, 4), 1.18f);
         body.addView(copy, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView close = Ui.sheetButton(host, "Đóng", 0, Ui.STYLE_PRIMARY,
+        TextView close = Ui.sheetButton(host, tr(R.string.close), 0, Ui.STYLE_PRIMARY,
                 v -> { if (ref[0] != null) ref[0].dismiss(); });
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         closeParams.topMargin = Ui.dp(host, 18);
         body.addView(close, closeParams);
-        ref[0] = Ui.sheet(host, "Về ReadIt", body);
+        ref[0] = Ui.sheet(host, tr(R.string.sheet_label_about_readit), body);
     }
 
     void licensesDialog() {
         final AlertDialog[] ref = new AlertDialog[1];
         LinearLayout body = Ui.dialogBody(host);
-        TextView copy = Ui.text(host, "Be Vietnam Pro và Lora được cấp phép theo SIL Open Font License 1.1.\n\n"
-                + "Bộ biểu tượng nét mảnh theo Lucide (Giấy phép ISC).\n\n"
-                + "Thông báo đầy đủ nằm trong fonts/NOTICE.txt và fonts/OFL-*.txt trong ứng dụng.\n\n"
-                + BuiltinMusic.credits() + "\n"
-                + "Ảnh bìa và minh họa nội dung thuộc bản quyền của các chủ sở hữu tương ứng. Chúng chỉ được "
-                + "tải về cho sách bạn nhập và lưu trong bộ nhớ riêng của ứng dụng.", 14, Ui.MUTED);
+        TextView copy = Ui.text(host, tr(R.string.sheet_licenses_info, BuiltinMusic.credits()), 14, Ui.MUTED);
         copy.setLineSpacing(Ui.dp(host, 4), 1.18f);
         body.addView(copy, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView close = Ui.sheetButton(host, "Đóng", 0, Ui.STYLE_PRIMARY,
+        TextView close = Ui.sheetButton(host, tr(R.string.close), 0, Ui.STYLE_PRIMARY,
                 v -> { if (ref[0] != null) ref[0].dismiss(); });
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         closeParams.topMargin = Ui.dp(host, 18);
         body.addView(close, closeParams);
-        ref[0] = Ui.sheet(host, "Phông chữ, biểu tượng & giấy phép", body);
+        ref[0] = Ui.sheet(host, tr(R.string.sheet_label_fonts_icons_and_licenses), body);
     }
 
     void showSoundMix() {
         final Playback pb = p();
         if (pb == null || pb.book() == null || repo() == null) {
-            Ui.toast(host, "Mở một cuốn sách để trộn âm thanh nền.");
+            Ui.toast(host, tr(R.string.sheet_label_open_a_book_to_mix_background_sound));
             return;
         }
         final Library.BookRow book = pb.book();
@@ -1807,7 +1788,7 @@ final class Sheets extends ScreenBase {
 
     private void showSoundMixDialog(JSONObject settings) {
         if (p() == null || p().book() == null) {
-            Ui.toast(host, "Mở một cuốn sách để trộn âm thanh nền.");
+            Ui.toast(host, tr(R.string.sheet_label_open_a_book_to_mix_background_sound));
             return;
         }
         if (soundDialog != null) soundDialog.dismiss();
@@ -1819,7 +1800,7 @@ final class Sheets extends ScreenBase {
 
         LinearLayout body = Ui.column(host);
 
-        TextView narrationTitle = Ui.text(host, "Giọng đọc", 16, Ui.TEXT);
+        TextView narrationTitle = Ui.text(host, tr(R.string.voice), 16, Ui.TEXT);
         narrationTitle.setTypeface(Ui.sans(host, 760));
         narrationTitle.setPadding(0, Ui.dp(host, 8), 0, Ui.dp(host, 6));
         body.addView(narrationTitle);
@@ -1836,7 +1817,7 @@ final class Sheets extends ScreenBase {
                 mixerVolumeListener(narrationValue, progress -> {
                     if (p() != null) p().setNarrationVolume(progress / 100f);
                 }));
-        narrationSlider.setContentDescription("Âm lượng giọng đọc");
+        narrationSlider.setContentDescription(tr(R.string.sheet_label_voice_volume));
         narrationSlider.setMinimumHeight(Ui.dp(host, 48));
         LinearLayout.LayoutParams narrationSliderParams = new LinearLayout.LayoutParams(0, Ui.dp(host, 48), 1);
         narrationSliderParams.leftMargin = Ui.dp(host, 12);
@@ -1846,7 +1827,7 @@ final class Sheets extends ScreenBase {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         body.addView(narration);
 
-        TextView musicTitle = Ui.text(host, "Nhạc nền", 16, Ui.TEXT);
+        TextView musicTitle = Ui.text(host, tr(R.string.sheet_label_background_music), 16, Ui.TEXT);
         musicTitle.setTypeface(Ui.sans(host, 760));
         musicTitle.setPadding(0, Ui.dp(host, 18), 0, Ui.dp(host, 6));
         body.addView(musicTitle);
@@ -1865,7 +1846,7 @@ final class Sheets extends ScreenBase {
                     chosenVolume[0] = progress / 100f;
                     if (p() != null) p().setMusicVolume(chosenVolume[0]);
                 }));
-        musicSlider.setContentDescription("Âm lượng nhạc nền");
+        musicSlider.setContentDescription(tr(R.string.sheet_label_background_music_volume));
         musicSlider.setMinimumHeight(Ui.dp(host, 48));
         LinearLayout.LayoutParams musicSliderParams = new LinearLayout.LayoutParams(0, Ui.dp(host, 48), 1);
         musicSliderParams.leftMargin = Ui.dp(host, 12);
@@ -1879,14 +1860,14 @@ final class Sheets extends ScreenBase {
         duck.setMinimumHeight(Ui.dp(host, 56));
         duck.setPadding(0, Ui.dp(host, 8), 0, Ui.dp(host, 4));
         LinearLayout duckText = Ui.column(host);
-        TextView duckTitle = Ui.text(host, "Giảm nhạc khi đọc", 15, Ui.TEXT);
+        TextView duckTitle = Ui.text(host, tr(R.string.sheet_label_lower_music_while_narrating), 15, Ui.TEXT);
         duckTitle.setTypeface(Ui.sans(host, 720));
         duckText.addView(duckTitle);
-        TextView duckSub = Ui.text(host, "Giữ giọng kể rõ hơn", 13, Ui.MUTED);
+        TextView duckSub = Ui.text(host, tr(R.string.sheet_label_keep_narration_clearer), 13, Ui.MUTED);
         duckText.addView(duckSub);
         duck.addView(duckText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         MixSwitch duckSwitch = new MixSwitch(host);
-        duckSwitch.setLabel("Giảm nhạc khi đọc");
+        duckSwitch.setLabel(tr(R.string.sheet_label_lower_music_while_narrating));
         duckTitle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         duckSwitch.setChecked(p().musicDucking());
         duckSwitch.listener(value -> {
@@ -1899,10 +1880,10 @@ final class Sheets extends ScreenBase {
         LinearLayout soundtrackHead = Ui.row(host);
         soundtrackHead.setGravity(Gravity.CENTER_VERTICAL);
         soundtrackHead.setPadding(0, Ui.dp(host, 4), 0, Ui.dp(host, 2));
-        TextView soundtrack = Ui.text(host, "Danh sách nhạc", 16, Ui.TEXT);
+        TextView soundtrack = Ui.text(host, tr(R.string.sheet_label_playlist), 16, Ui.TEXT);
         soundtrack.setTypeface(Ui.sans(host, 780));
         soundtrackHead.addView(soundtrack, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView importButton = Ui.text(host, "Thêm nhạc", 14, Ui.PEACH);
+        TextView importButton = Ui.text(host, tr(R.string.sheet_label_add_music), 14, Ui.PEACH);
         importButton.setTypeface(Ui.sans(host, 720));
         importButton.setGravity(Gravity.CENTER);
         importButton.setMinHeight(Ui.dp(host, 48));
@@ -1910,7 +1891,7 @@ final class Sheets extends ScreenBase {
         importButton.setPadding(Ui.dp(host, 8), 0, Ui.dp(host, 4), 0);
         importButton.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
         importButton.setFocusable(true);
-        importButton.setContentDescription("Nhập tệp âm thanh nền");
+        importButton.setContentDescription(tr(R.string.sheet_label_import_background_audio));
         importButton.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("audio/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
@@ -1918,14 +1899,14 @@ final class Sheets extends ScreenBase {
         });
         soundtrackHead.addView(importButton);
         body.addView(soundtrackHead);
-        body.addView(designButton("Chọn nhạc có sẵn", R.drawable.music_note, 0, v ->
+        body.addView(designButton(tr(R.string.sheet_label_choose_built_in_music), R.drawable.music_note, 0, v ->
                 chooseBuiltinMusic(playlist, values -> {
                     if (p() != null) p().setMusic(values, loop[0], chosenVolume[0]);
                     host.handler.postDelayed(host::showSoundMix, 350);
                 })));
 
         if (playlist.isEmpty()) {
-            TextView empty = Ui.text(host, "Chưa có nhạc nền. Nhập tệp âm thanh để phát cùng giọng kể.",
+            TextView empty = Ui.text(host, tr(R.string.sheet_no_music),
                     13, Ui.MUTED);
             empty.setLineSpacing(0, 1.15f);
             empty.setPadding(0, Ui.dp(host, 8), 0, Ui.dp(host, 12));
@@ -1949,18 +1930,18 @@ final class Sheets extends ScreenBase {
                 name.setEllipsize(TextUtils.TruncateAt.END);
                 name.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 8), 0);
                 track.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                track.addView(Ui.icon(host, R.drawable.play, "Phát " + p().musicTrackName(i),
+                track.addView(Ui.icon(host, R.drawable.play, tr(R.string.sheet_message_play, p().musicTrackName(i)),
                         activeTrack ? Ui.PEACH : Ui.MUTED, 48, v -> {
                             if (p() != null) p().playMusicTrack(index);
                             host.handler.postDelayed(host::showSoundMix, 300);
                         }));
-                track.setContentDescription("Phát " + p().musicTrackName(i) + ", nhấn giữ để xóa");
+                track.setContentDescription(tr(R.string.sheet_message_play_touch_and_hold_to_delete, p().musicTrackName(i)));
                 track.setOnClickListener(v -> {
                     if (p() != null) p().playMusicTrack(index);
                     host.handler.postDelayed(host::showSoundMix, 300);
                 });
                 track.setOnLongClickListener(v -> {
-                    Ui.confirm(host, "Xóa bản nhạc?", p().musicTrackName(index), "Xóa", () -> {
+                    Ui.confirm(host, tr(R.string.sheet_label_delete_track), p().musicTrackName(index), tr(R.string.delete), true, () -> {
                         List<String> remaining = new ArrayList<>(playlist);
                         remaining.remove(index);
                         p().setMusic(remaining, loop[0], chosenVolume[0]);
@@ -1976,10 +1957,10 @@ final class Sheets extends ScreenBase {
         LinearLayout loopRow = Ui.row(host);
         loopRow.setMinimumHeight(Ui.dp(host, 56));
         loopRow.setPadding(0, Ui.dp(host, 10), 0, 0);
-        TextView loopLabel = Ui.text(host, "Lặp danh sách nhạc", 15, Ui.TEXT);
+        TextView loopLabel = Ui.text(host, tr(R.string.sheet_label_repeat_playlist_2), 15, Ui.TEXT);
         loopRow.addView(loopLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         MixSwitch loopSwitch = new MixSwitch(host);
-        loopSwitch.setLabel("Lặp danh sách nhạc");
+        loopSwitch.setLabel(tr(R.string.sheet_label_repeat_playlist_2));
         loopLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         loopSwitch.setChecked(loop[0]);
         loopSwitch.listener(value -> {
@@ -1989,7 +1970,7 @@ final class Sheets extends ScreenBase {
         loopRow.addView(loopSwitch, new LinearLayout.LayoutParams(Ui.dp(host, 56), Ui.dp(host, 48)));
         body.addView(loopRow);
 
-        soundDialog = Ui.sheet(host, "Trộn âm thanh", body);
+        soundDialog = Ui.sheet(host, tr(R.string.sheet_label_sound_mix), body);
     }
 
     void addMusicUris(List<Uri> uris) {
@@ -2027,7 +2008,7 @@ final class Sheets extends ScreenBase {
             body.addView(switchRow(track.title + " · " + track.artist, selected[i],
                     value -> selected[index] = value));
         }
-        body.addView(Ui.sheetButton(host, "Lưu", 0, Ui.STYLE_PRIMARY, v -> {
+        body.addView(Ui.sheetButton(host, tr(R.string.save), 0, Ui.STYLE_PRIMARY, v -> {
             List<String> values = new ArrayList<>(playlist);
             for (int i = 0; i < BuiltinMusic.TRACKS.length; i++) {
                 String uri = BuiltinMusic.TRACKS[i].uri();
@@ -2037,7 +2018,7 @@ final class Sheets extends ScreenBase {
             dialog[0].dismiss();
             save.accept(values);
         }));
-        dialog[0] = Ui.sheet(host, "Nhạc có sẵn", body);
+        dialog[0] = Ui.sheet(host, tr(R.string.sheet_label_built_in_music), body);
     }
 
     static SeekBar.OnSeekBarChangeListener mixerVolumeListener(TextView label,

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Library -->
+    <string name="library_loading">Loading library…</string>
+    <string name="library_load_error">Could not load the library.</string>
+    <string name="library_search">Search books</string>
+    <string name="library_add">Add book</string>
+    <string name="library_empty_title">Your shelf is waiting</string>
+    <string name="library_empty_message">Import EPUB, TXT, HTML or paste a link to start reading.</string>
+    <string name="library_continue">Continue reading</string>
+    <!-- Narrow button -->
+    <string name="library_continue_button">Continue</string>
+    <string name="library_recent_book">Recent book</string>
+    <string name="library_details_of">Details of %1$s</string>
+    <string name="library_no_chapters">No chapters yet</string>
+    <string name="library_start_reading">Read</string>
+    <string name="library_sort_title">Book title</string>
+    <string name="library_sort_author">Author</string>
+    <string name="library_sort_recent">Recent</string>
+    <string name="library_on_shelf">On the shelf</string>
+    <string name="library_sort_description">Sort books: %1$s</string>
+    <string name="library_listen">Listen</string>
+    <string name="library_empty">The library is empty.</string>
+    <string name="library_search_hint">Book title or author</string>
+    <string name="library_search_prompt">Enter a book title or author to search.</string>
+    <string name="library_search_none">No matching books found.</string>
+    <string name="library_sort">Sort</string>
+    <string name="library_all_books">All books</string>
+    <!-- Book -->
+    <string name="book_loading">Loading book…</string>
+    <string name="book_load_error">Could not load this book.</string>
+    <string name="book_read">Read</string>
+    <string name="book_download">Download book</string>
+    <string name="book_no_chapters">This book has no chapters yet.</string>
+    <string name="book_read_chapter">Read this chapter</string>
+    <string name="book_listen_chapter">Listen to this chapter</string>
+    <string name="book_download_translation">Download this chapter’s translation</string>
+    <string name="book_download_audiobook">Download this chapter’s audiobook</string>
+    <string name="book_download_this">Download this book</string>
+    <string name="book_download_next">Download next chapter</string>
+    <string name="book_fetch_next">Downloading next chapter</string>
+    <string name="book_fetch_next_progress">Downloading next chapter…</string>
+    <string name="book_no_next">There is no next chapter.</string>
+    <string name="book_delete_title">Delete %1$s?</string>
+    <string name="book_delete_message">The book, its translations and audio will be deleted.</string>
+    <string name="book_deleting">Deleting book</string>
+    <string name="book_deleting_name">Deleting %1$s…</string>
+    <string name="book_deleted">Book deleted.</string>
+    <string name="book_download_chapter">Download chapter</string>
+    <string name="book_chapter_number">Chapter %1$s</string>
+    <string name="book_remaining">%1$s left</string>
+    <string name="book_reading">Reading</string>
+    <string name="book_has_audio">Has audio</string>
+    <string name="book_translated">Translated</string>
+    <string name="book_not_downloaded">Not downloaded</string>
+    <string name="book_download_named">Download %1$s</string>
+    <!-- Downloads -->
+    <string name="download_create">Create download</string>
+    <string name="download_offline">Offline</string>
+    <string name="download_all">All</string>
+    <string name="download_active">Downloading</string>
+    <string name="download_no_active">No downloads are running.</string>
+    <string name="download_on_device">On device</string>
+    <string name="download_empty">No downloads yet. Create a download to read offline.</string>
+    <string name="download_storage">Storage</string>
+    <string name="download_calculating">Calculating…</string>
+    <string name="download_wifi">Wi-Fi</string>
+    <string name="download_any_network">Any network</string>
+    <string name="download_charging">when charging</string>
+    <string name="download_network_charging">Network and charging</string>
+    <string name="download_free">%1$s free</string>
+    <string name="download_storage_summary">Library uses %1$s · %2$s free</string>
+    <string name="download_export">Export library</string>
+    <string name="download_export_detail">Create a ZIP backup of the entire library</string>
+    <string name="download_import">Import backup</string>
+    <string name="download_import_detail">Merge newer content from a ZIP file</string>
+    <string name="download_options_detail">Network, charging and new downloads</string>
+    <string name="download_deleted_book">Deleted book</string>
+    <string name="download_stopped">Stopped</string>
+    <plurals name="download_progress_chapters"><item quantity="one">%2$d/%1$d chapter</item><item quantity="other">%2$d/%1$d chapters</item></plurals>
+    <plurals name="download_progress_passages"><item quantity="one">%2$d/%1$d passage</item><item quantity="other">%2$d/%1$d passages</item></plurals>
+    <string name="download_resume">Resume download</string>
+    <string name="download_pause">Pause download</string>
+    <string name="download_item">Download</string>
+    <string name="download_cancel_item">Stop download</string>
+    <string name="download_cancel_title">Stop this download?</string>
+    <string name="download_cancel_message">Downloaded content will be kept.</string>
+    <string name="download_cancel_action">Stop download</string>
+    <string name="download_calculating_storage">Calculating storage…</string>
+    <string name="download_listen_book">Listen to %1$s</string>
+    <string name="download_pause_before_delete">Pause playback before deleting.</string>
+    <string name="download_delete_audio_title">Delete audio for %1$s?</string>
+    <string name="download_delete_translation_title">Delete translation for %1$s?</string>
+    <string name="download_delete_audio_message">Text and translation will be kept. Audio will be created again when listening.</string>
+    <string name="download_delete_translation_message">The translation, including edits, and its audio will be deleted. The original will be kept.</string>
+    <string name="download_audio_deleted">Audio deleted.</string>
+    <string name="download_translation_deleted">Translation deleted.</string>
+</resources>

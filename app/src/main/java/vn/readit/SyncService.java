@@ -13,7 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Runs each download under its own scheduler constraints, one at a time. */
 public final class SyncService extends JobService {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
-    private static final String WAIT_COOL = "Đang chờ máy nguội bớt";
     private final ConcurrentHashMap<Integer, AtomicBoolean> stops = new ConcurrentHashMap<>();
 
     @Override public boolean onStartJob(JobParameters params) {
@@ -40,17 +39,17 @@ public final class SyncService extends JobService {
                     later = true;
                     return;
                 }
-                library.updateJob(id, "running", job.progress, job.total, "Đang chuẩn bị…");
+                library.updateJob(id, "running", job.progress, job.total, Downloads.PREPARING);
             }
             Library.JobRow active = job;
             Downloads.process(this, library, core.translator, core.models, core.audio,
                     core.gemini, job, () -> stopped.get() || waitReason(core, active) != null);
         } catch (Downloads.NetworkDeferred e) {
-            requeue(library, id, "Đang chờ kết nối mạng");
+            requeue(library, id, Downloads.WAIT_NETWORK);
             retry = true;
         } catch (CancellationException e) {
             String wait = stopped.get() ? null : waitReason(core, job);
-            requeue(library, id, wait == null ? "Đang chờ tiếp tục" : wait);
+            requeue(library, id, wait == null ? Downloads.WAIT_RESUME : wait);
             later = true;
         } catch (Exception e) {
             synchronized (Downloads.class) {
@@ -58,10 +57,10 @@ public final class SyncService extends JobService {
                 if (current != null && current.state.equals("running")) {
                     if (stopped.get() || hot()) {
                         library.updateJob(id, "queued", current.progress, current.total,
-                                stopped.get() ? "Đang chờ tiếp tục" : WAIT_COOL);
+                                stopped.get() ? Downloads.WAIT_RESUME : Downloads.WAIT_COOL);
                         later = true;
                     } else {
-                        library.updateJob(id, "failed", current.progress, current.total, ErrorCodes.message(e));
+                        library.updateJob(id, "failed", current.progress, current.total, ErrorCodes.code(e));
                     }
                 }
             }
@@ -76,8 +75,8 @@ public final class SyncService extends JobService {
 
     /** Why this download must wait for now, or null when it may run. */
     private String waitReason(Core core, Library.JobRow job) {
-        if (hot()) return WAIT_COOL;
-        return core.narrating && Downloads.AUDIOBOOK.equals(job.level) ? "Đang chờ bạn nghe xong" : null;
+        if (hot()) return Downloads.WAIT_COOL;
+        return core.narrating && Downloads.AUDIOBOOK.equals(job.level) ? Downloads.WAIT_LISTENING : null;
     }
 
     private void requeue(Library library, long id, String detail) {

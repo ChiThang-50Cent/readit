@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared text. Each area of the app has its own strings_*.xml; translations are in values-vi. -->
+<resources>
+    <!-- Actions -->
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="delete">Delete</string>
+    <string name="close">Close</string>
+    <string name="done">Done</string>
+    <string name="back">Back</string>
+    <string name="undo">Undo</string>
+    <string name="ok">OK</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="stop">Stop</string>
+    <string name="previous_sentence">Previous sentence</string>
+    <string name="next_sentence">Next sentence</string>
+    <string name="open_library">Go to library</string>
+    <string name="book_options">Book options</string>
+    <string name="open_book">Open book</string>
+    <string name="download_options">Download options</string>
+    <!-- Destructive menu items, listed in Ui.DESTRUCTIVE -->
+    <string name="delete_book">Delete book</string>
+    <string name="delete_audio">Delete audio</string>
+    <string name="delete_translation">Delete translation</string>
+    <string name="remove_model">Remove model</string>
+
+    <!-- States -->
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="starting">Starting…</string>
+    <string name="loading">Loading…</string>
+    <string name="not_installed">Not installed</string>
+    <string name="not_selected">Not selected</string>
+    <string name="invalid_value">This value is not valid.</string>
+    <string name="menu_empty">Nothing here.</string>
+    <string name="book_cover">Cover of %1$s</string>
+    <string name="skip_forward">Forward %1$d seconds</string>
+    <string name="skip_back">Back %1$d seconds</string>
+    <string name="position_in_chapter">Position in chapter</string>
+    <string name="downloading_page">Downloading page…</string>
+    <string name="queued_download">Added to the download queue.</string>
+    <string name="gemini_key_needed">Gemini key needed: Settings → Gemini API.</string>
+    <string name="book_missing">This book is no longer in the library.</string>
+    <string name="this_book">This book · %1$s</string>
+    <string name="wifi_only">Wi-Fi only</string>
+
+    <!-- Names of places in the app -->
+    <string name="library">Library</string>
+    <string name="downloads">Downloads</string>
+    <string name="settings">Settings</string>
+    <string name="contents">Contents</string>
+    <string name="languages">Languages</string>
+    <string name="translation_profile">Translation profile</string>
+    <string name="glossary">Glossary</string>
+    <string name="name_pronunciation">Name pronunciation</string>
+    <string name="bookmarks_and_notes">Bookmarks and notes</string>
+    <string name="bookmark">Bookmark</string>
+    <string name="note">Note</string>
+    <string name="voice">Voice</string>
+    <string name="voice_models">Voice models</string>
+    <string name="reading_mode">Reading mode</string>
+    <string name="narration_speed">Narration speed</string>
+    <string name="text_and_appearance">Text and appearance</string>
+    <string name="background_sound">Background sound</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="cost_and_budget">Cost and budget</string>
+    <string name="storage_and_backup">Storage and backup</string>
+    <string name="offline_downloads">Offline downloads</string>
+    <string name="book_settings">Book settings</string>
+    <string name="book_details">Book details</string>
+
+    <!-- Counts and durations -->
+    <plurals name="chapters">
+        <item quantity="one">%1$d chapter</item>
+        <item quantity="other">%1$d chapters</item>
+    </plurals>
+    <plurals name="entries">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+    <string name="minutes">%1$d min</string>
+    <string name="hours">%1$d hr</string>
+    <string name="hours_minutes">%1$d hr %2$d min</string>
+    <string name="under_a_minute">Less than a minute</string>
+
+    <!-- Book languages -->
+    <string name="language_auto">Detect automatically</string>
+    <string name="language_en">English</string>
+    <string name="language_ja">Japanese</string>
+    <string name="language_zh">Chinese</string>
+    <string name="language_ko">Korean</string>
+    <string name="language_vi">Vietnamese</string>
+
+    <!-- Reading modes, writing styles, themes and model kinds -->
+    <string name="mode_original">Original</string>
+    <string name="mode_bilingual">Bilingual</string>
+    <string name="register_natural">Natural</string>
+    <string name="register_formal">Formal</string>
+    <string name="register_casual">Casual</string>
+    <string name="register_lyrical">Lyrical</string>
+    <string name="names_keep">Keep names</string>
+    <string name="names_localize">Vietnamese names</string>
+    <string name="theme_dark">Night</string>
+    <string name="theme_black">Black</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_paper">Paper</string>
+    <string name="kind_engine">Engine</string>
+    <string name="kind_voice">Voice pack</string>
+    <string name="kind_codec">Decoder</string>
+    <string name="voice_male">Male</string>
+    <string name="voice_female">Female</string>
+    <string name="voice_north">Northern</string>
+    <string name="voice_central">Central</string>
+    <string name="voice_south">Southern</string>
+    <string name="voice_natural">Natural voice</string>
+    <string name="voice_style_natural">Natural style</string>
+    <string name="voice_style_news">News style</string>
+    <string name="voice_style_storytelling">Storytelling style</string>
+    <string name="voice_style_reading">Story reading style</string>
+    <string name="plain_text">Text</string>
+
+    <!-- Download jobs -->
+    <string name="level_original">Original</string>
+    <string name="level_translated">Translation</string>
+    <string name="level_audiobook">Audiobook</string>
+    <string name="scope_whole">Whole book</string>
+    <string name="scope_current">Current chapter</string>
+    <plurals name="scope_next">
+        <item quantity="one">%1$d chapter from here</item>
+        <item quantity="other">%1$d chapters from here</item>
+    </plurals>
+    <string name="job_paused">Paused</string>
+    <string name="job_queued">Waiting</string>
+    <string name="job_wait_resume">Waiting to continue</string>
+    <string name="job_wait_network">Waiting for a network connection</string>
+    <string name="job_wait_cool">Waiting for the phone to cool down</string>
+    <string name="job_wait_listening">Waiting until you finish listening</string>
+    <string name="job_preparing">Preparing…</string>
+    <string name="job_done">Finished</string>
+    <string name="job_passage">%1$s · passage %2$d</string>
+
+    <!-- Playback -->
+    <string name="playback_channel">Book playback</string>
+    <string name="status_opening_book">Opening book…</string>
+    <string name="status_opening_chapter">Opening chapter…</string>
+    <string name="status_translating">Translating…</string>
+    <string name="status_retranslating">Translating again…</string>
+    <string name="status_finished">Finished</string>
+    <string name="status_ready">The translation is ready. Tap Play.</string>
+    <string name="status_preparing_voice">Preparing the voice…</string>
+    <string name="status_background">Playback cannot start in the background. Open the app and tap Play.</string>
+    <string name="status_sleep_chapter">Stopped at the end of the chapter by the sleep timer.</string>
+    <string name="status_sleep_time">The sleep timer ended.</string>
+    <string name="status_audio_busy">Audio is in use. Try again later.</string>
+    <string name="status_audio_deleted">Audio for this passage was deleted. Tap Play to create it again.</string>
+    <string name="status_last_chapter">This is the last chapter.</string>
+    <string name="preview_pause_first">Pause narration to hear a voice preview.</string>
+    <string name="no_voice">No voice selected</string>
+    <string name="system_voice">Android TTS · %1$s</string>
+
+    <!-- Error codes, see ERROR_CODES.md -->
+    <string name="error_e101">Check your network connection.</string>
+    <string name="error_e102">Check the Gemini key in Settings.</string>
+    <string name="error_e103">Timed out. Try again.</string>
+    <string name="error_e104">Check the translation budget in Settings.</string>
+    <string name="error_e105">This passage could not be translated. Try again.</string>
+    <string name="error_e106">Translation is unavailable right now. Try again later.</string>
+    <string name="error_e107">This passage cannot be translated. You can edit it by hand.</string>
+    <string name="error_e108">No translation was received. Trying again may cost money.</string>
+    <string name="error_e109">Translation model not found. Update the app and try again.</string>
+    <string name="error_e110">The translation service is out of requests. Try again later.</string>
+    <string name="error_e201">Install or choose a voice model.</string>
+    <string name="error_e202">The voice could not start.</string>
+    <string name="error_e203">This passage could not be narrated.</string>
+    <string name="error_e204">The audio could not be played.</string>
+    <string name="error_e205">This model pack is invalid or not compatible.</string>
+    <string name="error_e206">The model file is damaged or incomplete. Download it again.</string>
+    <string name="error_e207">This model is in use or needed by another model, so it cannot be removed.</string>
+    <string name="error_e301">Check the link and your network connection.</string>
+    <string name="error_e302">This book file is invalid or has no text.</string>
+    <string name="error_e303">Could not save. Check the free storage.</string>
+    <string name="error_e999">Something went wrong. Try again.</string>
+
+    <!-- App language -->
+    <string name="app_language">App language</string>
+    <string name="app_language_system">System default</string>
+    <string name="app_language_en" translatable="false">English</string>
+    <string name="app_language_vi" translatable="false">Tiếng Việt</string>
+</resources>

@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.net.Uri;
@@ -10,7 +12,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.IOException;
-import java.util.Locale;
 
 /** Model catalog / install / update / delete UI. */
 final class Models {
@@ -63,15 +64,15 @@ final class Models {
     }
 
     static String size(long bytes) {
-        if (bytes >= 1024L * 1024 * 1024) return String.format(Locale.ROOT, "%.1f GB", bytes / 1073741824.0);
-        if (bytes >= 1024L * 1024) return String.format(Locale.ROOT, "%.0f MB", bytes / 1048576.0);
-        return String.format(Locale.ROOT, "%.0f KB", bytes / 1024.0);
+        if (bytes >= 1024L * 1024 * 1024) return String.format(Strings.locale(), "%.1f GB", bytes / 1073741824.0);
+        if (bytes >= 1024L * 1024) return String.format(Strings.locale(), "%.0f MB", bytes / 1048576.0);
+        return String.format(Strings.locale(), "%.0f KB", bytes / 1024.0);
     }
 
     static void addFromLink(Activity activity, Playback player) {
-        Ui.prompt(activity, "Nhập model từ liên kết", "https://…/manifest.json hoặc tệp .zip", "",
+        Ui.prompt(activity, tr(R.string.model_import_link), tr(R.string.model_link_hint), "",
                 false, false, raw -> raw != null && raw.trim().matches("(?i)https://\\S+"),
-                "Hãy dán liên kết HTTPS.", value -> {
+                tr(R.string.model_https_required), value -> {
                     String url = value == null ? "" : value.trim();
                     Reader.inspectModelUrl(activity, player, url);
                 });
@@ -80,9 +81,8 @@ final class Models {
     static void confirmRemove(Activity activity, Playback player, ModelStore.Pack pack) {
         if (player == null || player.models() == null || pack == null) return;
         long used = player.models().sizeOnDisk(pack.id);
-        String message = "Giải phóng " + size(used) + ". Âm thanh đã tải vẫn còn; muốn đọc lại bằng giọng này "
-                + "phải cài lại model.";
-        Ui.confirm(activity, "Gỡ model " + pack.name + "?", message, "Gỡ model",
+        String message = tr(R.string.model_remove_message, size(used));
+        Ui.confirm(activity, tr(R.string.model_remove_title, pack.name), message, tr(R.string.remove_model), true,
                 () -> new Thread(() -> {
                     boolean removed = false;
                     try {
@@ -112,11 +112,11 @@ final class Models {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
         TextView note = label(activity, message == null || message.trim().isEmpty()
-                ? "Đã xảy ra lỗi." : message, 14, MUTED, 520);
+                ? tr(R.string.model_error) : message, 14, MUTED, 520);
         note.setLineSpacing(dp(activity, 4), 1.12f);
         body.addView(note);
         final AlertDialog[] holder = new AlertDialog[1];
-        TextView close = action(activity, "Đóng", true, v -> {
+        TextView close = action(activity, tr(R.string.close), true, v -> {
             if (holder[0] != null) holder[0].dismiss();
         });
         body.addView(close, fullWidth(activity, 14));
@@ -147,10 +147,10 @@ final class Models {
         LinearLayout actions = new LinearLayout(activity);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(activity, 18), 0, 0);
-        TextView cancel = action(activity, "Hủy", false, v -> {
+        TextView cancel = action(activity, tr(R.string.cancel), false, v -> {
             cancelAction.run();
         });
-        TextView install = action(activity, "Cài model", true, v -> {
+        TextView install = action(activity, tr(R.string.model_install), true, v -> {
             if (resolved[0]) return;
             resolved[0] = true;
             if (dialogRef[0] != null) dialogRef[0].dismiss();
@@ -166,7 +166,7 @@ final class Models {
         body.addView(actions, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         AlertDialog dialog = Ui.sheet(activity,
-                pack.thirdParty ? "Cài gói bên thứ ba?" : "Cài " + pack.name + "?", body);
+                pack.thirdParty ? tr(R.string.model_install_third_party) : tr(R.string.model_install_title, pack.name), body);
         dialogRef[0] = dialog;
         dialog.setOnDismissListener(d -> {
             if (suppressDismiss != null && suppressDismiss[0]) return;
@@ -179,16 +179,16 @@ final class Models {
 
     private static String packDetails(ModelStore.Pack pack) {
         StringBuilder out = new StringBuilder();
-        if (pack.thirdParty) out.append("Gói bên thứ ba — không nằm trong danh mục chính thức.\n\n");
-        out.append("Tên: ").append(pack.name).append('\n');
-        out.append("Mã: ").append(pack.id).append('\n');
-        out.append("Phiên bản: ").append(pack.version).append('\n');
-        out.append("Dung lượng: ").append(size(pack.sizeBytes)).append('\n');
-        out.append("Giấy phép: ").append(pack.license).append('\n');
+        if (pack.thirdParty) out.append(tr(R.string.model_third_party_note)).append("\n\n");
+        out.append(tr(R.string.model_name, pack.name)).append('\n');
+        out.append(tr(R.string.model_id, pack.id)).append('\n');
+        out.append(tr(R.string.model_version, pack.version)).append('\n');
+        out.append(tr(R.string.model_size, size(pack.sizeBytes))).append('\n');
+        out.append(tr(R.string.model_license, pack.license)).append('\n');
         String hosts = pack.downloadHosts();
-        out.append("Máy chủ tải: ").append(hosts.isEmpty() ? "tệp ZIP trên máy" : hosts).append('\n');
+        out.append(tr(R.string.model_download_host, hosts.isEmpty() ? tr(R.string.model_local_zip) : hosts)).append('\n');
         if (pack.thirdParty)
-            out.append("\nChỉ cài nếu bạn tin nguồn gói này. Gói bên thứ ba không thể dùng mã của danh mục chính thức.");
+            out.append('\n').append(tr(R.string.model_third_party_warning));
         return out.toString();
     }
 
@@ -197,6 +197,6 @@ final class Models {
     }
 
     private static void toast(Activity activity, String message) {
-        Ui.toast(activity, message == null ? "Đã xảy ra lỗi." : message);
+        Ui.toast(activity, message == null ? tr(R.string.model_error) : message);
     }
 }

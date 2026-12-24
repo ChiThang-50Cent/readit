@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -1484,13 +1486,11 @@ final class Library {
                 try {
                     item.text = chapterText(chapter);
                 } catch (IOException e) {
-                    throw new BackupFormat.ExportError("Không đọc được chương \"" + chapter.title + "\" của sách \""
-                            + book.title + "\". Hãy mở lại hoặc xoá chương này rồi xuất lại.", e);
+                    throw new BackupFormat.ExportError(tr(R.string.backup_chapter_read_error, chapter.title, book.title), e);
                 }
                 if (item.text != null && item.text.length() > BackupFormat.MAX_STRING_CHARS)
-                    throw new BackupFormat.ExportError("Chương \"" + chapter.title + "\" của sách \"" + book.title
-                            + "\" dài hơn " + BackupFormat.MAX_STRING_CHARS
-                            + " ký tự nên không thể sao lưu. Hãy chia nhỏ hoặc xoá chương này rồi xuất lại.", null);
+                    throw new BackupFormat.ExportError(tr(R.string.backup_chapter_too_long, chapter.title, book.title,
+                            BackupFormat.MAX_STRING_CHARS), null);
                 consumer.accept(item);
             }
         };
@@ -1515,9 +1515,8 @@ final class Library {
                         item.updated = cursor.getLong(9);
                         item.errorCode = cursor.isNull(10) ? null : cursor.getString(10);
                         if (item.text != null && item.text.length() > BackupFormat.MAX_STRING_CHARS)
-                            throw new BackupFormat.ExportError("Bản dịch của chương \"" + chapter.title + "\" trong sách \""
-                                    + book.title + "\" dài hơn " + BackupFormat.MAX_STRING_CHARS
-                                    + " ký tự nên không thể sao lưu. Hãy dịch lại chương này rồi xuất lại.", null);
+                            throw new BackupFormat.ExportError(tr(R.string.backup_translation_too_long, chapter.title,
+                                    book.title, BackupFormat.MAX_STRING_CHARS), null);
                         consumer.accept(item);
                     }
                 }

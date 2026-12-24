@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Languages and translation -->
+    <string name="sheet_same_language_note">Trùng ngôn ngữ gốc nên không dịch.</string>
+    <string name="sheet_languages_info">Đổi ngôn ngữ dịch không xóa bản dịch và âm thanh cũ; chuyển về là dùng lại được. Ngôn ngữ mới chỉ được dịch khi bạn mở hoặc tải chương.\n\nTự nhận diện dựa vào chữ viết của sách.\n\nMặc định chỉ áp dụng cho sách nhập sau này; mỗi sách giữ ngôn ngữ riêng.</string>
+    <string name="sheet_profile_info">Hồ sơ chỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên. Muốn đổi một đoạn đã dịch, chọn “Dịch lại đoạn này” khi đọc.\n\nTên riêng: mặc định giữ nguyên. Thuật ngữ luôn được ưu tiên hơn lựa chọn này.\n\nXưng hô: để trống thì tự chọn theo ngữ cảnh. Ví dụ: “em” cho nữ chính, “anh” cho nam chính.</string>
+    <string name="sheet_pronunciation_info">Chỉ đổi cách đọc, chữ trong sách giữ nguyên.\n\nViết cách đọc bằng âm tiết tiếng Việt, ví dụ “Gai”. Tên phải khớp đúng chữ hoa/thường và trọn cụm. Chỉ áp dụng cho giọng tiếng Việt.\n\nMục của sách được ưu tiên hơn mục dùng chung. Chỉ những câu có tên đã đổi mới cần tạo lại âm thanh.\n\nTự đọc tên nước ngoài (thử nghiệm): chỉ cho sách này và giọng Turbo, khi đoạn văn cho biết rõ tên đọc theo tiếng Anh hoặc Pháp. Không chắc thì giữ cách đọc cũ; mục bạn tự thêm luôn được ưu tiên.</string>
+    <!-- Voice models -->
+    <string name="sheet_model_details">Chi tiết kỹ thuật</string>
+    <string name="sheet_model_id">ID</string>
+    <string name="sheet_update">Cập nhật</string>
+    <!-- General -->
+    <string name="sheet_label_could_not_load_data">Không thể tải dữ liệu.</string>
+    <string name="sheet_label_wi_fi_while_charging">Wi-Fi · khi sạc</string>
+    <string name="sheet_label_wi_fi_only">Chỉ Wi-Fi</string>
+    <string name="sheet_label_any_network_while_charging">Mọi mạng · khi sạc</string>
+    <string name="sheet_label_any_network">Mọi mạng</string>
+    <string name="sheet_settings_not_saved">Không thể lưu cài đặt: dữ liệu cài đặt bị lỗi.</string>
+    <!-- Languages -->
+    <string name="sheet_label_default_source_language">Ngôn ngữ gốc mặc định</string>
+    <string name="sheet_label_default_target_language">Ngôn ngữ dịch mặc định</string>
+    <string name="sheet_label_source_language">Ngôn ngữ gốc</string>
+    <string name="sheet_label_translate_to">Dịch sang</string>
+    <string name="sheet_label_voice_for_this_book">Giọng đọc cho sách này</string>
+    <string name="sheet_label_defaults_for_new_books">Mặc định cho sách mới</string>
+    <string name="sheet_label_target_language">Ngôn ngữ dịch</string>
+    <!-- Translation profile -->
+    <string name="sheet_profile_needs_book">Cần nhập sách trước khi chỉnh hồ sơ dịch.</string>
+    <string name="sheet_label_translate_from">Dịch từ</string>
+    <string name="sheet_label_languages_and_defaults">Ngôn ngữ và mặc định</string>
+    <string name="sheet_label_writing_style">Văn phong</string>
+    <string name="sheet_label_preview">Bản xem trước</string>
+    <string name="sheet_label_names">Tên riêng</string>
+    <string name="sheet_label_use_vietnamese_names">Việt hóa</string>
+    <string name="sheet_label_keep_as_is">Giữ nguyên</string>
+    <string name="sheet_label_names_kept_as_is">Giữ nguyên tên riêng.</string>
+    <string name="sheet_label_vietnamese_names_selected">Việt hóa tên riêng.</string>
+    <string name="sheet_label_forms_of_address">Xưng hô</string>
+    <string name="sheet_label_automatic_from_context">Tự động theo ngữ cảnh</string>
+    <string name="sheet_label_writing_style_note">Ghi chú văn phong</string>
+    <string name="sheet_label_e_g_short_sentences_avoid_archaic_words">VD: câu ngắn, tránh từ cổ</string>
+    <string name="sheet_label_saves_automatically">Tự động lưu.</string>
+    <string name="sheet_label_saved">Đã lưu.</string>
+    <!-- Pronunciation -->
+    <string name="sheet_label_pronunciation_dictionary">Từ điển phát âm</string>
+    <string name="sheet_label_automatic_foreign_name_pronunciation">Tự đọc tên nước ngoài</string>
+    <string name="sheet_label_experimental_this_book_turbo_voice">Thử nghiệm · sách này, giọng Turbo.</string>
+    <string name="sheet_label_all_books">Mọi sách</string>
+    <string name="sheet_label_this_book">Sách này</string>
+    <string name="sheet_label_scope">Phạm vi</string>
+    <string name="sheet_label_no_entries_yet">Chưa có mục nào.</string>
+    <string name="sheet_label_preparing_preview">Đang chuẩn bị nghe thử…</string>
+    <string name="sheet_label_preview_finished">Đã nghe thử xong.</string>
+    <string name="sheet_label_inherited_from_all_books">Kế thừa từ Mọi sách</string>
+    <string name="sheet_label_names_in_this_chapter">Tên trong chương này</string>
+    <string name="sheet_label_no_names_found">Không tìm thấy tên nào.</string>
+    <string name="sheet_label_add_pronunciation">Thêm cách đọc</string>
+    <string name="sheet_label_name_in_book">Tên trong sách</string>
+    <string name="sheet_label_pronounced_as_e_g_ri_mu_ru">Đọc là (VD: Ri-mu-ru)</string>
+    <string name="sheet_label_preview_2">Nghe thử</string>
+    <string name="sheet_label_enter_a_name_first">Nhập tên trước</string>
+    <string name="sheet_label_enter_a_name_or_displayed_word">Nhập tên hoặc từ hiển thị.</string>
+    <string name="sheet_label_enter_a_pronunciation">Nhập cách đọc.</string>
+    <string name="sheet_name_invalid">Nhập một từ hoặc cụm hợp lệ (tối đa 256 ký tự).</string>
+    <string name="sheet_pronunciation_invalid">Nhập cách đọc hợp lệ (tối đa 256 ký tự).</string>
+    <string name="sheet_label_could_not_save_pronunciation">Không thể lưu cách đọc.</string>
+    <string name="sheet_label_pronunciation">Cách đọc</string>
+    <!-- Voice -->
+    <string name="sheet_label_choose_voice">Chọn giọng</string>
+    <string name="sheet_label_no_vietnamese_voice_installed">Chưa cài giọng tiếng Việt</string>
+    <string name="sheet_label_install_a_vieneu_model_to_hear_vietnamese">Cài model VieNeu để nghe tiếng Việt.</string>
+    <string name="sheet_label_manage_voice_models">Quản lý model giọng đọc</string>
+    <string name="sheet_label_previewing">Đang nghe thử…</string>
+    <string name="sheet_label_in_use">Đang dùng</string>
+    <string name="sheet_label_manage_models">Quản lý model</string>
+    <string name="sheet_voice_other_model">Giọng này thuộc model khác. Lần phát tới sẽ nạp model mới, mất vài giây.</string>
+    <string name="sheet_label_this_language_uses_an_android_voice">Ngôn ngữ này dùng giọng đọc của Android.</string>
+    <string name="sheet_label_preview_system_voice">Nghe thử giọng hệ thống</string>
+    <string name="sheet_open_tts_settings">Mở cài đặt đọc văn bản Android</string>
+    <string name="sheet_label_change_narration_language">Đổi ngôn ngữ đọc</string>
+    <string name="sheet_tts_settings_path">Mở Cài đặt Android → Quản lý chung → Đọc văn bản (Text-to-speech).</string>
+    <!-- Text and appearance -->
+    <string name="sheet_label_font_size">Cỡ chữ</string>
+    <string name="sheet_label_line_spacing">Giãn dòng</string>
+    <string name="sheet_label_theme">Giao diện</string>
+    <string name="sheet_label_more_options">Tùy chọn khác</string>
+    <string name="sheet_label_text_and_appearance">Chữ &amp; giao diện</string>
+    <string name="sheet_label_smaller_text">Chữ nhỏ hơn</string>
+    <string name="sheet_label_larger_text">Chữ lớn hơn</string>
+    <string name="sheet_label_view_reader">Xem trang đọc</string>
+    <!-- Gemini API -->
+    <string name="sheet_label_key_saved_encrypted_on_this_device">Đã lưu khóa · mã hóa trên máy.</string>
+    <string name="sheet_label_a_gemini_key_is_needed_to_translate">Cần khóa Gemini để dịch.</string>
+    <string name="sheet_label_api_key">Khóa API</string>
+    <string name="sheet_label_paste_gemini_api_key">Dán khóa Gemini API</string>
+    <string name="sheet_label_replace_key">Thay khóa</string>
+    <string name="sheet_label_save_key">Lưu khóa</string>
+    <string name="sheet_label_paste_the_key_first">Hãy dán khóa trước.</string>
+    <string name="sheet_label_no_key_entered">Chưa nhập khóa.</string>
+    <string name="sheet_label_key_saved">Đã lưu khóa.</string>
+    <string name="sheet_label_delete_key">Xóa khóa</string>
+    <string name="sheet_label_delete_gemini_key">Xóa khóa Gemini?</string>
+    <string name="sheet_delete_key_message">Dịch sẽ dừng cho đến khi bạn thêm khóa mới.</string>
+    <string name="sheet_label_gemini_key_deleted">Đã xóa khóa Gemini.</string>
+    <!-- Budget -->
+    <string name="sheet_label_translations_this_month">Lượt dịch trong tháng</string>
+    <string name="sheet_label_monthly_budget">Hạn mức hằng tháng</string>
+    <string name="sheet_budget_stored_invalid">Hạn mức đã lưu không hợp lệ. Dịch tạm dừng cho đến khi bạn đặt lại.</string>
+    <string name="sheet_label_usd_per_month_0_unlimited">USD mỗi tháng · 0 = không giới hạn.</string>
+    <string name="sheet_label_budget_in_usd_0_unlimited">Hạn mức USD (0 = không giới hạn)</string>
+    <string name="sheet_label_save_budget">Lưu hạn mức</string>
+    <string name="sheet_label_budget_set_to_unlimited">Đặt hạn mức thành không giới hạn.</string>
+    <string name="sheet_label_could_not_save_budget">Không thể lưu hạn mức.</string>
+    <string name="sheet_label_invalid_number">Số không hợp lệ.</string>
+    <string name="sheet_budget_format">Nhập số từ 0 đến 1000000, tối đa 2 số lẻ, ví dụ 1,50.</string>
+    <!-- Glossary -->
+    <string name="sheet_glossary_needs_book">Cần nhập sách trước khi thêm thuật ngữ.</string>
+    <string name="sheet_label_no_terms_yet">Chưa có thuật ngữ nào.</string>
+    <string name="sheet_label_term_deleted">Đã xóa thuật ngữ.</string>
+    <string name="sheet_label_add_or_edit_term">Thêm hoặc sửa thuật ngữ</string>
+    <string name="sheet_label_original_term">Từ gốc</string>
+    <string name="sheet_label_translate_as">Dịch thành</string>
+    <string name="sheet_label_save_term">Lưu thuật ngữ</string>
+    <string name="sheet_label_enter_the_original_term">Nhập thuật ngữ gốc.</string>
+    <string name="sheet_label_enter_a_translation">Nhập cách dịch.</string>
+    <string name="sheet_label_term_saved">Đã lưu thuật ngữ.</string>
+    <!-- Downloads -->
+    <string name="sheet_label_network">Mạng</string>
+    <string name="sheet_label_only_create_audio_while_charging">Chỉ tạo âm thanh khi đang sạc</string>
+    <string name="sheet_label_offline_library">Thư viện ngoại tuyến</string>
+    <string name="sheet_label_create_download">Tạo bản tải mới</string>
+    <string name="sheet_label_open_download_queue">Mở hàng đợi tải xuống</string>
+    <string name="sheet_label_create_download_2">Tạo bản tải</string>
+    <string name="sheet_download_needs_book">Chưa có sách để tải. Hãy nhập sách trước.</string>
+    <string name="sheet_label_book">Sách</string>
+    <string name="sheet_label_content">Nội dung</string>
+    <string name="sheet_label_original">Gốc</string>
+    <string name="sheet_label_translation">Bản dịch</string>
+    <string name="sheet_label_audiobook_with_audio">Sách nói (kèm âm thanh)</string>
+    <string name="sheet_label_this_chapter">Chương này</string>
+    <string name="sheet_label_whole_book">Cả tập</string>
+    <string name="sheet_charging_note">Tạo âm thanh tốn pin. Bật để chỉ chạy khi cắm sạc.</string>
+    <string name="sheet_label_start_download">Bắt đầu tải</string>
+    <string name="sheet_label_loading_models">Đang tải model…</string>
+    <string name="sheet_label_no_vietnamese_model_is_in_use">Chưa có model tiếng Việt đang dùng.</string>
+    <string name="sheet_label_installed">Đã cài</string>
+    <string name="sheet_label_no_models_installed">Chưa cài model nào.</string>
+    <string name="sheet_label_update_available">Có bản cập nhật</string>
+    <string name="sheet_label_available_to_install">Có thể cài thêm</string>
+    <string name="sheet_label_all_models_in_the_catalog_are_installed">Đã cài mọi model trong danh mục.</string>
+    <string name="sheet_label_install">Cài</string>
+    <string name="sheet_label_import_manually">Nhập thủ công</string>
+    <string name="sheet_label_import_model_from_zip">Nhập model từ ZIP</string>
+    <string name="sheet_label_import_from_link">Nhập từ liên kết</string>
+    <!-- Model details -->
+    <string name="sheet_label_description">Mô tả</string>
+    <string name="sheet_label_version">Phiên bản</string>
+    <string name="sheet_label_kind">Loại</string>
+    <string name="sheet_label_source">Nguồn</string>
+    <string name="sheet_label_third_party_pack">Gói bên thứ ba</string>
+    <string name="sheet_label_on_device_storage">Dung lượng trên máy</string>
+    <string name="sheet_label_sample_rate">Tần số mẫu</string>
+    <string name="sheet_label_license">Giấy phép</string>
+    <string name="sheet_label_dependencies">Phụ thuộc</string>
+    <string name="sheet_languages_match">Ngôn ngữ gốc và ngôn ngữ dịch trùng nhau · bỏ qua bản dịch</string>
+    <string name="sheet_label_no_vietnamese_voice_installed_2">Chưa cài giọng tiếng Việt.</string>
+    <string name="sheet_label_choose_voice_2">Chọn giọng đọc</string>
+    <string name="sheet_label_open_this_book_to_change_its_voice">Mở sách này để đổi giọng đọc.</string>
+    <string name="sheet_original_shown">Trùng ngôn ngữ gốc nên hiển thị bản gốc.</string>
+    <string name="sheet_label_playback_speed">Tốc độ phát</string>
+    <string name="sheet_label_built_in_music">Nhạc có sẵn</string>
+    <string name="sheet_label_background_playlist_saved">Đã lưu danh sách nhạc nền.</string>
+    <string name="sheet_label_add_music_from_device">Thêm nhạc từ máy</string>
+    <string name="sheet_label_repeat_playlist">Lặp lại danh sách</string>
+    <string name="sheet_label_translation_and_pronunciation">Dịch &amp; phát âm</string>
+    <string name="sheet_label_none_yet">Chưa có</string>
+    <!-- About and licenses -->
+    <string name="sheet_label_about_readit">Về ReadIt</string>
+    <string name="sheet_label_fonts_icons_and_licenses">Phông chữ, biểu tượng &amp; giấy phép</string>
+    <!-- Sound mix -->
+    <string name="sheet_label_open_a_book_to_mix_background_sound">Mở một cuốn sách để trộn âm thanh nền.</string>
+    <string name="sheet_label_voice_volume">Âm lượng giọng đọc</string>
+    <string name="sheet_label_background_music">Nhạc nền</string>
+    <string name="sheet_label_background_music_volume">Âm lượng nhạc nền</string>
+    <string name="sheet_label_lower_music_while_narrating">Giảm nhạc khi đọc</string>
+    <string name="sheet_label_keep_narration_clearer">Giữ giọng kể rõ hơn</string>
+    <string name="sheet_label_playlist">Danh sách nhạc</string>
+    <string name="sheet_label_add_music">Thêm nhạc</string>
+    <string name="sheet_label_import_background_audio">Nhập tệp âm thanh nền</string>
+    <string name="sheet_label_choose_built_in_music">Chọn nhạc có sẵn</string>
+    <string name="sheet_no_music">Chưa có nhạc nền. Nhập tệp âm thanh để phát cùng giọng kể.</string>
+    <string name="sheet_label_delete_track">Xóa bản nhạc?</string>
+    <string name="sheet_label_repeat_playlist_2">Lặp danh sách nhạc</string>
+    <string name="sheet_label_sound_mix">Trộn âm thanh</string>
+    <!-- Formatted messages -->
+    <string name="sheet_message_narration_speed">Tốc độ đọc: %1$s</string>
+    <string name="sheet_message_source_language_for_new_books">Ngôn ngữ gốc cho sách mới: %1$s.</string>
+    <string name="sheet_message_new_books_will_be_translated_into">Sách mới sẽ dịch sang %1$s.</string>
+    <string name="sheet_message_source_language_detect_automatically">Ngôn ngữ gốc: Tự nhận diện (%1$s).</string>
+    <string name="sheet_message_source_language">Ngôn ngữ gốc: %1$s.</string>
+    <string name="sheet_message_detected">Nhận diện được: %1$s.</string>
+    <string name="sheet_message_translate_into">Dịch sang %1$s.</string>
+    <string name="sheet_message_narrated_by_mode">Đọc bằng %1$s · chế độ %2$s.</string>
+    <string name="sheet_message_detect_automatically">Tự nhận diện (%1$s)</string>
+    <string name="sheet_message_source_language_2">Ngôn ngữ gốc: %1$s.</string>
+    <string name="sheet_message_translate_to">Dịch sang: %1$s.</string>
+    <string name="sheet_message_writing_style">Văn phong: %1$s.</string>
+    <string name="sheet_message_preview">Nghe thử %1$s</string>
+    <string name="sheet_message_edit">Sửa %1$s</string>
+    <string name="sheet_message_delete">Xóa %1$s</string>
+    <string name="sheet_message_pronunciation_for_deleted">Đã xóa cách đọc %1$s.</string>
+    <string name="sheet_message_no_pronunciation">%1$s, chưa có cách đọc</string>
+    <string name="sheet_message_pronounced">%1$s, đọc là %2$s</string>
+    <string name="sheet_message_on_device">%1$s · Trên thiết bị</string>
+    <string name="sheet_message_previewing">Đang nghe thử %1$s</string>
+    <string name="sheet_message_preview_2">Nghe thử %1$s</string>
+    <string name="sheet_message_use">Dùng giọng %1$s</string>
+    <string name="sheet_message_voice_changed_to">Đã đổi sang giọng %1$s.</string>
+    <string name="sheet_message_system_voice">Giọng hệ thống · %1$s</string>
+    <string name="sheet_missing_voice">Thiếu giọng %1$s? Cài ở đây.</string>
+    <string name="sheet_message_theme_saved">Đã lưu giao diện %1$s.</string>
+    <string name="sheet_message_budget_saved">Đã lưu hạn mức: %1$s.</string>
+    <string name="sheet_message_translate">Dịch %1$s → %2$s.</string>
+    <string name="sheet_already_in_language">Sách đã ở %1$s, không cần dịch.</string>
+    <string name="sheet_message_could_not_load_catalog">Không tải được danh mục: %1$s</string>
+    <string name="sheet_message_install">Cài %1$s</string>
+    <string name="sheet_message_play_touch_and_hold_to_delete">Phát %1$s, nhấn giữ để xóa</string>
+    <string name="sheet_message_play">Phát %1$s</string>
+    <!-- Detailed descriptions and counts -->
+    <string name="sheet_saved_pronunciation_all">Đã lưu cách đọc cho mọi sách.</string>
+    <string name="sheet_saved_pronunciation_book">Đã lưu cách đọc cho sách này.</string>
+    <string name="sheet_api_info">Khóa được mã hóa bằng Android Keystore, chỉ lưu trên máy này: không vào bản sao lưu, không ghi ra log, ReadIt không đọc khóa từ tệp.\n\nChỉ dùng model gemini-3.5-flash-lite. Chi phí tính theo số token do Gemini trả về.</string>
+    <string name="sheet_budget_info">Giá Gemini 3.5 Flash-Lite: $0,30 mỗi triệu token đầu vào, $2,50 mỗi triệu token đầu ra (gồm token suy nghĩ).\n\nMỗi đoạn được giữ chỗ chi phí trước khi gửi, nên ứng dụng dừng trước khi vượt hạn mức. Hạn mức 0 là không giới hạn.\n\nTháng này: %1$s · %2$s · %3$s · %4$s · %5$s.</string>
+    <string name="sheet_spent">%1$s đã chi</string>
+    <string name="sheet_glossary_info">Thuật ngữ được gửi kèm Gemini mỗi lần dịch và ưu tiên hơn lựa chọn Tên riêng trong Hồ sơ dịch.\n\nChỉ áp dụng cho đoạn dịch mới; bản dịch đã lưu giữ nguyên. Muốn đổi một đoạn đã dịch, chọn “Dịch lại đoạn này” khi đọc.</string>
+    <string name="sheet_downloads_info">Tải chạy nền. Mặc định chỉ tải văn bản; âm thanh chỉ được tạo khi bạn chọn Sách nói.\n\nNội dung đã có trên máy sẽ không bị tải lại.</string>
+    <string name="sheet_models_info">Tiếng Việt đọc bằng model VieNeu chạy ngay trên máy. Ngôn ngữ khác dùng giọng đọc của Android.\n\nModel chỉ tải một lần; chạm vào model đã cài để cập nhật hoặc gỡ. Gói ZIP được kiểm tra manifest và SHA-256 trước khi cài.</string>
+    <string name="sheet_model_active_update">%1$s, đang dùng, có bản cập nhật. Chạm để xem tùy chọn.</string>
+    <string name="sheet_model_active">%1$s, đang dùng. Chạm để xem tùy chọn.</string>
+    <string name="sheet_model_update">%1$s, có bản cập nhật. Chạm để xem tùy chọn.</string>
+    <string name="sheet_model_plain">%1$s. Chạm để xem tùy chọn.</string>
+    <string name="sheet_about_info">ReadIt · After Dark\nDịch bằng Gemini với khóa của bạn, đọc bằng VieNeu ngay trên máy.\n\nGemini là nhãn hiệu của Google. VieNeu-TTS được cấp phép theo Apache-2.0.</string>
+    <string name="sheet_licenses_info">Be Vietnam Pro và Lora được cấp phép theo SIL Open Font License 1.1.\n\nBộ biểu tượng nét mảnh theo Lucide (Giấy phép ISC).\n\nThông báo đầy đủ nằm trong fonts/NOTICE.txt và fonts/OFL-*.txt trong ứng dụng.\n\n%1$s\nẢnh bìa và minh họa nội dung thuộc bản quyền của các chủ sở hữu tương ứng. Chúng chỉ được tải về cho sách bạn nhập và lưu trong bộ nhớ riêng của ứng dụng.</string>
+    <plurals name="sheet_input_tokens">
+        <item quantity="other">%1$d token đầu vào</item>
+    </plurals>
+    <plurals name="sheet_output_tokens">
+        <item quantity="other">%1$d token đầu ra</item>
+    </plurals>
+    <plurals name="sheet_thinking_tokens">
+        <item quantity="other">%1$d token suy nghĩ</item>
+    </plurals>
+    <plurals name="sheet_cached_tokens">
+        <item quantity="other">%1$d token bộ nhớ đệm</item>
+    </plurals>
+    <plurals name="sheet_cache_hits">
+        <item quantity="other">%1$d yêu cầu trúng bộ nhớ đệm</item>
+    </plurals>
+    <plurals name="sheet_book_terms">
+        <item quantity="other">Thuật ngữ của sách · %1$d mục</item>
+    </plurals>
+    <plurals name="sheet_downloaded_books">
+        <item quantity="other">Đã lưu %2$s · %1$d sách</item>
+    </plurals>
+    <plurals name="sheet_next_chapters">
+        <item quantity="other">%1$d chương kế tiếp</item>
+    </plurals>
+    <plurals name="sheet_music_tracks">
+        <item quantity="other">%1$d bản nhạc cho sách này.</item>
+    </plurals>
+</resources>

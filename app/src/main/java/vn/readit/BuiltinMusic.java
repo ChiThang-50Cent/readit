@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.net.Uri;
 
 /** Bundled music and its attribution; resource names form the persisted playlist URIs. */
@@ -33,7 +35,7 @@ final class BuiltinMusic {
     }
 
     static String credits() {
-        StringBuilder text = new StringBuilder("Nhạc nền có sẵn (đã chuyển đổi định dạng và điều chỉnh âm lượng):\n");
+        StringBuilder text = new StringBuilder(tr(R.string.common_music_credits)).append("\n");
         for (Track track : TRACKS) {
             text.append("\n").append(track.title).append(" — ").append(track.artist)
                     .append(" · ").append(track.license).append("\n").append(track.url).append("\n");

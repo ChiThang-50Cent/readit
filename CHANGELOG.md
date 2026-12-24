@@ -4,10 +4,16 @@ APKs and install notes are on the [releases page](https://github.com/ChiThang-50
 
 ## Unreleased
 
+### Added
+
+- The app is now also in English. It follows the phone's language: Vietnamese stays Vietnamese, and
+  any other language shows English. To pick one yourself, open Settings → App language.
+
 ### Changed
 
 - Narration pauses longer between sentences and paragraphs, at the pace of a storyteller. This also
   applies to audio that is already downloaded.
+- In Vietnamese, storage sizes and costs are written with a decimal comma.
 
 ## 1.2 (2026-12-23)
 

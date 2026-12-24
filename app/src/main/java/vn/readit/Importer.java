@@ -74,7 +74,7 @@ final class Importer {
     static Result url(Library lib, String url, Progress progress, java.util.function.BooleanSupplier cancelled)
             throws IOException {
         check(cancelled);
-        if (progress != null) progress.update(0, 0, "Downloading page…");
+        if (progress != null) progress.update(0, 0, Strings.tr(R.string.downloading_page));
         Book page = Book.web(url);
         String normalized = Passages.normalize(page.text);
         if (normalized.isEmpty()) throw new IOException("No readable text found on this page.");

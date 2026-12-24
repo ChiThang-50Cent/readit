@@ -1,6 +1,7 @@
 package vn.readit;
 
 import java.math.BigDecimal;
+import java.text.DecimalFormatSymbols;
 import java.util.regex.Pattern;
 
 /** Input and stored-value checks for the translation budget. Only an explicit zero disables it. */
@@ -35,6 +36,7 @@ final class BudgetInput {
 
     static String format(double value) {
         if (!Double.isFinite(value)) return "";
-        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString().replace('.', ',');
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+                .replace('.', DecimalFormatSymbols.getInstance(Strings.locale()).getDecimalSeparator());
     }
 }

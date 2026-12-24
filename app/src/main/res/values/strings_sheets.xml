@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Languages and translation -->
+    <string name="sheet_same_language_note">The source and target languages match, so translation is skipped.</string>
+    <string name="sheet_languages_info">Changing the target language does not delete old translations or audio; switch back to use them again. The new language is translated only when you open or download a chapter.\n\nAutomatic detection uses the book’s writing system.\n\nDefaults apply only to books imported later; each book keeps its own language.</string>
+    <string name="sheet_profile_info">The profile applies only to new translated passages; saved translations stay unchanged. To change a translated passage, choose “Translate passage again” while reading.\n\nNames: kept as-is by default. Glossary terms always take priority over this choice.\n\nForms of address: leave blank to choose automatically from context. For example, “em” for the heroine, “anh” for the hero.</string>
+    <string name="sheet_pronunciation_info">Only pronunciation changes; the book’s text stays the same.\n\nWrite the pronunciation in Vietnamese syllables, for example “Gai”. Names must match case and the entire phrase. Applies only to Vietnamese voices.\n\nBook entries take priority over shared entries. Only sentences containing a changed name need new audio.\n\nAutomatic foreign name pronunciation (experimental): only for this book and the Turbo voice, when the passage clearly indicates that a name is pronounced in English or French. When unsure, the old pronunciation is kept; your own entries always take priority.</string>
+    <!-- Voice models -->
+    <string name="sheet_model_details">Technical details</string>
+    <string name="sheet_model_id">ID</string>
+    <string name="sheet_update">Update</string>
+    <!-- General -->
+    <string name="sheet_label_could_not_load_data">Could not load data.</string>
+    <string name="sheet_label_wi_fi_while_charging">Wi-Fi · while charging</string>
+    <string name="sheet_label_wi_fi_only">Wi-Fi only</string>
+    <string name="sheet_label_any_network_while_charging">Any network · while charging</string>
+    <string name="sheet_label_any_network">Any network</string>
+    <string name="sheet_settings_not_saved">Could not save settings: settings data is invalid.</string>
+    <!-- Languages -->
+    <string name="sheet_label_default_source_language">Default source language</string>
+    <string name="sheet_label_default_target_language">Default target language</string>
+    <string name="sheet_label_source_language">Source language</string>
+    <string name="sheet_label_translate_to">Translate to</string>
+    <string name="sheet_label_voice_for_this_book">Voice for this book</string>
+    <string name="sheet_label_defaults_for_new_books">Defaults for new books</string>
+    <string name="sheet_label_target_language">Target language</string>
+    <!-- Translation profile -->
+    <string name="sheet_profile_needs_book">Import a book before editing its translation profile.</string>
+    <string name="sheet_label_translate_from">Translate from</string>
+    <string name="sheet_label_languages_and_defaults">Languages and defaults</string>
+    <string name="sheet_label_writing_style">Writing style</string>
+    <string name="sheet_label_preview">Preview</string>
+    <string name="sheet_label_names">Names</string>
+    <string name="sheet_label_use_vietnamese_names">Use Vietnamese names</string>
+    <string name="sheet_label_keep_as_is">Keep as-is</string>
+    <string name="sheet_label_names_kept_as_is">Names kept as-is.</string>
+    <string name="sheet_label_vietnamese_names_selected">Vietnamese names selected.</string>
+    <string name="sheet_label_forms_of_address">Forms of address</string>
+    <string name="sheet_label_automatic_from_context">Automatic from context</string>
+    <string name="sheet_label_writing_style_note">Writing style note</string>
+    <string name="sheet_label_e_g_short_sentences_avoid_archaic_words">E.g. short sentences, avoid archaic words</string>
+    <string name="sheet_label_saves_automatically">Saves automatically.</string>
+    <string name="sheet_label_saved">Saved.</string>
+    <!-- Pronunciation -->
+    <string name="sheet_label_pronunciation_dictionary">Pronunciation dictionary</string>
+    <string name="sheet_label_automatic_foreign_name_pronunciation">Automatic foreign name pronunciation</string>
+    <string name="sheet_label_experimental_this_book_turbo_voice">Experimental · this book, Turbo voice.</string>
+    <string name="sheet_label_all_books">All books</string>
+    <string name="sheet_label_this_book">This book</string>
+    <string name="sheet_label_scope">Scope</string>
+    <string name="sheet_label_no_entries_yet">No entries yet.</string>
+    <string name="sheet_label_preparing_preview">Preparing preview…</string>
+    <string name="sheet_label_preview_finished">Preview finished.</string>
+    <string name="sheet_label_inherited_from_all_books">Inherited from All books</string>
+    <string name="sheet_label_names_in_this_chapter">Names in this chapter</string>
+    <string name="sheet_label_no_names_found">No names found.</string>
+    <string name="sheet_label_add_pronunciation">Add pronunciation</string>
+    <string name="sheet_label_name_in_book">Name in book</string>
+    <string name="sheet_label_pronounced_as_e_g_ri_mu_ru">Pronounced as (e.g. Ri-mu-ru)</string>
+    <string name="sheet_label_preview_2">Preview</string>
+    <string name="sheet_label_enter_a_name_first">Enter a name first</string>
+    <string name="sheet_label_enter_a_name_or_displayed_word">Enter a name or displayed word.</string>
+    <string name="sheet_label_enter_a_pronunciation">Enter a pronunciation.</string>
+    <string name="sheet_name_invalid">Enter a valid word or phrase (up to 256 characters).</string>
+    <string name="sheet_pronunciation_invalid">Enter a valid pronunciation (up to 256 characters).</string>
+    <string name="sheet_label_could_not_save_pronunciation">Could not save pronunciation.</string>
+    <string name="sheet_label_pronunciation">Pronunciation</string>
+    <!-- Voice -->
+    <string name="sheet_label_choose_voice">Choose voice</string>
+    <string name="sheet_label_no_vietnamese_voice_installed">No Vietnamese voice installed</string>
+    <string name="sheet_label_install_a_vieneu_model_to_hear_vietnamese">Install a VieNeu model to hear Vietnamese.</string>
+    <string name="sheet_label_manage_voice_models">Manage voice models</string>
+    <string name="sheet_label_previewing">Previewing…</string>
+    <string name="sheet_label_in_use">In use</string>
+    <string name="sheet_label_manage_models">Manage models</string>
+    <string name="sheet_voice_other_model">This voice belongs to another model. The new model will load on next playback and take a few seconds.</string>
+    <string name="sheet_label_this_language_uses_an_android_voice">This language uses an Android voice.</string>
+    <string name="sheet_label_preview_system_voice">Preview system voice</string>
+    <string name="sheet_open_tts_settings">Open Android text-to-speech settings</string>
+    <string name="sheet_label_change_narration_language">Change narration language</string>
+    <string name="sheet_tts_settings_path">Open Android Settings → General management → Text-to-speech.</string>
+    <!-- Text and appearance -->
+    <string name="sheet_label_font_size">Font size</string>
+    <string name="sheet_label_line_spacing">Line spacing</string>
+    <string name="sheet_label_theme">Theme</string>
+    <string name="sheet_label_more_options">More options</string>
+    <string name="sheet_label_text_and_appearance">Text &amp; appearance</string>
+    <string name="sheet_label_smaller_text">Smaller text</string>
+    <string name="sheet_label_larger_text">Larger text</string>
+    <string name="sheet_label_view_reader">View reader</string>
+    <!-- Gemini API -->
+    <string name="sheet_label_key_saved_encrypted_on_this_device">Key saved · encrypted on this device.</string>
+    <string name="sheet_label_a_gemini_key_is_needed_to_translate">A Gemini key is needed to translate.</string>
+    <string name="sheet_label_api_key">API key</string>
+    <string name="sheet_label_paste_gemini_api_key">Paste Gemini API key</string>
+    <string name="sheet_label_replace_key">Replace key</string>
+    <string name="sheet_label_save_key">Save key</string>
+    <string name="sheet_label_paste_the_key_first">Paste the key first.</string>
+    <string name="sheet_label_no_key_entered">No key entered.</string>
+    <string name="sheet_label_key_saved">Key saved.</string>
+    <string name="sheet_label_delete_key">Delete key</string>
+    <string name="sheet_label_delete_gemini_key">Delete Gemini key?</string>
+    <string name="sheet_delete_key_message">Translation will stop until you add a new key.</string>
+    <string name="sheet_label_gemini_key_deleted">Gemini key deleted.</string>
+    <!-- Budget -->
+    <string name="sheet_label_translations_this_month">Translations this month</string>
+    <string name="sheet_label_monthly_budget">Monthly budget</string>
+    <string name="sheet_budget_stored_invalid">The saved budget is invalid. Translation is paused until you reset it.</string>
+    <string name="sheet_label_usd_per_month_0_unlimited">USD per month · 0 = unlimited.</string>
+    <string name="sheet_label_budget_in_usd_0_unlimited">Budget in USD (0 = unlimited)</string>
+    <string name="sheet_label_save_budget">Save budget</string>
+    <string name="sheet_label_budget_set_to_unlimited">Budget set to unlimited.</string>
+    <string name="sheet_label_could_not_save_budget">Could not save budget.</string>
+    <string name="sheet_label_invalid_number">Invalid number.</string>
+    <string name="sheet_budget_format">Enter a number from 0 to 1000000 with up to 2 decimal places, e.g. 1.50.</string>
+    <!-- Glossary -->
+    <string name="sheet_glossary_needs_book">Import a book before adding glossary terms.</string>
+    <string name="sheet_label_no_terms_yet">No terms yet.</string>
+    <string name="sheet_label_term_deleted">Term deleted.</string>
+    <string name="sheet_label_add_or_edit_term">Add or edit term</string>
+    <string name="sheet_label_original_term">Original term</string>
+    <string name="sheet_label_translate_as">Translate as</string>
+    <string name="sheet_label_save_term">Save term</string>
+    <string name="sheet_label_enter_the_original_term">Enter the original term.</string>
+    <string name="sheet_label_enter_a_translation">Enter a translation.</string>
+    <string name="sheet_label_term_saved">Term saved.</string>
+    <!-- Downloads -->
+    <string name="sheet_label_network">Network</string>
+    <string name="sheet_label_only_create_audio_while_charging">Only create audio while charging</string>
+    <string name="sheet_label_offline_library">Offline library</string>
+    <string name="sheet_label_create_download">Create download</string>
+    <string name="sheet_label_open_download_queue">Open download queue</string>
+    <string name="sheet_label_create_download_2">Create download</string>
+    <string name="sheet_download_needs_book">No books to download. Import a book first.</string>
+    <string name="sheet_label_book">Book</string>
+    <string name="sheet_label_content">Content</string>
+    <string name="sheet_label_original">Original</string>
+    <string name="sheet_label_translation">Translation</string>
+    <string name="sheet_label_audiobook_with_audio">Audiobook (with audio)</string>
+    <string name="sheet_label_this_chapter">This chapter</string>
+    <string name="sheet_label_whole_book">Whole book</string>
+    <string name="sheet_charging_note">Creating audio uses battery. Enable this to run only while charging.</string>
+    <string name="sheet_label_start_download">Start download</string>
+    <!-- Voice models -->
+    <string name="sheet_label_loading_models">Loading models…</string>
+    <string name="sheet_label_no_vietnamese_model_is_in_use">No Vietnamese model is in use.</string>
+    <string name="sheet_label_installed">Installed</string>
+    <string name="sheet_label_no_models_installed">No models installed.</string>
+    <string name="sheet_label_update_available">Update available</string>
+    <string name="sheet_label_available_to_install">Available to install</string>
+    <string name="sheet_label_all_models_in_the_catalog_are_installed">All models in the catalog are installed.</string>
+    <string name="sheet_label_install">Install</string>
+    <string name="sheet_label_import_manually">Import manually</string>
+    <string name="sheet_label_import_model_from_zip">Import model from ZIP</string>
+    <string name="sheet_label_import_from_link">Import from link</string>
+    <!-- Model details -->
+    <string name="sheet_label_description">Description</string>
+    <string name="sheet_label_version">Version</string>
+    <string name="sheet_label_kind">Kind</string>
+    <string name="sheet_label_source">Source</string>
+    <string name="sheet_label_third_party_pack">Third-party pack</string>
+    <string name="sheet_label_on_device_storage">On-device storage</string>
+    <string name="sheet_label_sample_rate">Sample rate</string>
+    <string name="sheet_label_license">License</string>
+    <string name="sheet_label_dependencies">Dependencies</string>
+    <string name="sheet_languages_match">Source and target languages match · translation skipped</string>
+    <string name="sheet_label_no_vietnamese_voice_installed_2">No Vietnamese voice installed.</string>
+    <string name="sheet_label_choose_voice_2">Choose voice</string>
+    <string name="sheet_label_open_this_book_to_change_its_voice">Open this book to change its voice.</string>
+    <string name="sheet_original_shown">The languages match, so the original is shown.</string>
+    <string name="sheet_label_playback_speed">Playback speed</string>
+    <string name="sheet_label_built_in_music">Built-in music</string>
+    <string name="sheet_label_background_playlist_saved">Background playlist saved.</string>
+    <string name="sheet_label_add_music_from_device">Add music from device</string>
+    <string name="sheet_label_repeat_playlist">Repeat playlist</string>
+    <string name="sheet_label_translation_and_pronunciation">Translation &amp; pronunciation</string>
+    <string name="sheet_label_none_yet">None yet</string>
+    <!-- About and licenses -->
+    <string name="sheet_label_about_readit">About ReadIt</string>
+    <string name="sheet_label_fonts_icons_and_licenses">Fonts, icons &amp; licenses</string>
+    <!-- Sound mix -->
+    <string name="sheet_label_open_a_book_to_mix_background_sound">Open a book to mix background sound.</string>
+    <string name="sheet_label_voice_volume">Voice volume</string>
+    <string name="sheet_label_background_music">Background music</string>
+    <string name="sheet_label_background_music_volume">Background music volume</string>
+    <string name="sheet_label_lower_music_while_narrating">Lower music while narrating</string>
+    <string name="sheet_label_keep_narration_clearer">Keep narration clearer</string>
+    <string name="sheet_label_playlist">Playlist</string>
+    <string name="sheet_label_add_music">Add music</string>
+    <string name="sheet_label_import_background_audio">Import background audio</string>
+    <string name="sheet_label_choose_built_in_music">Choose built-in music</string>
+    <string name="sheet_no_music">No background music. Import audio to play with narration.</string>
+    <string name="sheet_label_delete_track">Delete track?</string>
+    <string name="sheet_label_repeat_playlist_2">Repeat playlist</string>
+    <string name="sheet_label_sound_mix">Sound mix</string>
+    <!-- Formatted messages -->
+    <string name="sheet_message_narration_speed">Narration speed: %1$s</string>
+    <string name="sheet_message_source_language_for_new_books">Source language for new books: %1$s.</string>
+    <string name="sheet_message_new_books_will_be_translated_into">New books will be translated into %1$s.</string>
+    <string name="sheet_message_source_language_detect_automatically">Source language: Detect automatically (%1$s).</string>
+    <string name="sheet_message_source_language">Source language: %1$s.</string>
+    <string name="sheet_message_detected">Detected: %1$s.</string>
+    <string name="sheet_message_translate_into">Translate into %1$s.</string>
+    <string name="sheet_message_narrated_by_mode">Narrated by %1$s · %2$s mode.</string>
+    <!-- Narrow field -->
+    <string name="sheet_message_detect_automatically">Auto (%1$s)</string>
+    <string name="sheet_message_source_language_2">Source language: %1$s.</string>
+    <string name="sheet_message_translate_to">Translate to: %1$s.</string>
+    <string name="sheet_message_writing_style">Writing style: %1$s.</string>
+    <string name="sheet_message_preview">Preview %1$s</string>
+    <string name="sheet_message_edit">Edit %1$s</string>
+    <string name="sheet_message_delete">Delete %1$s</string>
+    <string name="sheet_message_pronunciation_for_deleted">Pronunciation for %1$s deleted.</string>
+    <string name="sheet_message_no_pronunciation">%1$s, no pronunciation</string>
+    <string name="sheet_message_pronounced">%1$s, pronounced %2$s</string>
+    <string name="sheet_message_on_device">%1$s · On device</string>
+    <string name="sheet_message_previewing">Previewing %1$s</string>
+    <string name="sheet_message_preview_2">Preview %1$s</string>
+    <string name="sheet_message_use">Use %1$s</string>
+    <string name="sheet_message_voice_changed_to">Voice changed to %1$s.</string>
+    <string name="sheet_message_system_voice">System voice · %1$s</string>
+    <string name="sheet_missing_voice">Missing a %1$s voice? Install one here.</string>
+    <string name="sheet_message_theme_saved">Theme %1$s saved.</string>
+    <string name="sheet_message_budget_saved">Budget saved: %1$s.</string>
+    <string name="sheet_message_translate">Translate %1$s → %2$s.</string>
+    <string name="sheet_already_in_language">The book is already in %1$s; no translation is needed.</string>
+    <string name="sheet_message_could_not_load_catalog">Could not load catalog: %1$s</string>
+    <string name="sheet_message_install">Install %1$s</string>
+    <string name="sheet_message_play_touch_and_hold_to_delete">Play %1$s, touch and hold to delete</string>
+    <string name="sheet_message_play">Play %1$s</string>
+    <!-- Detailed descriptions and counts -->
+    <string name="sheet_saved_pronunciation_all">Pronunciation saved for all books.</string>
+    <string name="sheet_saved_pronunciation_book">Pronunciation saved for this book.</string>
+    <string name="sheet_api_info">The key is encrypted with Android Keystore and stored only on this device: it is not backed up or logged, and ReadIt does not read keys from files.\n\nOnly the gemini-3.5-flash-lite model is used. Costs are based on the token counts returned by Gemini.</string>
+    <string name="sheet_budget_info">Gemini 3.5 Flash-Lite pricing: $0.30 per million input tokens, $2.50 per million output tokens (including thinking tokens).\n\nThe cost of each passage is reserved before sending, so the app stops before exceeding the budget. A budget of 0 is unlimited.\n\nThis month: %1$s · %2$s · %3$s · %4$s · %5$s.</string>
+    <string name="sheet_spent">%1$s spent</string>
+    <string name="sheet_glossary_info">Glossary terms are sent to Gemini with each translation and take priority over the Names choice in the translation profile.\n\nThey apply only to new translated passages; saved translations stay unchanged. To change a translated passage, choose “Translate passage again” while reading.</string>
+    <string name="sheet_downloads_info">Downloads run in the background. By default only text is downloaded; audio is created only when you choose Audiobook.\n\nContent already on the device is not downloaded again.</string>
+    <string name="sheet_models_info">Vietnamese narration uses a VieNeu model on the device. Other languages use Android voices.\n\nModels are downloaded once; tap an installed model to update or remove it. ZIP packages are checked against their manifest and SHA-256 before installation.</string>
+    <string name="sheet_model_active_update">%1$s, in use, update available. Tap for options.</string>
+    <string name="sheet_model_active">%1$s, in use. Tap for options.</string>
+    <string name="sheet_model_update">%1$s, update available. Tap for options.</string>
+    <string name="sheet_model_plain">%1$s. Tap for options.</string>
+    <string name="sheet_about_info">ReadIt · After Dark\nTranslate with Gemini using your key, and narrate with VieNeu on the device.\n\nGemini is a trademark of Google. VieNeu-TTS is licensed under Apache-2.0.</string>
+    <string name="sheet_licenses_info">Be Vietnam Pro and Lora are licensed under the SIL Open Font License 1.1.\n\nOutline icons are based on Lucide (ISC License).\n\nFull notices are in fonts/NOTICE.txt and fonts/OFL-*.txt in the app.\n\n%1$s\nCover art and content illustrations belong to their respective owners. They are downloaded only for books you import and stored in the app’s private storage.</string>
+    <plurals name="sheet_input_tokens">
+        <item quantity="one">%1$d input token</item>
+        <item quantity="other">%1$d input tokens</item>
+    </plurals>
+    <plurals name="sheet_output_tokens">
+        <item quantity="one">%1$d output token</item>
+        <item quantity="other">%1$d output tokens</item>
+    </plurals>
+    <plurals name="sheet_thinking_tokens">
+        <item quantity="one">%1$d thinking token</item>
+        <item quantity="other">%1$d thinking tokens</item>
+    </plurals>
+    <plurals name="sheet_cached_tokens">
+        <item quantity="one">%1$d cached token</item>
+        <item quantity="other">%1$d cached tokens</item>
+    </plurals>
+    <plurals name="sheet_cache_hits">
+        <item quantity="one">%1$d cache hit</item>
+        <item quantity="other">%1$d cache hits</item>
+    </plurals>
+    <plurals name="sheet_book_terms">
+        <item quantity="one">Book glossary · %1$d term</item>
+        <item quantity="other">Book glossary · %1$d terms</item>
+    </plurals>
+    <plurals name="sheet_downloaded_books">
+        <item quantity="one">Saved %2$s · %1$d book</item>
+        <item quantity="other">Saved %2$s · %1$d books</item>
+    </plurals>
+    <plurals name="sheet_next_chapters">
+        <item quantity="one">Next %1$d chapter</item>
+        <item quantity="other">Next %1$d chapters</item>
+    </plurals>
+    <plurals name="sheet_music_tracks">
+        <item quantity="one">%1$d track for this book.</item>
+        <item quantity="other">%1$d tracks for this book.</item>
+    </plurals>
+</resources>

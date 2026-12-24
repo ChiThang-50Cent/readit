@@ -1,5 +1,7 @@
 package vn.readit;
 
+import static vn.readit.Strings.tr;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -417,9 +419,9 @@ public final class Reader extends Activity {
         if (!alive() || player == null || op.dialog != null) return;
         op.host = this;
         boolean canCancel = op.cancelable && !op.cancelled.get();
-        String message = op.cancelable && op.cancelled.get() ? "Đang hủy…"
+        String message = op.cancelable && op.cancelled.get() ? tr(R.string.reader_cancelling)
                 : (op.progressText != null ? op.progressText : op.message);
-        Ui.ProgressUi ui = Ui.progressUi(this, op.title, message, canCancel ? "Hủy" : null,
+        Ui.ProgressUi ui = Ui.progressUi(this, op.title, message, canCancel ? tr(R.string.cancel) : null,
                 canCancel ? () -> {
                     op.cancelled.set(true);
                     dismissOperationProgress(op);
@@ -546,7 +548,7 @@ public final class Reader extends Activity {
     void startModelInspectUrl(final String url) {
         if (player == null || player.models() == null) return;
         final ModelStore models = player.models();
-        runOperation("Đang kiểm tra model", "Đang đọc liên kết model…", false, null,
+        runOperation(tr(R.string.reader_checking_model), tr(R.string.reader_reading_model_link), false, null,
                 op -> models.inspectUrl(url),
                 (activity, result, op) -> showModelConfirm(activity, op, (ModelStore.Pack) result, models),
                 (activity, error) -> Ui.toast(activity, ErrorCodes.message(error)));
@@ -555,10 +557,10 @@ public final class Reader extends Activity {
     void startModelInspectZip(final Uri uri) {
         if (player == null || player.models() == null) return;
         final ModelStore models = player.models();
-        runOperation("Đang kiểm tra gói model", "Đang đọc tệp ZIP…", false, null,
+        runOperation(tr(R.string.reader_checking_model_pack), tr(R.string.reader_reading_zip), false, null,
                 op -> models.inspectZip(uri),
                 (activity, result, op) -> showModelConfirm(activity, op, (ModelStore.Pack) result, models),
-                (activity, error) -> Models.showError(activity, "Không thể nhập tệp ZIP",
+                (activity, error) -> Models.showError(activity, tr(R.string.reader_cannot_import_zip),
                         ErrorCodes.message(error)));
     }
 
@@ -593,7 +595,7 @@ public final class Reader extends Activity {
         if (player == null || player.models() == null || pack == null) return;
         final Playback bound = player;
         final ModelStore models = bound.models();
-        runOperation("Đang cài " + pack.name, "Đang bắt đầu…", true, "Đã hủy cài đặt.",
+        runOperation(tr(R.string.reader_installing, pack.name), tr(R.string.reader_starting), true, tr(R.string.reader_install_cancelled),
                 op -> {
                     try {
                         models.install(pack, (done, total) -> setOperationProgress(op, done, total,
@@ -610,7 +612,7 @@ public final class Reader extends Activity {
                     activity.refreshSheet();
                     return false;
                 },
-                (activity, error) -> Models.showError(activity, "Không thể cài " + pack.name,
+                (activity, error) -> Models.showError(activity, tr(R.string.reader_cannot_install, pack.name),
                         ErrorCodes.message(error)));
     }
 
@@ -835,9 +837,9 @@ public final class Reader extends Activity {
         LinearLayout bar = Ui.row(this);
         bar.setBackgroundColor(0xff18181b);
         bar.setGravity(Gravity.CENTER);
-        bar.addView(navItem("Thư viện", R.drawable.library, () -> show(LIBRARY)), weight());
-        bar.addView(navItem("Tải xuống", R.drawable.download, () -> show(DOWNLOADS)), weight());
-        bar.addView(navItem("Cài đặt", R.drawable.tune, () -> show(SETTINGS)), weight());
+        bar.addView(navItem(tr(R.string.library), R.drawable.library, () -> show(LIBRARY)), weight());
+        bar.addView(navItem(tr(R.string.downloads), R.drawable.download, () -> show(DOWNLOADS)), weight());
+        bar.addView(navItem(tr(R.string.settings), R.drawable.tune, () -> show(SETTINGS)), weight());
         return bar;
     }
 
@@ -901,7 +903,7 @@ public final class Reader extends Activity {
         info.addView(miniSub, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        miniPlay = Ui.circleIcon(this, R.drawable.play, "Phát", Ui.PEACH_INK, Ui.PEACH, 48, v -> {
+        miniPlay = Ui.circleIcon(this, R.drawable.play, tr(R.string.play), Ui.PEACH_INK, Ui.PEACH, 48, v -> {
             if (player != null) player.toggle();
         });
         row.addView(miniPlay);
@@ -937,7 +939,7 @@ public final class Reader extends Activity {
         miniTitle.setText(titleText);
         String narrator = player.voiceId() == null || player.voiceId().isEmpty() ? ""
                 : player.voiceName(player.voiceId());
-        if (narrator == null || narrator.trim().isEmpty() || "No narrator".equals(narrator)) {
+        if (narrator == null || narrator.trim().isEmpty()) {
             narrator = fresh.author == null ? "" : fresh.author.trim();
         }
         if (narrator == null || narrator.trim().isEmpty()) narrator = ReaderFormat.shortBookTitle(fresh);
@@ -946,7 +948,7 @@ public final class Reader extends Activity {
         miniSub.setText(narrator + " · " + Ui.time(position) + " / " + Ui.time(total));
         boolean active = player.playing() && !player.paused();
         miniPlay.setImageResource(active ? R.drawable.pause : R.drawable.play);
-        miniPlay.setContentDescription(active ? "Tạm dừng" : "Phát");
+        miniPlay.setContentDescription(active ? tr(R.string.pause) : tr(R.string.play));
         miniMeter.setFraction(player.chapterProgress());
     }
 

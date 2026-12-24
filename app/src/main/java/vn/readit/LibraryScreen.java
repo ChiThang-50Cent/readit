@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import static vn.readit.Strings.tr;
 
 /** Library shelf screen: recent book card, sorting, search and the book grid. */
 final class LibraryScreen extends ScreenBase {
@@ -57,17 +58,17 @@ final class LibraryScreen extends ScreenBase {
 
     void build() {
         if (repo() == null) {
-            addRoot(messagePage("Đang khởi động…"));
+            addRoot(messagePage(tr(R.string.starting)));
             return;
         }
         final int token = ++loadToken;
-        addRoot(messagePage("Đang tải thư viện…"));
+        addRoot(messagePage(tr(R.string.library_loading)));
         repo().libraryState(state -> {
             if (!alive() || host.screen != LIBRARY || token != loadToken) return;
             render(state);
         }, failure -> {
             if (alive() && host.screen == LIBRARY && token == loadToken)
-                addRoot(messagePage("Không thể tải thư viện."));
+                addRoot(messagePage(tr(R.string.library_load_error)));
         });
     }
 
@@ -90,8 +91,8 @@ final class LibraryScreen extends ScreenBase {
         brand.setSingleLine(true);
         brand.setPadding(Ui.dp(host, 8), 0, 0, 0);
         header.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        header.addView(Ui.icon(host, R.drawable.search, "Tìm sách", Ui.TEXT, 48, v -> searchLibrary()));
-        header.addView(Ui.icon(host, R.drawable.add, "Thêm sách", Ui.TEXT, 48, v -> host.importMenu()));
+        header.addView(Ui.icon(host, R.drawable.search, tr(R.string.library_search), Ui.TEXT, 48, v -> searchLibrary()));
+        header.addView(Ui.icon(host, R.drawable.add, tr(R.string.library_add), Ui.TEXT, 48, v -> host.importMenu()));
         root.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -106,17 +107,17 @@ final class LibraryScreen extends ScreenBase {
         page.addView(Ui.spacer(host, 10));
 
         if (books.isEmpty()) {
-            TextView emptyTitle = Ui.serif(host, "Kệ sách đang chờ bạn", 25, Ui.TEXT);
+            TextView emptyTitle = Ui.serif(host, tr(R.string.library_empty_title), 25, Ui.TEXT);
             emptyTitle.setTypeface(Ui.serifTypeface(host, 620));
             emptyTitle.setLetterSpacing(-0.02f);
             page.addView(emptyTitle);
-            TextView emptyText = Ui.text(host, "Nhập EPUB, TXT, HTML hoặc dán liên kết để bắt đầu đọc.", 14, Ui.MUTED);
+            TextView emptyText = Ui.text(host, tr(R.string.library_empty_message), 14, Ui.MUTED);
             emptyText.setLineSpacing(0, 1.15f);
             LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             emptyParams.topMargin = Ui.dp(host, 8);
             page.addView(emptyText, emptyParams);
-            TextView emptyAction = Ui.button(host, "Thêm sách", R.drawable.add, true, v -> host.importMenu());
+            TextView emptyAction = Ui.button(host, tr(R.string.library_add), R.drawable.add, true, v -> host.importMenu());
             LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
             actionParams.topMargin = Ui.dp(host, 18);
@@ -133,7 +134,7 @@ final class LibraryScreen extends ScreenBase {
         final Library.BookRow featureBook = recent;
         final long featureChapter = hasResume ? savedChapter.id : 0;
 
-        TextView continueTitle = Ui.sans(host, hasResume ? "Đọc tiếp" : "Sách gần đây", 19, Ui.TEXT, 760);
+        TextView continueTitle = Ui.sans(host, hasResume ? tr(R.string.library_continue) : tr(R.string.library_recent_book), 19, Ui.TEXT, 760);
         continueTitle.setLetterSpacing(-0.01f);
         page.addView(continueTitle);
 
@@ -148,7 +149,7 @@ final class LibraryScreen extends ScreenBase {
         int coverW = Math.max(Ui.dp(host, 88), Math.min(Ui.dp(host, 140), Math.round(contentW * 0.38f)));
         int coverH = Math.round(coverW / 0.695f);
         View cover = Ui.cover(host, recent, toDp(coverW), toDp(coverH), 10);
-        cover.setContentDescription("Chi tiết " + shortBookTitle(recent));
+        cover.setContentDescription(tr(R.string.library_details_of, shortBookTitle(recent)));
         cover.setOnClickListener(v -> {
             host.screenBook = featureBook.id;
             host.show(BOOK);
@@ -173,7 +174,7 @@ final class LibraryScreen extends ScreenBase {
         featureTitle.setPadding(0, Ui.dp(host, 3), 0, Ui.dp(host, 4));
         info.addView(featureTitle);
 
-        String chapterLine = "Chưa có chương";
+        String chapterLine = tr(R.string.library_no_chapters);
         if (recentChapter != null) {
             String display = chapterDisplay(recentChapter.title);
             chapterLine = display.isEmpty() ? recentChapter.title : display;
@@ -201,12 +202,12 @@ final class LibraryScreen extends ScreenBase {
         progressParams.bottomMargin = Ui.dp(host, 10);
         info.addView(progress, progressParams);
 
-        TextView readButton = Ui.button(host, hasResume ? "Đọc tiếp" : "Bắt đầu đọc",
+        TextView readButton = Ui.button(host, hasResume ? tr(R.string.library_continue_button) : tr(R.string.library_start_reading),
                 R.drawable.book_open, true, v -> host.read(featureBook.id, featureChapter));
         info.addView(readButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48)));
 
         String sort = host.getSharedPreferences("ui", 0).getString("librarySort", "recent");
-        String sortName = "title".equals(sort) ? "Tên sách" : "author".equals(sort) ? "Tác giả" : "Gần đây";
+        String sortName = "title".equals(sort) ? tr(R.string.library_sort_title) : "author".equals(sort) ? tr(R.string.library_sort_author) : tr(R.string.library_sort_recent);
 
         LinearLayout cap = Ui.row(host);
         cap.setGravity(Gravity.CENTER_VERTICAL);
@@ -215,7 +216,7 @@ final class LibraryScreen extends ScreenBase {
         capParams.topMargin = Ui.dp(host, 6);
         capParams.bottomMargin = Ui.dp(host, 4);
         page.addView(cap, capParams);
-        TextView shelfTitle = Ui.sans(host, "Trên kệ", 19, Ui.TEXT, 760);
+        TextView shelfTitle = Ui.sans(host, tr(R.string.library_on_shelf), 19, Ui.TEXT, 760);
         shelfTitle.setLetterSpacing(-0.01f);
         cap.addView(shelfTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
@@ -224,7 +225,7 @@ final class LibraryScreen extends ScreenBase {
         sortButton.setMinimumHeight(Ui.dp(host, 48));
         sortButton.setPadding(Ui.dp(host, 10), 0, Ui.dp(host, 6), 0);
         sortButton.setBackground(Ui.ripple(host, Color.TRANSPARENT, 12));
-        sortButton.setContentDescription("Sắp xếp sách: " + sortName);
+        sortButton.setContentDescription(tr(R.string.library_sort_description, sortName));
         TextView sortLabel = Ui.text(host, sortName, 13, Ui.PEACH);
         sortLabel.setTypeface(Ui.sans(host, 650));
         sortLabel.setSingleLine(true);
@@ -300,7 +301,7 @@ final class LibraryScreen extends ScreenBase {
         });
         card.setOnLongClickListener(v -> {
             Ui.choose(host, shortBookTitle(book),
-                    List.of("Đọc tiếp", "Nghe", "Chi tiết sách", "Tải xuống", "Xóa sách"), which -> {
+                    List.of(tr(R.string.library_continue), tr(R.string.library_listen), tr(R.string.book_details), tr(R.string.downloads), tr(R.string.delete_book)), which -> {
                         if (which == 0) host.read(book.id, 0);
                         else if (which == 1) host.listenTo(book.id, 0);
                         else if (which == 2) {
@@ -324,11 +325,11 @@ final class LibraryScreen extends ScreenBase {
 
     private void showSearch(List<Library.BookRow> books) {
         if (books.isEmpty()) {
-            Ui.toast(host, "Thư viện đang trống.");
+            Ui.toast(host, tr(R.string.library_empty));
             return;
         }
         LinearLayout body = Ui.column(host);
-        final EditText query = Ui.sheetField(host, "Tên sách hoặc tác giả", "");
+        final EditText query = Ui.sheetField(host, tr(R.string.library_search_hint), "");
         query.setSingleLine(true);
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         body.addView(query, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -342,7 +343,7 @@ final class LibraryScreen extends ScreenBase {
             results.removeAllViews();
             String q = query.getText().toString().trim().toLowerCase(Locale.ROOT);
             if (q.isEmpty()) {
-                TextView hint = Ui.text(host, "Nhập tên sách hoặc tác giả để tìm.", 13, Ui.MUTED);
+                TextView hint = Ui.text(host, tr(R.string.library_search_prompt), 13, Ui.MUTED);
                 hint.setPadding(0, Ui.dp(host, 16), 0, Ui.dp(host, 8));
                 results.addView(hint);
                 return;
@@ -354,7 +355,7 @@ final class LibraryScreen extends ScreenBase {
                 if (haystack.contains(q)) matches.add(book);
             }
             if (matches.isEmpty()) {
-                TextView none = Ui.text(host, "Không tìm thấy sách phù hợp.", 13, Ui.MUTED);
+                TextView none = Ui.text(host, tr(R.string.library_search_none), 13, Ui.MUTED);
                 none.setPadding(0, Ui.dp(host, 16), 0, Ui.dp(host, 8));
                 results.addView(none);
                 return;
@@ -404,14 +405,14 @@ final class LibraryScreen extends ScreenBase {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
             @Override public void afterTextChanged(android.text.Editable s) { refresh[0].run(); }
         });
-        sheet[0] = Ui.sheet(host, "Tìm sách", body);
+        sheet[0] = Ui.sheet(host, tr(R.string.library_search), body);
         refresh[0].run();
     }
 
     void sortLibrary() {
         final String current = host.getSharedPreferences("ui", 0).getString("librarySort", "recent");
         final String[] keys = {"recent", "title", "author"};
-        String[] labels = {"Gần đây", "Tên sách", "Tác giả"};
+        String[] labels = {tr(R.string.library_sort_recent), tr(R.string.library_sort_title), tr(R.string.library_sort_author)};
         LinearLayout body = Ui.column(host);
         final AlertDialog[] sheet = new AlertDialog[1];
         for (int i = 0; i < keys.length; i++) {
@@ -441,13 +442,13 @@ final class LibraryScreen extends ScreenBase {
                 body.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
             }
         }
-        sheet[0] = Ui.sheet(host, "Sắp xếp", body);
+        sheet[0] = Ui.sheet(host, tr(R.string.library_sort), body);
     }
 
     void allBooksDialog(List<Library.BookRow> books) {
         List<String> names = new ArrayList<>();
         for (Library.BookRow book : books) names.add(shortBookTitle(book));
-        Ui.choose(host, "Tất cả sách", names, which -> {
+        Ui.choose(host, tr(R.string.library_all_books), names, which -> {
             host.screenBook = books.get(which).id;
             host.show(BOOK);
         });

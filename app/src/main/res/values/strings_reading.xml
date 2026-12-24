@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reader screen -->
+    <string name="reading_options">Reading options</string>
+    <string name="reading_mark">Bookmark</string>
+    <string name="reading_follow">Follow narration</string>
+    <string name="reading_return_sentence">Return to current sentence</string>
+    <string name="reading_speed_value">Narration speed %1$s</string>
+    <string name="reading_open_player">Open player</string>
+    <string name="reading_translate_chapter">Translate chapter</string>
+    <string name="reading_translating_chapter">Translating this chapter…</string>
+    <plurals name="reading_untranslated"><item quantity="one">Chapter not translated · %1$d passage · ~%2$s</item><item quantity="other">Chapter not translated · %1$d passages · ~%2$s</item></plurals>
+    <string name="reading_previous_chapter">Previous chapter</string>
+    <string name="reading_next_chapter">Next chapter</string>
+    <string name="reading_end_chapter">End of chapter</string>
+    <string name="reading_end_book">End of book</string>
+    <string name="reading_next_download">The next chapter will be downloaded.</string>
+    <string name="reading_next_title">Next: %1$s</string>
+    <string name="reading_last_chapter">You have reached the last chapter.</string>
+    <string name="reading_book_page">Book page</string>
+    <string name="reading_retry">Retry</string>
+    <string name="reading_retry_passage">Retry passage %1$d</string>
+    <string name="reading_error">Error %1$s</string>
+    <string name="reading_mode_description">%1$s reading mode</string>
+    <string name="reading_mode_selected">%1$s reading mode, selected</string>
+    <string name="reading_open_player_voice">Open player, voice %1$s</string>
+    <string name="reading_timer_value">Sleep timer: %1$s</string>
+    <string name="reading_navigation">Navigation</string>
+    <string name="reading_listen">Listen</string>
+    <string name="reading_display">Display</string>
+    <string name="reading_this_book">This book</string>
+    <string name="reading_open_reader">Open reader</string>
+    <string name="reading_translation_mode">Translation mode</string>
+    <string name="reading_exit_fullscreen">Exit full screen</string>
+    <string name="reading_fullscreen">Full screen</string>
+    <string name="reading_name_pronunciation">Name pronunciation</string>
+    <string name="reading_listening">Listening</string>
+    <string name="reading_reading">Reading</string>
+    <string name="reading_original">Original</string>
+    <string name="reading_play_from">Play from here</string>
+    <string name="reading_add_bookmark">Add bookmark</string>
+    <string name="reading_add_note">Add note</string>
+    <string name="reading_copy_passage">Copy passage</string>
+    <string name="reading_retranslate">Translate passage again</string>
+    <string name="reading_edit_translation">Edit translation</string>
+    <string name="reading_regenerate_audio">Create passage audio again</string>
+    <string name="reading_passage_number">Passage %1$d</string>
+    <string name="reading_target_passage">%1$s for this passage</string>
+    <string name="reading_translation_empty">Translation cannot be empty.</string>
+    <string name="reading_note_saved">Note saved.</string>
+    <string name="reading_bookmark_added">Bookmark added.</string>
+    <string name="reading_bookmark_removed">Bookmark removed.</string>
+    <string name="reading_remove_bookmark">Remove bookmark</string>
+    <string name="reading_passage">Passage</string>
+    <string name="reading_passage_copied">Passage copied.</string>
+    <!-- Reader dialogs -->
+    <string name="dialog_import_first">Import a book first.</string>
+    <string name="dialog_bookmarks_notes">Bookmarks &amp; notes</string>
+    <string name="dialog_current_chapter">%1$s, currently reading</string>
+    <string name="dialog_speed_range">From 0.5× to 2.5× · Step 0.05×</string>
+    <plurals name="dialog_timer_minutes"><item quantity="one">%1$d minute</item><item quantity="other">%1$d minutes</item></plurals>
+    <string name="dialog_end_chapter">End of this chapter</string>
+    <string name="dialog_sleep_timer">Sleep timer</string>
+    <string name="dialog_timer_off">Sleep timer turned off.</string>
+    <string name="dialog_timer_set">Sleep timer: %1$s.</string>
+    <string name="dialog_no_bookmarks">No bookmarks yet. Tap the bookmark icon while reading.</string>
+    <string name="dialog_chapter">Chapter</string>
+    <string name="dialog_bookmark_passage">%1$s · passage %2$d</string>
+    <string name="dialog_edit_note">Edit note</string>
+    <string name="dialog_bookmark_note">Bookmark note</string>
+    <string name="dialog_delete_bookmark">Delete bookmark</string>
+    <string name="dialog_bookmark_deleted">Bookmark deleted.</string>
+</resources>

@@ -10,7 +10,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Arrays;
 import java.util.Locale;
+
+import static vn.readit.Strings.tr;
+import static vn.readit.Strings.trCount;
 
 /** App settings screen with book-specific entries. */
 final class SettingsScreen extends ScreenBase {
@@ -22,21 +26,21 @@ final class SettingsScreen extends ScreenBase {
 
     void build() {
         if (p() == null || repo() == null) {
-            addRoot(messagePage("Đang khởi động…"));
+            addRoot(messagePage(tr(R.string.starting)));
             return;
         }
         final Playback pb = p();
         final Library.BookRow book = pb.book();
         final Library.ChapterRow chapter = pb.chapter();
         final int token = ++loadToken;
-        addRoot(messagePage("Đang tải cài đặt…"));
+        addRoot(messagePage(tr(R.string.settings_loading)));
         repo().settingsSummary(book, chapter, pb.models(), pb.mode(), pb.voiceId(), data -> {
             if (!alive() || host.screen != SETTINGS || token != loadToken) return;
             summary = data;
             render(data);
         }, failure -> {
             if (alive() && host.screen == SETTINGS && token == loadToken)
-                addRoot(messagePage("Không thể tải cài đặt."));
+                addRoot(messagePage(tr(R.string.settings_load_failed)));
         });
     }
 
@@ -49,7 +53,7 @@ final class SettingsScreen extends ScreenBase {
         page.setPadding(Ui.dp(host, 20), host.insetTop + Ui.dp(host, 12),
                 Ui.dp(host, 20), host.insetBottom + Ui.dp(host, 28));
         addRoot(Ui.scroll(host, page));
-        TextView title = Ui.text(host, "Cài đặt", 30, Ui.TEXT);
+        TextView title = Ui.text(host, tr(R.string.settings), 30, Ui.TEXT);
         title.setTypeface(Ui.sans(host, 800));
         title.setLetterSpacing(-0.04f);
         page.addView(title);
@@ -61,7 +65,7 @@ final class SettingsScreen extends ScreenBase {
 
         // Book-specific settings sit in their own card so they are not mistaken for app defaults.
         if (p().book() != null) {
-            settingGroup(page, "Sách đang đọc");
+            settingGroup(page, tr(R.string.settings_current_book));
             LinearLayout card = Ui.column(host);
             card.setBackground(Ui.background(host, Ui.PANEL, 16));
             card.setPadding(Ui.dp(host, 14), Ui.dp(host, 4), Ui.dp(host, 14), Ui.dp(host, 4));
@@ -71,49 +75,60 @@ final class SettingsScreen extends ScreenBase {
             bookTitle.setPadding(0, Ui.dp(host, 10), 0, Ui.dp(host, 2));
             card.addView(bookTitle);
             String languageValue = summary.languageSummary;
-            settingRow(card, R.drawable.languages, "Ngôn ngữ", languageValue, v -> host.openSheet("languages", SETTINGS));
-            settingRow(card, R.drawable.book_open, "Chế độ đọc", viModeName(p().mode(), targetLanguage),
+            settingRow(card, R.drawable.languages, tr(R.string.languages), languageValue, v -> host.openSheet("languages", SETTINGS));
+            settingRow(card, R.drawable.book_open, tr(R.string.reading_mode), modeName(p().mode(), targetLanguage),
                     v -> host.modeDialog());
-            settingRow(card, R.drawable.edit, "Hồ sơ dịch", summary.profileSummary, v -> host.openSheet("profile", SETTINGS));
-            settingRow(card, R.drawable.book_open, "Thuật ngữ", summary.glossaryCount + " mục",
+            settingRow(card, R.drawable.edit, tr(R.string.translation_profile), summary.profileSummary, v -> host.openSheet("profile", SETTINGS));
+            settingRow(card, R.drawable.book_open, tr(R.string.glossary), trCount(R.plurals.entries, summary.glossaryCount),
                     v -> host.openSheet("glossary", SETTINGS));
             int pronunciations = summary.pronunciationCount;
-            settingRow(card, R.drawable.mic, "Phát âm", pronunciations == 0 ? "Không có" : pronunciations + " mục",
+            settingRow(card, R.drawable.mic, tr(R.string.settings_pronunciation), pronunciations == 0 ? tr(R.string.settings_none) : trCount(R.plurals.entries, pronunciations),
                     v -> host.openSheet("dictionary", SETTINGS));
             int bookmarks = summary.bookmarkCount;
-            settingRow(card, R.drawable.bookmark_outline, "Dấu trang và ghi chú",
-                    bookmarks == 0 ? "Chưa có" : bookmarks + " mục", v -> host.bookmarksForBook());
-            settingRow(card, R.drawable.tune, "Tất cả cài đặt sách", "",
+            settingRow(card, R.drawable.bookmark_outline, tr(R.string.bookmarks_and_notes),
+                    bookmarks == 0 ? tr(R.string.settings_not_yet) : trCount(R.plurals.entries, bookmarks), v -> host.bookmarksForBook());
+            settingRow(card, R.drawable.tune, tr(R.string.settings_all_book), "",
                     v -> host.openBookSheet("book", p().book(), SETTINGS));
             page.addView(card);
         }
 
-        settingGroup(page, "Nghe sách");
-        settingRow(page, R.drawable.mic, "Giọng đọc", voiceValue, v -> host.openSheet("narrator", SETTINGS));
-        settingRow(page, R.drawable.headphone, "Model giọng đọc", summary.activeModelName,
+        settingGroup(page, tr(R.string.settings_listening));
+        settingRow(page, R.drawable.mic, tr(R.string.voice), voiceValue, v -> host.openSheet("narrator", SETTINGS));
+        settingRow(page, R.drawable.headphone, tr(R.string.voice_models), summary.activeModelName,
                 v -> host.openSheet("models", SETTINGS));
-        settingRow(page, R.drawable.gauge, "Tốc độ", speedText(p().speed()), v -> host.settingsSpeedSheet());
-        String musicValue = "Tắt";
+        settingRow(page, R.drawable.gauge, tr(R.string.settings_speed), speedText(p().speed()), v -> host.settingsSpeedSheet());
+        String musicValue = tr(R.string.off);
         if (p().musicTrackCount() > 0) {
             musicValue = p().musicTrackName(p().currentMusicIndex());
             if (musicValue == null || musicValue.isEmpty())
-                musicValue = p().musicTrackCount() == 1 ? "1 bản nhạc" : p().musicTrackCount() + " bản nhạc";
+                musicValue = trCount(R.plurals.settings_music_tracks, p().musicTrackCount());
         }
-        settingRow(page, R.drawable.music_note, "Âm thanh nền", musicValue, v -> host.showSoundMix());
+        settingRow(page, R.drawable.music_note, tr(R.string.background_sound), musicValue, v -> host.showSoundMix());
 
-        settingGroup(page, "Đọc");
-        settingRow(page, R.drawable.text, "Chữ và giao diện", Math.round(host.readingSize()) + " px",
+        settingGroup(page, tr(R.string.settings_reading));
+        settingRow(page, R.drawable.text, tr(R.string.text_and_appearance), Math.round(host.readingSize()) + " px",
                 v -> host.openSheet("reading", SETTINGS));
+        int[] languageIds = {R.string.app_language_system, R.string.app_language_en, R.string.app_language_vi};
+        int selectedLanguage = Arrays.asList(Strings.CHOICES).indexOf(Strings.choice(host));
+        String[] languageLabels = new String[languageIds.length];
+        for (int i = 0; i < languageIds.length; i++) languageLabels[i] = tr(languageIds[i]);
+        settingRow(page, R.drawable.languages, tr(R.string.app_language), languageLabels[selectedLanguage],
+                v -> Ui.choose(host, tr(R.string.app_language), Arrays.asList(languageLabels), selectedLanguage, which -> {
+                    if (which != selectedLanguage && Strings.choose(host, Strings.CHOICES[which])) {
+                        p().languageChanged();
+                        host.recreate();
+                    }
+                }));
         addAutoRetrySetting(page);
 
-        settingGroup(page, "Dữ liệu");
+        settingGroup(page, tr(R.string.settings_data));
         settingRow(page, R.drawable.key, "Gemini API",
-                p().gemini() != null && p().gemini().configured() ? "Đã kết nối" : "Chưa đặt",
+                p().gemini() != null && p().gemini().configured() ? tr(R.string.settings_connected) : tr(R.string.settings_unset),
                 v -> host.openSheet("api", SETTINGS));
-        settingRow(page, R.drawable.chart, "Chi phí và hạn mức", "", v -> host.openSheet("budget", SETTINGS));
-        settingRow(page, R.drawable.download, "Tải ngoại tuyến", host.downloadSummary(),
+        settingRow(page, R.drawable.chart, tr(R.string.cost_and_budget), "", v -> host.openSheet("budget", SETTINGS));
+        settingRow(page, R.drawable.download, tr(R.string.offline_downloads), host.downloadSummary(),
                 v -> host.openSheet("downloads", SETTINGS));
-        settingRow(page, R.drawable.folder, "Bộ nhớ và sao lưu", "", v -> {
+        settingRow(page, R.drawable.folder, tr(R.string.storage_and_backup), "", v -> {
             if (repo() == null) return;
             repo().storageStats(stats -> {
                 if (!alive() || host.screen != SETTINGS) return;
@@ -121,9 +136,9 @@ final class SettingsScreen extends ScreenBase {
             });
         });
 
-        settingGroup(page, "Giới thiệu");
-        settingRow(page, R.drawable.book, "Về ReadIt", "1.2", v -> host.aboutDialog());
-        settingRow(page, R.drawable.text, "Phông chữ, biểu tượng & giấy phép", "", v -> host.licensesDialog());
+        settingGroup(page, tr(R.string.settings_about));
+        settingRow(page, R.drawable.book, tr(R.string.settings_about_readit), "1.2", v -> host.aboutDialog());
+        settingRow(page, R.drawable.text, tr(R.string.settings_licenses), "", v -> host.licensesDialog());
         page.addView(Ui.spacer(host, 16));
     }
 }

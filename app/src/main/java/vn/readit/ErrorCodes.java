@@ -133,29 +133,33 @@ final class ErrorCodes {
     }
 
     static String message(String code) {
-        String normalized = normalize(code);
-        switch (normalized) {
-            case E101: return "Kiểm tra kết nối mạng.";
-            case E102: return "Kiểm tra khóa Gemini trong Cài đặt.";
-            case E103: return "Đã hết thời gian chờ. Thử lại.";
-            case E104: return "Kiểm tra hạn mức dịch trong Cài đặt.";
-            case E105: return "Không thể dịch đoạn này. Thử lại.";
-            case E106: return "Tạm thời không thể dịch. Thử lại sau.";
-            case E107: return "Không thể dịch đoạn này. Bạn có thể sửa thủ công.";
-            case E108: return "Chưa nhận được bản dịch. Thử lại có thể tính phí.";
-            case E109: return "Không tìm thấy model dịch. Cập nhật ứng dụng rồi thử lại.";
-            case E110: return "Dịch vụ dịch đang hết lượt. Thử lại sau.";
-            case E201: return "Cài đặt hoặc chọn model giọng đọc.";
-            case E202: return "Không thể khởi động giọng đọc.";
-            case E203: return "Không thể đọc đoạn này.";
-            case E204: return "Không thể phát âm thanh.";
-            case E205: return "Gói model không hợp lệ hoặc không tương thích.";
-            case E206: return "Tệp model bị lỗi hoặc chưa tải xong. Hãy tải lại.";
-            case E207: return "Không thể gỡ model đang dùng hoặc còn model phụ thuộc.";
-            case E301: return "Kiểm tra liên kết và kết nối mạng.";
-            case E302: return "Tệp sách không hợp lệ hoặc thiếu nội dung.";
-            case E303: return "Không thể lưu. Kiểm tra dung lượng trống.";
-            default: return "Đã xảy ra lỗi. Vui lòng thử lại.";
+        return Strings.tr(messageId(code));
+    }
+
+    /** String resource of the message, for callers that keep it across a language change. */
+    static int messageId(String code) {
+        switch (normalize(code)) {
+            case E101: return R.string.error_e101;
+            case E102: return R.string.error_e102;
+            case E103: return R.string.error_e103;
+            case E104: return R.string.error_e104;
+            case E105: return R.string.error_e105;
+            case E106: return R.string.error_e106;
+            case E107: return R.string.error_e107;
+            case E108: return R.string.error_e108;
+            case E109: return R.string.error_e109;
+            case E110: return R.string.error_e110;
+            case E201: return R.string.error_e201;
+            case E202: return R.string.error_e202;
+            case E203: return R.string.error_e203;
+            case E204: return R.string.error_e204;
+            case E205: return R.string.error_e205;
+            case E206: return R.string.error_e206;
+            case E207: return R.string.error_e207;
+            case E301: return R.string.error_e301;
+            case E302: return R.string.error_e302;
+            case E303: return R.string.error_e303;
+            default: return R.string.error_e999;
         }
     }
 

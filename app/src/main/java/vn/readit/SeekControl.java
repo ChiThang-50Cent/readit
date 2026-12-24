@@ -38,7 +38,7 @@ final class SeekControl extends View {
         setOnClickListener(click);
         setClickable(true);
         setFocusable(true);
-        setContentDescription((forward ? "Tiến " : "Lùi ") + this.seconds + " giây");
+        setContentDescription(Strings.tr(forward ? R.string.skip_forward : R.string.skip_back, this.seconds));
     }
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {

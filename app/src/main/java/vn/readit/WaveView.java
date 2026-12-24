@@ -37,7 +37,7 @@ final class WaveView extends View {
         playheadRadius = Ui.dp(context, 2.5f);
         setClickable(true);
         setFocusable(true);
-        setContentDescription("Vị trí trong chương");
+        setContentDescription(Strings.tr(R.string.position_in_chapter));
     }
 
     void setLevels(float[] values) {
